@@ -146,6 +146,17 @@ object ChatApi {
         return !root.has("error")
     }
 
+    /** 服务端已撤回的消息 id 清单（按会话）。用来让「对方撤回了一条消息」真正传到对端。 */
+    suspend fun recalls(conv: Int): List<Long>? {
+        if (conv <= 0) return null
+        val root = json(HPlus.call("GET", action("recalls") + "&conv=" + conv, null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("recalled") ?: return emptyList()
+        val out = mutableListOf<Long>()
+        for (i in 0 until arr.length()) out.add(arr.optLong(i))
+        return out
+    }
+
     suspend fun blockList(): List<Int>? {
         val root = json(HPlus.call("GET", action("blocks"), null)) ?: return null
         if (root.has("error")) return null

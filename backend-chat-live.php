@@ -479,6 +479,19 @@ if ($action === 'search') {
     json_out(array('ok' => true, 'hits' => $st->fetchAll(PDO::FETCH_ASSOC)));
 }
 
+// ---- 撤回清单：让「对方撤回了一条消息」能真正传到对端 --------------------------------
+// recall 只把 deleted 置 1，而 sync 过滤 deleted=0，所以对端永远看不到这条消息变化。
+// 客户端在打开会话和轮询时可拉一次这个清单，把本地对应的消息改成「撤回了一条消息」。
+if ($action === 'recalls') {
+    $conv = (int) ($_GET['conv'] ?? 0);
+    if ($conv <= 0 || !chat_member($pdo, $uid, $conv)) json_out(array('error' => '会话不存在'), 403);
+    $st = $pdo->prepare('SELECT id FROM chat_messages WHERE conv_id = ? AND deleted = 1 ORDER BY id DESC LIMIT 200');
+    $st->execute(array($conv));
+    $ids = array();
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $ids[] = (int) $r['id'];
+    json_out(array('recalled' => $ids));
+}
+
 // ---- 群管理 / 撤回 ----------------------------------------------------------------
 if ($action === 'recall') {
     $id = (int) (get_input()['id'] ?? 0);

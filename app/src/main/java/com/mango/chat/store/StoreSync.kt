@@ -301,9 +301,36 @@ class StoreSync(
         if (!s.remote) return
         if (full) ChatApi.chats()?.let { applyRemote(it) }
         val unknown = ChatApi.sync(s.lastMsgId)?.let { applyMessages(it) } ?: 0
+        // 撤回是「已存在消息的状态变化」，sync 只会返回新消息，所以单独拉一次清单
+        s.activeChat?.let { runCatching { syncRecalls(it) } }
         // Something arrived for a conversation we did not know about: list them now, and the next
         // poll (still behind the cursor) will pick the message up.
         if (unknown > 0) ChatApi.chats()?.let { applyRemote(it) }
+    }
+
+    /**
+     * 把服务端已撤回的消息在本地也标成「撤回了一条消息」。
+     * 以前 recall 只在服务端把 deleted 置 1，而 sync 过滤 deleted=0，
+     * 所以对端永远留着原消息 —— 撤回等于没撤回。
+     */
+    suspend fun syncRecalls(chatId: String) {
+        if (!s.remote) return
+        val conv = b.convIdOf(chatId)
+        if (conv <= 0) return
+        val ids = ChatApi.recalls(conv) ?: return
+        if (ids.isEmpty()) return
+        val set = ids.toHashSet()
+        val list = b.thread(chatId)
+        for (i in list.indices) {
+            val m = list[i]
+            if (!set.contains(m.id) || m.recalled) continue
+            list[i] = m.copy(
+                senderId = "system",
+                text = "撤回了一条消息",
+                kind = MsgKind.System,
+                recalled = true,
+            )
+        }
     }
 
     /** Opening a person: reuse the existing conversation, or ask the server to make one. */
