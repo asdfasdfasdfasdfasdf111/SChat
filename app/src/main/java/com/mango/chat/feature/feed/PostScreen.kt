@@ -1,6 +1,6 @@
 package com.mango.chat.feature.feed
 
-import com.mango.chat.ChatStore
+import com.mango.chat.store.ChatStore
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

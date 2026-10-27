@@ -78,6 +78,7 @@ import com.mango.chat.infra.service.ChatService
 import com.mango.chat.infra.service.Updater
 import com.mango.chat.infra.service.ensureChannels
 import com.mango.chat.infra.transfer.BlobFetcher
+import com.mango.chat.store.ChatStore
 import com.mango.chat.ui.onAccent
 import com.mango.chat.feature.auth.AuthFlow
 import com.mango.chat.feature.chat.ChatScreen

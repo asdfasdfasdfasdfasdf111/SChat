@@ -1,6 +1,6 @@
 package com.mango.chat.feature.chat
 
-import com.mango.chat.ChatStore
+import com.mango.chat.store.ChatStore
 import com.mango.chat.UiSpec
 
 import java.io.File

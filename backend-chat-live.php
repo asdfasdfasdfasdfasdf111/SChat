@@ -46,8 +46,8 @@ if ($action === 'ping') {
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 30,
-        'versionName' => 'Beta 1.0',
+        'versionCode' => 31,
+        'versionName' => 'Beta 1.2',
         'url'         => 'backend/uploads/attachments/SChat-bate1.2.apk.bin',
         'size'        => 7903088,
         'notes'       => "· 真会话 / 真发送 / 真建群\n· 消息时间以服务器为准\n· 新增公共频道（论坛热门）· 同网 P2P 直传 · 支持 Android 5.0+",
