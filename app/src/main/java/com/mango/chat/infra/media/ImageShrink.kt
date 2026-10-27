@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.media
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

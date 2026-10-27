@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.transfer
 
 import java.io.File
 import java.io.RandomAccessFile
@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import com.mango.chat.infra.net.ChatApi
 
 /**
  * 文件走「分块中转」，服务器不长期保存。

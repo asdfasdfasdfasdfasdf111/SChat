@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.prefs
 
 import android.content.Context
 

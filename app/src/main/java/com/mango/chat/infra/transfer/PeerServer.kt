@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.transfer
 
 import java.io.File
 import java.io.RandomAccessFile

@@ -36,7 +36,7 @@
 
         <!-- 前台服务：替 App 在后台轮询消息并发通知 -->
         <service
-            android:name=".ChatService"
+            android:name=".infra.service.ChatService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

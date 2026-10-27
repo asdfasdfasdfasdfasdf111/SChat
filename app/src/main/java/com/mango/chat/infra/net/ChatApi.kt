@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.net
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -7,6 +7,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import com.mango.chat.HitKind
+import com.mango.chat.SearchHit
 
 /**
  * The client half of backend/chat.php: one conversation id space, one message id space.

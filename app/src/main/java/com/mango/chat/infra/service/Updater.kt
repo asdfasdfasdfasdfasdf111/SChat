@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.service
 
 import android.content.Context
 import android.content.Intent
@@ -14,6 +14,8 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
+import com.mango.chat.infra.net.ChatApi
+import com.mango.chat.infra.net.HPlus
 
 /**
  * 自动更新。

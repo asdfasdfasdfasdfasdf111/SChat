@@ -46,6 +46,7 @@ import com.metrocompose.MetroTheme
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
+import com.mango.chat.infra.net.HPlus
 
 /** The personal page: the account you signed in with, and the name, signature and avatar colour. */
 @Composable

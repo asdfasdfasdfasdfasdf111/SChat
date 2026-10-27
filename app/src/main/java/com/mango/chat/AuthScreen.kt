@@ -39,6 +39,8 @@ import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroTheme
 import com.metrocompose.metroTurnstile
 import kotlinx.coroutines.launch
+import com.mango.chat.infra.net.HPlus
+import com.mango.chat.infra.net.HUser
 
 /**
  * Cold start is signed out: the app opens on the sign-in page, not inside a conversation.

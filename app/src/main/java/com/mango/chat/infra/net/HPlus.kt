@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.net
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers

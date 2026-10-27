@@ -17,6 +17,11 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import com.mango.chat.infra.media.ImageShrink
+import com.mango.chat.infra.net.ChatApi
+import com.mango.chat.infra.net.HPlus
+import com.mango.chat.infra.transfer.BlobFetcher
+import com.mango.chat.infra.transfer.ChunkTransfer
 
 // ---------------------------------------------------------------------------------------------
 // Model

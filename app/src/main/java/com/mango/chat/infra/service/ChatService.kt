@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.service
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,6 +16,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.mango.chat.MainActivity
+import com.mango.chat.infra.net.ChatApi
+import com.mango.chat.infra.transfer.BlobFetcher
+import com.mango.chat.infra.transfer.PeerServer
+import com.mango.chat.R
 
 /**
  * 前台服务：替 App 在后台盯着消息。

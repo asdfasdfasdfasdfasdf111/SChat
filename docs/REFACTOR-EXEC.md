@@ -102,14 +102,19 @@ UI 文件在这一轮完全不参与重构。
 
 | 阶段 | 内容 | 风险 | 验收 |
 |---|---|---|---|
-| P1 | `infra/` 11 个文件平移 + `core/Ids.kt` `core/Format.kt` `core/Accents.kt` | 低 | 编译 + UI 不动 |
-| P2 | `core/Model.kt`（12 个 data class/enum 从 Data.kt 抽出） | 中 | 编译 |
+| P1 | `infra/` 9 个文件**整体平移** + 删 `RangeDownloader` + manifest 同步 | 低 | 编译 0 error |
+| P2 | `core/`：Model.kt（12 个 data class/enum）+ Ids.kt + Format.kt + Accents.kt，**从 Data.kt 抽出成员函数** | 中 | 编译 |
 | P3 | `ui/` 把 Ui.kt 663 行切 6 个文件 + AvatarImage + CropDialog 归位 | 低 | 编译 |
 | P4 | `feature/` 按屏平移，含 5 条 UI→Infra 直连的**原样保留** | 中 | 编译 |
 | P5 | `store/`：StoreState + 4 个子 Store + ChatStore 门面 | **高** | 编译 + 冷启动拉会话 |
 | P6 | `app/`：MangoChat 434 行拆成装配/登录轮询/导航三段 | **高** | 编译 + 冷启动 |
 
-P1–P4 可以并行（文件白名单互不重叠），P5 依赖 P2/P3 完成，P6 依赖 P5。
+**串行推进**，不并行：Gradle 只有一把构建锁，两个阶段同时编译会互相卡死。
+每阶段编译通过并提交后，才派下一阶段。
+
+P1 之所以只移动文件、不抽函数：`chatIdFor`/`convIdOf`/`initialsOf` 等是
+`ChatStore` 的**成员**，抽成顶层函数会牵动全部调用点，属 P2。
+P1 是零逻辑变更的机械平移，出错也只会是"缺 import"这种编译器能抓到的错。
 
 ## 4. P1 的白名单（第一个派出去的活）
 

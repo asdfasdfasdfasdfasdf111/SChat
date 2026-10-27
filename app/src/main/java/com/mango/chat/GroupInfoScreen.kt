@@ -40,6 +40,7 @@ import com.metrocompose.MetroTheme
 import com.metrocompose.MetroToggle
 import com.metrocompose.SettingRow
 import java.io.File
+import com.mango.chat.infra.transfer.ChunkTransfer
 
 /** 群文件区块最多列这么多条，超出的只给一句提示。 */
 private const val GROUP_FILES_LIMIT = 20

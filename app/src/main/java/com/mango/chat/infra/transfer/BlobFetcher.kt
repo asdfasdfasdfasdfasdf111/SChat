@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.infra.transfer
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -12,6 +12,8 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
+import com.mango.chat.infra.net.ChatApi
+import com.mango.chat.infra.net.HPlus
 
 /**
  * 多源分块下载。

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.metrocompose.MetroLight
+import com.mango.chat.infra.net.HPlus
 
 private val avatarCache = mutableMapOf<String, ImageBitmap>()
 
