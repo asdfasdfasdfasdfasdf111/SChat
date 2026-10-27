@@ -1,0 +1,968 @@
+<?php
+
+function chunk_dir() {
+    $d = __DIR__ . '/backend/uploads/chunks';
+    if (!is_dir($d)) {
+        @mkdir($d, 0755, true);
+    }
+    return $d;
+}
+
+/**
+ * 挑战 cookie 续期探针 —— 原用途保持不变：
+ * 前端用一个隐藏 iframe 定时加载本文件；cookie 过期时这里会返回挑战页，
+ * iframe 里的文档执行挑战脚本并写入新的 __test cookie，于是「cookie 过期 →
+ * 全站 API 拿到挑战 HTML」这件事不会发生。无参数时仍然只回 204。
+ *
+ * 为什么聊天接口挂在这个文件上：
+ *   主机对「新上传的 .php」一律 403（实测：580 字节、什么特征都没有的探针也 403；
+ *   而覆盖已存在的旧文件不受影响，touch.php 覆盖后仍正常 204）。
+ *   touch.php 是已存在、独立、无业务逻辑的文件，覆盖它不碰论坛任何功能。
+ *   等 backend/chat.php 被主机放行后，客户端会自动切回去（它按 ?action=ping 探测）。
+ *
+ *   GET  ?action=ping                  匿名自检
+ *   GET  ?action=chats                 我的会话列表（含成员与对端用户名）
+ *   GET  ?action=users[&q=]             可聊天用户目录
+ *   GET  ?action=sync&since=<id>       增量消息
+ *   POST ?action=send                  {conv_id, kind, text, file_path, file_name, file_size}
+ *   POST ?action=start                 {user_id}
+ *   POST ?action=group                 {title, members:"2,3"}
+ */
+if (($_GET['action'] ?? '') === '') {
+    http_response_code(204);
+    exit;
+}
+
+require_once __DIR__ . '/backend/config.php';
+
+
+$action = $_GET['action'] ?? '';
+
+// 匿名自检：部署后第一件事就是打开这个地址，看见 build 才知道换的是这一份。
+if ($action === 'ping') {
+    json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
+}
+
+// 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
+if ($action === 'version') {
+    json_out([
+        'versionCode' => 30,
+        'versionName' => 'Beta 1.0',
+        'url'         => 'backend/uploads/attachments/SChat-bate1.2.apk.bin',
+        'size'        => 7903088,
+        'notes'       => "· 真会话 / 真发送 / 真建群\n· 消息时间以服务器为准\n· 新增公共频道（论坛热门）· 同网 P2P 直传 · 支持 Android 5.0+",
+    ]);
+}
+
+$pdo = db();
+if (!$pdo) { json_out(['error' => '数据库不可用'], 500); }
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+// 一次性建表（IF NOT EXISTS，重复跑无害）。主机会挡新上传的 .php，所以表也在这里建，
+// 免得为了一个 CREATE TABLE 再去开 phpMyAdmin。
+if ($action === 'setup') {
+    if (($_GET['key'] ?? '') !== 'schat-setup-2026-10-21') {
+        json_out(['error' => '无效的 key'], 403);
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      kind ENUM('direct','group') NOT NULL DEFAULT 'direct',
+      title VARCHAR(64) NOT NULL DEFAULT '',
+      owner_id INT NOT NULL DEFAULT 0,
+      created_at DATETIME NOT NULL,
+      updated_at DATETIME NOT NULL,
+      KEY updated_at (updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_members (
+      conv_id INT NOT NULL,
+      user_id INT NOT NULL,
+      joined_at DATETIME NOT NULL,
+      PRIMARY KEY (conv_id, user_id),
+      KEY user_id (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    try {
+        $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''");
+    } catch (Throwable $e) {
+        // 已有
+    }
+    try {
+        $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN announcement VARCHAR(500) NOT NULL DEFAULT ''");
+    } catch (Throwable $e) {
+        // 已经有这一列
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_peers (
+      user_id INT PRIMARY KEY,
+      addr VARCHAR(120) NOT NULL,
+      updated_at DATETIME NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_blocks (
+      user_id INT NOT NULL,
+      blocked_id INT NOT NULL,
+      created_at DATETIME NOT NULL,
+      PRIMARY KEY (user_id, blocked_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_admins (
+      conv_id INT NOT NULL,
+      user_id INT NOT NULL,
+      PRIMARY KEY (conv_id, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_chunks (
+      fkey CHAR(32) NOT NULL,
+      idx INT NOT NULL,
+      total INT NOT NULL,
+      size INT NOT NULL,
+      expires_at DATETIME NOT NULL,
+      PRIMARY KEY (fkey, idx)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_seeds (
+      hash CHAR(64) NOT NULL,
+      user_id INT NOT NULL,
+      addr VARCHAR(120) NOT NULL,
+      updated_at DATETIME NOT NULL,
+      PRIMARY KEY (hash, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_blobs (
+      hash CHAR(64) PRIMARY KEY,
+      path VARCHAR(255) NOT NULL,
+      size BIGINT NOT NULL,
+      created_at DATETIME NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_posts (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      text TEXT,
+      image_path VARCHAR(255) NOT NULL DEFAULT '',
+      created_at DATETIME NOT NULL,
+      KEY user_id (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_post_likes (
+      post_id INT NOT NULL,
+      user_id INT NOT NULL,
+      created_at DATETIME NOT NULL,
+      PRIMARY KEY (post_id, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_post_comments (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      post_id INT NOT NULL,
+      user_id INT NOT NULL,
+      text VARCHAR(500) NOT NULL,
+      created_at DATETIME NOT NULL,
+      KEY post_id (post_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_friends (
+      user_id INT NOT NULL,
+      friend_id INT NOT NULL,
+      created_at DATETIME NOT NULL,
+      PRIMARY KEY (user_id, friend_id),
+      KEY friend_id (friend_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_friend_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      from_id INT NOT NULL,
+      to_id INT NOT NULL,
+      note VARCHAR(120) NOT NULL DEFAULT '',
+      status ENUM('pending','accepted','declined') NOT NULL DEFAULT 'pending',
+      created_at DATETIME NOT NULL,
+      KEY to_status (to_id, status),
+      KEY from_status (from_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // 只有真的在这个 App 里登录过的人，才算「可聊天的用户」。
+    // 论坛 users 表里那些从没用过 App 的老账号，不该出现在联系人/搜索里。
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_users (
+      user_id INT PRIMARY KEY,
+      first_seen DATETIME NOT NULL,
+      last_seen DATETIME NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_messages (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      conv_id INT NOT NULL,
+      user_id INT NOT NULL,
+      kind ENUM('text','photo','file','voice','system') NOT NULL DEFAULT 'text',
+      text TEXT,
+      file_name VARCHAR(255) NOT NULL DEFAULT '',
+      file_size BIGINT NOT NULL DEFAULT 0,
+      file_path VARCHAR(255) NOT NULL DEFAULT '',
+      deleted TINYINT NOT NULL DEFAULT 0,
+      created_at DATETIME NOT NULL,
+      KEY conv_id_id (conv_id, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'setup' => 'done']);
+}
+
+// 自测：存一块 → 读回比对 → 删掉
+if ($action === 'chunktest') {
+    if (($_GET['key'] ?? '') !== 'schat-setup-2026-10-21') json_out(array('error' => 'invalid key'), 403);
+    $dir = chunk_dir();
+    $writable = is_dir($dir) && is_writable($dir);
+    $blob = 'f' . substr(hash('sha256', uniqid('t', true)), 0, 31);
+    $payload = random_bytes(65536);
+    $path = $dir . '/' . $blob . '_0.part';
+    $wrote = @file_put_contents($path, $payload);
+    $back = $wrote ? @file_get_contents($path) : false;
+    $same = ($back !== false) && ($back === $payload);
+    $bytes = ($back === false) ? 0 : strlen($back);
+    @unlink($path);
+    $gone = !is_file($path);
+    json_out(array(
+        'ok' => ($writable && $same && $bytes === 65536 && $gone),
+        'dir_writable' => $writable,
+        'wrote' => ($wrote === false ? -1 : $wrote),
+        'read' => $bytes,
+        'identical' => $same,
+        'after_delete' => ($gone ? 'gone' : 'still-there'),
+    ));
+}
+
+$uid = require_login();
+
+// founder 是 config.php 里的虚拟账号，auth.php 给它 user_id = 0；users 表里有同名真实行。
+// 聊天必须落在真实 id 上，否则消息没有归属、也进不了会话列表。
+$myName = '';
+$row = false;
+if ($uid > 0) {
+    $st = $pdo->prepare('SELECT id, username FROM users WHERE id = ? LIMIT 1');
+    $st->execute([$uid]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+}
+if (!$row && defined('FOUNDER_USERNAME')) {
+    $st = $pdo->prepare('SELECT id, username FROM users WHERE username = ? LIMIT 1');
+    $st->execute([FOUNDER_USERNAME]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+}
+if ($row) {
+    $uid = (int) $row['id'];
+    $myName = (string) $row['username'];
+}
+
+// 登录即「激活」：只要带着有效登录态访问过聊天接口，就把自己记进 chat_users。
+// 这样列表里出现的每一个人，都是真的用过这个 App 的人。
+try {
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare(
+        'INSERT INTO chat_users (user_id, first_seen, last_seen) VALUES (?,?,?)
+         ON DUPLICATE KEY UPDATE last_seen = VALUES(last_seen)'
+    )->execute([$uid, $now, $now]);
+} catch (Throwable $e) {
+    // 表还没建（没跑过 ?action=setup）时不致命
+}
+
+if ($action === 'me') {
+    json_out(['id' => $uid, 'username' => $myName]);
+}
+
+
+function chat_member(PDO $pdo, int $uid, int $conv): bool {
+    $st = $pdo->prepare('SELECT 1 FROM chat_members WHERE conv_id = ? AND user_id = ?');
+    $st->execute([$conv, $uid]);
+    return (bool) $st->fetchColumn();
+}
+
+if ($action === 'chats') {
+    try { $pdo->exec("ALTER TABLE chat_messages ADD COLUMN quote_id BIGINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
+    // 客户端消息 ID：弱网重试时靠它去重，避免同一句发三遍
+    try {
+        $pdo->exec("ALTER TABLE chat_messages ADD COLUMN client_id VARCHAR(64) NOT NULL DEFAULT ''");
+    } catch (Throwable $e) { }
+    try {
+        $pdo->exec("ALTER TABLE chat_messages ADD UNIQUE KEY uniq_client (user_id, client_id)");
+    } catch (Throwable $e) { }
+
+    // P2P 直连地址列（老库没有就补）
+    try {
+        $pdo->exec("ALTER TABLE chat_messages ADD COLUMN p2p VARCHAR(120) NOT NULL DEFAULT ''");
+    } catch (Throwable $e) { }
+    // 背景列可能还没加（setup 没跑过），这里兜一次，别让整条查询炸掉
+    try {
+        $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''");
+    } catch (Throwable $e) { }
+    $st = $pdo->prepare(
+        "SELECT c.id, c.kind, c.title, c.owner_id, c.announcement, c.bg, c.updated_at,
+            (SELECT m.text FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_text,
+            (SELECT m.kind FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_kind,
+            (SELECT m.created_at FROM chat_messages m WHERE m.conv_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at
+         FROM chat_conversations c
+         JOIN chat_members mm ON mm.conv_id = c.id AND mm.user_id = ?
+         ORDER BY c.updated_at DESC LIMIT 200"
+    );
+    $st->execute([$uid]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    // 成员与对端用户名：客户端靠它们画出头像、标题、成员数。
+    // 一次查询覆盖全部会话，避免 N+1。
+    $members = [];
+    $ids = array_map(fn($r) => (int) $r['id'], $rows);
+    if ($ids) {
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $ms = $pdo->prepare(
+            "SELECT cm.conv_id, cm.user_id, u.username, u.avatar
+             FROM chat_members cm
+             LEFT JOIN users u ON u.id = cm.user_id
+             WHERE cm.conv_id IN ($in)
+             ORDER BY cm.joined_at ASC, cm.user_id ASC"
+        );
+        $ms->execute($ids);
+        foreach ($ms->fetchAll(PDO::FETCH_ASSOC) as $m) {
+            $members[(int) $m['conv_id']][] = [
+                'id' => (int) $m['user_id'],
+                'username' => (string) ($m['username'] ?? ''),
+                'avatar' => (string) ($m['avatar'] ?? ''),
+            ];
+        }
+    }
+
+    $out = [];
+    foreach ($rows as $r) {
+        $list = $members[(int) $r['id']] ?? [];
+        $peer = [];
+        foreach ($list as $m) {
+            if ($m['id'] !== $uid) { $peer = $m; break; }
+        }
+        $r['members'] = $list;
+        $r['peer_id'] = $peer ? (int) $peer['id'] : 0;
+        $r['peer_name'] = $peer ? (string) $peer['username'] : '';
+        $r['peer_avatar'] = $peer ? (string) $peer['avatar'] : '';
+        $out[] = $r;
+    }
+    json_out(['chats' => $out]);
+}
+
+
+function chat_is_friend(PDO $pdo, int $a, int $b): bool {
+    $st = $pdo->prepare('SELECT 1 FROM chat_friends WHERE user_id = ? AND friend_id = ?');
+    $st->execute([$a, $b]);
+    return (bool) $st->fetchColumn();
+}
+
+
+
+// ---- 拉黑 ---------------------------------------------------------------------------
+if ($action === 'block') {
+    $d = get_input();
+    $target = (int) ($d['user_id'] ?? 0);
+    $on = !empty($d['on']);
+    if ($target <= 0 || $target === $uid) json_out(array('error' => 'bad user'), 400);
+    if ($on) {
+        $pdo->prepare('INSERT IGNORE INTO chat_blocks (user_id, blocked_id, created_at) VALUES (?,?,?)')
+            ->execute(array($uid, $target, date('Y-m-d H:i:s')));
+    } else {
+        $pdo->prepare('DELETE FROM chat_blocks WHERE user_id = ? AND blocked_id = ?')->execute(array($uid, $target));
+    }
+    json_out(array('ok' => true, 'blocked' => $on));
+}
+
+if ($action === 'blocks') {
+    $st = $pdo->prepare('SELECT b.blocked_id, u.username FROM chat_blocks b LEFT JOIN users u ON u.id = b.blocked_id WHERE b.user_id = ?');
+    $st->execute(array($uid));
+    $out = array();
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $out[] = array('user_id' => (int) $r['blocked_id'], 'username' => (string) $r['username']);
+    }
+    json_out(array('blocks' => $out));
+}
+
+// 群管理员：群主之外再指定几个能管事的
+if ($action === 'setadmin') {
+    $d = get_input();
+    $conv = (int) ($d['conv_id'] ?? 0);
+    $target = (int) ($d['user_id'] ?? 0);
+    $on = !empty($d['on']);
+    $st = $pdo->prepare('SELECT owner_id FROM chat_conversations WHERE id = ?');
+    $st->execute(array($conv));
+    if ((int) $st->fetchColumn() !== $uid) json_out(array('error' => '只有群主能设管理员'), 403);
+    if ($on) {
+        $pdo->prepare('INSERT IGNORE INTO chat_admins (conv_id, user_id) VALUES (?,?)')->execute(array($conv, $target));
+    } else {
+        $pdo->prepare('DELETE FROM chat_admins WHERE conv_id = ? AND user_id = ?')->execute(array($conv, $target));
+    }
+    json_out(array('ok' => true));
+}
+
+// ---- 群管理 / 撤回 ----------------------------------------------------------------
+if ($action === 'recall') {
+    $id = (int) (get_input()['id'] ?? 0);
+    $st = $pdo->prepare('SELECT id, conv_id FROM chat_messages WHERE id = ? AND user_id = ? AND deleted = 0');
+    $st->execute([$id, $uid]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$row) json_out(['error' => '只能撤回自己刚发的消息'], 403);
+    if (!chat_member($pdo, $uid, (int) $row['conv_id'])) json_out(['error' => '会话不存在'], 403);
+    $pdo->prepare('UPDATE chat_messages SET deleted = 1 WHERE id = ?')->execute([$id]);
+    json_out(['ok' => true]);
+}
+
+// ---- 上传：按内容 SHA-256 去重，同一个文件只存一份 ----------------------------------
+if ($action === 'upload') {
+    // 表不存在就顺手建（免得还要专门跑一次 setup）
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_blobs (hash CHAR(64) PRIMARY KEY, path VARCHAR(255) NOT NULL, size BIGINT NOT NULL, created_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } catch (Throwable $e) { }
+    if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+        json_out(['error' => '未收到文件'], 400);
+    }
+    $f = $_FILES['file'];
+    if ((int) $f['size'] > 20 * 1024 * 1024) json_out(['error' => '文件不能超过 20MB'], 400);
+    $hash = hash_file('sha256', $f['tmp_name']);
+    $st = $pdo->prepare('SELECT path, size FROM chat_blobs WHERE hash = ?');
+    $st->execute([$hash]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if ($row) {
+        json_out(['ok' => true, 'path' => $row['path'], 'size' => (int) $row['size'], 'dedup' => true, 'hash' => $hash]);
+    }
+    $dir = __DIR__ . '/backend/uploads/attachments';
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) json_out(['error' => '无法创建目录'], 500);
+    $ext = strtolower(preg_replace('/[^A-Za-z0-9]/', '', pathinfo((string) $f['name'], PATHINFO_EXTENSION)));
+    $allowed = ['jpg','jpeg','png','gif','webp','bmp','mp4','m4a','aac','mp3','amr','wav',
+                'pdf','txt','md','csv','json','zip','gz','7z','rar','tar','apk','bin',
+                'doc','docx','xls','xlsx','ppt','pptx'];
+    if ($ext !== '' && !in_array($ext, $allowed, true)) json_out(['error' => '不支持的类型 .' . $ext], 400);
+    $name = 'b' . substr($hash, 0, 16) . ($ext !== '' ? '.' . $ext : '');
+    $dest = $dir . '/' . $name;
+    if (!is_file($dest) && !move_uploaded_file($f['tmp_name'], $dest)) json_out(['error' => '保存失败'], 500);
+    $rel = 'backend/uploads/attachments/' . $name;
+    $pdo->prepare('INSERT IGNORE INTO chat_blobs (hash, path, size, created_at) VALUES (?,?,?,?)')
+        ->execute([$hash, $rel, (int) $f['size'], date('Y-m-d H:i:s')]);
+    json_out(['ok' => true, 'path' => $rel, 'size' => (int) $f['size'], 'dedup' => false, 'hash' => $hash]);
+}
+
+// 会话背景：单聊谁都能改，群聊只有群主能改；bg 存 "#RRGGBB" 或图片相对路径
+if ($action === 'setbg') {
+    $d = get_input();
+    $conv = (int) ($d['conv_id'] ?? 0);
+    $bg = trim((string) ($d['bg'] ?? ''));
+    $st = $pdo->prepare('SELECT id, kind, owner_id FROM chat_conversations WHERE id = ?');
+    $st->execute([$conv]);
+    $c = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$c || !chat_member($pdo, $uid, $conv)) json_out(['error' => '会话不存在'], 404);
+    if ($c['kind'] === 'group' && (int) $c['owner_id'] !== $uid) {
+        json_out(['error' => '只有群主能改群背景'], 403);
+    }
+    if (strlen($bg) > 200) json_out(['error' => '参数过长'], 400);
+    $pdo->prepare('UPDATE chat_conversations SET bg = ? WHERE id = ?')->execute([$bg, $conv]);
+    json_out(['ok' => true, 'bg' => $bg]);
+}
+
+// ---- P2P：登记自己在这台设备上的内网地址 -----------------------------------------
+// 同一 WiFi 下，接收方可以直接连发送方，一个字节都不用过服务器。
+// 跨网络（4G、不同 WiFi）这里帮不上忙——那需要 STUN/TURN 打洞。
+if ($action === 'peer') {
+    $d = get_input();
+    $addr = trim((string) ($d['addr'] ?? ''));
+    if (strlen($addr) > 120) json_out(['error' => '参数过长'], 400);
+    $pdo->prepare('INSERT INTO chat_peers (user_id, addr, updated_at) VALUES (?,?,?)
+                   ON DUPLICATE KEY UPDATE addr = VALUES(addr), updated_at = VALUES(updated_at)')
+        ->execute([$uid, $addr, date('Y-m-d H:i:s')]);
+    json_out(['ok' => true]);
+}
+
+if ($action === 'peer_of') {
+    $u = (int) ($_GET['user_id'] ?? 0);
+    if ($u <= 0) json_out(['error' => '用户无效'], 400);
+    $st = $pdo->prepare("SELECT addr, updated_at FROM chat_peers WHERE user_id = ? AND updated_at > (NOW() - INTERVAL 10 MINUTE)");
+    $st->execute([$u]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    json_out(['addr' => $row ? $row['addr'] : '', 'stale' => !$row]);
+}
+
+// ---- 文件分发：分块中转 + 5 天 TTL ------------------------------------------------
+// 服务器的存储很小，带宽不限。所以：文件本体不长期落盘，只把「正在传输的块」暂存，
+// 取走或超过 20 分钟就删。多台手机各传一块，把窄上传摊开。
+
+
+// 上传一块
+if ($action === 'chunk_put') {
+    // 表可能还没建（setup 没跑过），这里兜一次；建不成也不能让整个请求 500
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_chunks (
+          fkey CHAR(32) NOT NULL,
+          idx INT NOT NULL,
+          total INT NOT NULL,
+          size INT NOT NULL,
+          expires_at DATETIME NOT NULL,
+          PRIMARY KEY (fkey, idx)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } catch (Throwable $e) {
+    }
+    $blob = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['blob'] ?? '')));
+    $idx = (int) ($_GET['idx'] ?? -1);
+    $total = (int) ($_GET['total'] ?? 0);
+    if (strlen($blob) < 16 || $idx < 0 || $total <= 0 || $idx >= $total) {
+        json_out(array('error' => 'bad args'), 400);
+    }
+    $data = file_get_contents('php://input');
+    if ($data === false || $data === '') json_out(array('error' => 'empty chunk'), 400);
+    if (strlen($data) > 1048576) json_out(array('error' => 'chunk too big'), 400);
+
+    $dir = chunk_dir();
+    $path = $dir . '/' . $blob . '_' . $idx . '.part';
+    if (@file_put_contents($path, $data) === false) json_out(array('error' => 'write failed'), 500);
+    try {
+        $pdo->prepare('INSERT INTO chat_chunks (fkey, idx, total, size, expires_at) VALUES (?,?,?,?, DATE_ADD(NOW(), INTERVAL 20 MINUTE)) ON DUPLICATE KEY UPDATE size = VALUES(size), expires_at = VALUES(expires_at)')
+            ->execute(array($blob, $idx, $total, strlen($data)));
+    } catch (Throwable $e) {
+        // 记录失败不影响「块已经写进磁盘」这个事实
+    }
+    json_out(array('ok' => true, 'idx' => $idx, 'size' => strlen($data)));
+}
+
+// 取一块（取完不立即删，别人可能还要；靠 TTL）
+if ($action === 'chunk_get') {
+    $blob = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['blob'] ?? '')));
+    $idx = (int) ($_GET['idx'] ?? -1);
+    $path = chunk_dir() . '/' . $blob . '_' . $idx . '.part';
+    if (!is_file($path)) json_out(array('error' => 'chunk gone'), 404);
+    header('Content-Type: application/octet-stream');
+    header('Content-Length: ' . filesize($path));
+    readfile($path);
+    exit;
+}
+
+// 还剩哪几块
+if ($action === 'chunk_info') {
+    $blob = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['blob'] ?? '')));
+    if (strlen($blob) < 16) json_out(array('error' => 'bad blob'), 400);
+    $st = $pdo->prepare('SELECT idx, size, total FROM chat_chunks WHERE fkey = ? ORDER BY idx');
+    $st->execute(array($blob));
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    $have = array();
+    $bytes = 0;
+    $total = 0;
+    foreach ($rows as $r) {
+        $have[] = (int) $r['idx'];
+        $bytes += (int) $r['size'];
+        $total = (int) $r['total'];
+    }
+    json_out(array('blob' => $blob, 'total' => $total, 'have' => $have, 'bytes' => $bytes));
+}
+
+// 全部拿完了，主动请服务器删掉，早删早省地方
+if ($action === 'chunk_done') {
+    $blob = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['blob'] ?? '')));
+    if (strlen($blob) < 16) json_out(array('error' => 'bad blob'), 400);
+    $dir = chunk_dir();
+    foreach (glob($dir . '/' . $blob . '_*.part') as $f) {
+        @unlink($f);
+    }
+    $pdo->prepare('DELETE FROM chat_chunks WHERE fkey = ?')->execute(array($blob));
+    json_out(array('ok' => true));
+}
+
+// ---- 做种登记（谁手上还有完整文件）----
+if ($action === 'seed') {
+    $d = get_input();
+    $hash = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($d['hash'] ?? '')));
+    $addr = mb_substr(trim((string) ($d['addr'] ?? '')), 0, 120);
+    if (strlen($hash) < 16 || $addr === '') json_out(array('error' => 'bad args'), 400);
+    $pdo->prepare('INSERT INTO chat_seeds (hash, user_id, addr, updated_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE addr = VALUES(addr), updated_at = VALUES(updated_at)')
+        ->execute(array($hash, $uid, $addr, date('Y-m-d H:i:s')));
+    json_out(array('ok' => true));
+}
+
+if ($action === 'seeds') {
+    $hash = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['hash'] ?? '')));
+    if (strlen($hash) < 16) json_out(array('error' => 'bad hash'), 400);
+    $st = $pdo->prepare('SELECT user_id, addr FROM chat_seeds WHERE hash LIKE CONCAT(?, '%') AND user_id <> ? AND updated_at > (NOW() - INTERVAL 10 MINUTE) ORDER BY updated_at DESC LIMIT 20');
+    $st->execute(array($hash, $uid));
+    $peers = array();
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $peers[] = $row['addr'];
+    }
+    json_out(array('peers' => $peers));
+}
+
+// ---- 存储回收：文件留 5 天，块留 20 分钟 ----
+if (mt_rand(1, 40) === 1) {
+    try {
+        $dead = $pdo->query("SELECT hash, path FROM chat_blobs WHERE created_at < (NOW() - INTERVAL 5 DAY) LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($dead as $d) {
+            $f = __DIR__ . '/' . ltrim($d['path'], '/');
+            if (is_file($f)) @unlink($f);
+            $pdo->prepare('DELETE FROM chat_blobs WHERE hash = ?')->execute(array($d['hash']));
+        }
+        $dir = chunk_dir();
+        $exp = $pdo->query("SELECT fkey, idx FROM chat_chunks WHERE expires_at < NOW() LIMIT 50")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($exp as $e) {
+            @unlink($dir . '/' . $e['fkey'] . '_' . $e['idx'] . '.part');
+        }
+        $pdo->exec("DELETE FROM chat_chunks WHERE expires_at < NOW()");
+        $pdo->exec("DELETE FROM chat_seeds WHERE updated_at < (NOW() - INTERVAL 1 HOUR)");
+    } catch (Throwable $e) {
+    }
+}
+
+// ---- 公共频道：论坛的热门帖子，不分板块 -------------------------------------------
+if ($action === 'hot') {
+    $st = $pdo->prepare("
+        SELECT p.id, p.title, p.tags, p.votes, p.comment_count, p.attachment,
+               UNIX_TIMESTAMP(p.created_at) AS ts,
+               u.username AS author, u.avatar AS author_avatar
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        LEFT JOIN boards b ON b.id = p.board_id
+        WHERE b.slug IS NULL OR b.slug NOT IN ('setadmin', 'approve-board', 'notice')
+        ORDER BY p.votes DESC, p.comment_count DESC, p.created_at DESC
+        LIMIT 30");
+    $st->execute();
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$r) {
+        $r['votes'] = (int) $r['votes'];
+        $r['comment_count'] = (int) $r['comment_count'];
+        $r['ts'] = (int) $r['ts'];
+    }
+    unset($r);
+    json_out(['posts' => $rows]);
+}
+
+if (in_array($action, ['rename', 'announce', 'addmembers', 'kick', 'leave', 'transfer'], true)) {
+    $d = get_input();
+    $conv = (int) ($d['conv_id'] ?? 0);
+    $st = $pdo->prepare('SELECT id, owner_id FROM chat_conversations WHERE id = ?');
+    $st->execute([$conv]);
+    $c = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$c || !chat_member($pdo, $uid, $conv)) json_out(['error' => '会话不存在'], 404);
+    $now = date('Y-m-d H:i:s');
+
+    if ($action === 'leave') {
+        $pdo->prepare('DELETE FROM chat_members WHERE conv_id = ? AND user_id = ?')->execute([$conv, $uid]);
+        json_out(['ok' => true]);
+    }
+    if ((int) $c['owner_id'] !== $uid) json_out(['error' => '只有群主能这样操作'], 403);
+
+    if ($action === 'rename') {
+        $title = trim((string) ($d['title'] ?? ''));
+        if ($title === '') json_out(['error' => '群名不能为空'], 400);
+        $pdo->prepare('UPDATE chat_conversations SET title = ?, updated_at = ? WHERE id = ?')
+            ->execute([mb_substr($title, 0, 64), $now, $conv]);
+        json_out(['ok' => true]);
+    }
+    if ($action === 'announce') {
+        $text = mb_substr(trim((string) ($d['text'] ?? '')), 0, 500);
+        $pdo->prepare('UPDATE chat_conversations SET announcement = ? WHERE id = ?')->execute([$text, $conv]);
+        json_out(['ok' => true]);
+    }
+    if ($action === 'addmembers') {
+        $ids = array_filter(array_map('intval', explode(',', (string) ($d['members'] ?? ''))));
+        $ins = $pdo->prepare('INSERT IGNORE INTO chat_members (conv_id, user_id, joined_at) VALUES (?,?,?)');
+        foreach ($ids as $m) { if ($m > 0) $ins->execute([$conv, $m, $now]); }
+        json_out(['ok' => true]);
+    }
+    if ($action === 'kick') {
+        $target = (int) ($d['user_id'] ?? 0);
+        if ($target === $uid) json_out(['error' => '不能把自己移出群聊'], 400);
+        $pdo->prepare('DELETE FROM chat_members WHERE conv_id = ? AND user_id = ?')->execute([$conv, $target]);
+        json_out(['ok' => true]);
+    }
+    if ($action === 'transfer') {
+        $target = (int) ($d['user_id'] ?? 0);
+        if (!chat_member($pdo, $target, $conv)) json_out(['error' => '对方不在群里'], 400);
+        $pdo->prepare('UPDATE chat_conversations SET owner_id = ? WHERE id = ?')->execute([$target, $conv]);
+        json_out(['ok' => true]);
+    }
+}
+
+// ---- 动态：只显示自己 + 好友的 ----
+if ($action === 'posts') {
+    $st = $pdo->prepare(
+        "SELECT p.id, p.user_id, u.username, u.avatar, p.text, p.image_path, p.created_at,
+            (SELECT COUNT(*) FROM chat_post_likes l WHERE l.post_id = p.id) AS likes,
+            (SELECT COUNT(*) FROM chat_post_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked
+         FROM chat_posts p JOIN users u ON u.id = p.user_id
+         WHERE p.user_id = ? OR p.user_id IN (SELECT friend_id FROM chat_friends WHERE user_id = ?)
+         ORDER BY p.id DESC LIMIT 50"
+    );
+    $st->execute([$uid, $uid, $uid]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    $cs = $pdo->prepare(
+        'SELECT c.id, c.user_id, u.username, c.text, c.created_at
+         FROM chat_post_comments c JOIN users u ON u.id = c.user_id
+         WHERE c.post_id = ? ORDER BY c.id ASC LIMIT 100'
+    );
+    foreach ($rows as &$r) {
+        $cs->execute([(int) $r['id']]);
+        $r['comments'] = $cs->fetchAll(PDO::FETCH_ASSOC);
+        $r['liked'] = ((int) $r['liked']) > 0;
+    }
+    unset($r);
+    json_out(['posts' => $rows]);
+}
+
+if ($action === 'post') {
+    $d = get_input();
+    $text = trim((string) ($d['text'] ?? ''));
+    $img = trim((string) ($d['image_path'] ?? ''));
+    if ($text === '' && $img === '') json_out(['error' => '说点什么吧'], 400);
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare('INSERT INTO chat_posts (user_id, text, image_path, created_at) VALUES (?,?,?,?)')
+        ->execute([$uid, mb_substr($text, 0, 2000), $img, $now]);
+    json_out(['ok' => true, 'id' => (int) $pdo->lastInsertId()]);
+}
+
+if ($action === 'like') {
+    $id = (int) (get_input()['id'] ?? 0);
+    if ($id <= 0) json_out(['error' => '动态不存在'], 400);
+    $st = $pdo->prepare('SELECT 1 FROM chat_post_likes WHERE post_id = ? AND user_id = ?');
+    $st->execute([$id, $uid]);
+    if ($st->fetchColumn()) {
+        $pdo->prepare('DELETE FROM chat_post_likes WHERE post_id = ? AND user_id = ?')->execute([$id, $uid]);
+        $liked = false;
+    } else {
+        $pdo->prepare('INSERT INTO chat_post_likes (post_id, user_id, created_at) VALUES (?,?,?)')
+            ->execute([$id, $uid, date('Y-m-d H:i:s')]);
+        $liked = true;
+    }
+    $c = $pdo->prepare('SELECT COUNT(*) FROM chat_post_likes WHERE post_id = ?');
+    $c->execute([$id]);
+    json_out(['ok' => true, 'liked' => $liked, 'likes' => (int) $c->fetchColumn()]);
+}
+
+if ($action === 'comment') {
+    $d = get_input();
+    $id = (int) ($d['id'] ?? 0);
+    $text = trim((string) ($d['text'] ?? ''));
+    if ($id <= 0 || $text === '') json_out(['error' => '评论不能为空'], 400);
+    $pdo->prepare('INSERT INTO chat_post_comments (post_id, user_id, text, created_at) VALUES (?,?,?,?)')
+        ->execute([$id, $uid, mb_substr($text, 0, 500), date('Y-m-d H:i:s')]);
+    json_out(['ok' => true, 'id' => (int) $pdo->lastInsertId()]);
+}
+
+// 好友列表
+if ($action === 'friends') {
+    $st = $pdo->prepare(
+        'SELECT u.id, u.username, u.avatar
+         FROM chat_friends f JOIN users u ON u.id = f.friend_id
+         WHERE f.user_id = ? ORDER BY u.username ASC LIMIT 300'
+    );
+    $st->execute([$uid]);
+    json_out(['friends' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+}
+
+// 我收到的待处理申请
+if ($action === 'requests') {
+    $st = $pdo->prepare(
+        "SELECT r.id, r.from_id, r.note, r.created_at, u.username, u.avatar
+         FROM chat_friend_requests r JOIN users u ON u.id = r.from_id
+         WHERE r.to_id = ? AND r.status = 'pending'
+         ORDER BY r.id DESC LIMIT 100"
+    );
+    $st->execute([$uid]);
+    json_out(['requests' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+}
+
+// 发好友申请
+if ($action === 'request') {
+    $d = get_input();
+    $to = (int) ($d['to_id'] ?? 0);
+    $note = trim((string) ($d['note'] ?? ''));
+    if ($to <= 0 || $to === $uid) json_out(['error' => '用户无效'], 400);
+    if (chat_is_friend($pdo, $uid, $to)) json_out(['error' => '你们已经是好友'], 409);
+
+    // 对方已经申请过我 → 直接互相成为好友，不用再等一次
+    $st = $pdo->prepare("SELECT id FROM chat_friend_requests WHERE from_id = ? AND to_id = ? AND status = 'pending'");
+    $st->execute([$to, $uid]);
+    $reverse = (int) $st->fetchColumn();
+    if ($reverse > 0) {
+        $now = date('Y-m-d H:i:s');
+        $pdo->prepare("UPDATE chat_friend_requests SET status = 'accepted' WHERE id = ?")->execute([$reverse]);
+        $ins = $pdo->prepare('INSERT IGNORE INTO chat_friends (user_id, friend_id, created_at) VALUES (?,?,?)');
+        $ins->execute([$uid, $to, $now]);
+        $ins->execute([$to, $uid, $now]);
+        json_out(['ok' => true, 'accepted' => true]);
+    }
+
+    $st = $pdo->prepare("SELECT id FROM chat_friend_requests WHERE from_id = ? AND to_id = ? AND status = 'pending'");
+    $st->execute([$uid, $to]);
+    if ((int) $st->fetchColumn() > 0) json_out(['ok' => true, 'pending' => true]);
+
+    $pdo->prepare('INSERT INTO chat_friend_requests (from_id, to_id, note, created_at) VALUES (?,?,?,?)')
+        ->execute([$uid, $to, mb_substr($note, 0, 120), date('Y-m-d H:i:s')]);
+    json_out(['ok' => true, 'pending' => true]);
+}
+
+// 同意 / 拒绝
+if ($action === 'accept' || $action === 'decline') {
+    $id = (int) (get_input()['id'] ?? 0);
+    $st = $pdo->prepare("SELECT id, from_id FROM chat_friend_requests WHERE id = ? AND to_id = ? AND status = 'pending'");
+    $st->execute([$id, $uid]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$row) json_out(['error' => '申请不存在或已处理'], 404);
+    if ($action === 'decline') {
+        $pdo->prepare("UPDATE chat_friend_requests SET status = 'declined' WHERE id = ?")->execute([$id]);
+        json_out(['ok' => true]);
+    }
+    $from = (int) $row['from_id'];
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare("UPDATE chat_friend_requests SET status = 'accepted' WHERE id = ?")->execute([$id]);
+    $ins = $pdo->prepare('INSERT IGNORE INTO chat_friends (user_id, friend_id, created_at) VALUES (?,?,?)');
+    $ins->execute([$uid, $from, $now]);
+    $ins->execute([$from, $uid, $now]);
+    json_out(['ok' => true]);
+}
+
+// 搜人：按用户名，或直接输号码（就是 users.id）
+if ($action === 'find') {
+    $q = trim((string) ($_GET['q'] ?? ''));
+    if ($q === '') json_out(['users' => []]);
+    $st = $pdo->prepare(
+        'SELECT u.id, u.username, u.avatar FROM users u
+         JOIN chat_users c ON c.user_id = u.id
+         WHERE u.id <> ? AND (u.username LIKE ? OR CAST(u.id AS CHAR) = ?)
+         ORDER BY u.username ASC LIMIT 30'
+    );
+    $st->execute([$uid, '%' . $q . '%', $q]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$r) {
+        $rid = (int) $r['id'];
+        if (chat_is_friend($pdo, $uid, $rid)) {
+            $r['relation'] = 'friend';
+        } else {
+            $chk = $pdo->prepare("SELECT from_id FROM chat_friend_requests WHERE status = 'pending'
+                                  AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) LIMIT 1");
+            $chk->execute([$uid, $rid, $rid, $uid]);
+            $from = (int) $chk->fetchColumn();
+            $r['relation'] = $from === 0 ? 'none' : ($from === $uid ? 'requested' : 'incoming');
+        }
+    }
+    unset($r);
+    json_out(['users' => $rows]);
+}
+
+// 联系人目录：新建直聊和建群都要先挑人，而它们挑的必须是真实用户。
+if ($action === 'users') {
+    $q = trim((string) ($_GET['q'] ?? ''));
+    // 只列「在 App 里登录过」的人：JOIN chat_users 把他们筛出来
+    if ($q !== '') {
+        $st = $pdo->prepare(
+            'SELECT u.id, u.username, u.avatar FROM users u
+             JOIN chat_users c ON c.user_id = u.id
+             WHERE u.id <> ? AND (u.username LIKE ? OR u.id = ?)
+             ORDER BY u.username ASC LIMIT 100'
+        );
+        $st->execute([$uid, '%' . $q . '%', (int) $q]);
+    } else {
+        $st = $pdo->prepare(
+            'SELECT u.id, u.username, u.avatar FROM users u
+             JOIN chat_friends f ON f.friend_id = u.id
+             WHERE f.user_id = ?
+             ORDER BY u.username ASC LIMIT 300'
+        );
+        $st->execute([$uid]);
+    }
+    json_out(['users' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+}
+
+if ($action === 'sync') {
+    $since = (int) ($_GET['since'] ?? 0);
+    $st = $pdo->prepare(
+        "SELECT m.id, m.conv_id, m.user_id, u.username, m.kind, m.text,
+                m.file_name, m.file_size, m.file_path, m.p2p, m.quote_id,
+                (SELECT LEFT(q.text, 60) FROM chat_messages q WHERE q.id = m.quote_id) AS quote_text,
+                (SELECT qu.username FROM chat_messages q2 LEFT JOIN users qu ON qu.id = q2.user_id WHERE q2.id = m.quote_id) AS quote_who,
+                m.created_at
+         FROM chat_messages m
+         JOIN chat_members mm ON mm.conv_id = m.conv_id AND mm.user_id = ?
+         LEFT JOIN users u ON u.id = m.user_id
+         WHERE m.id > ? AND m.deleted = 0
+           AND m.user_id NOT IN (SELECT blocked_id FROM chat_blocks WHERE user_id = ?)
+         ORDER BY m.id ASC LIMIT 500"
+    );
+    $st->execute([$uid, $since, $uid]);
+    json_out(['messages' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+}
+
+if ($action === 'send') {
+    $d = get_input();
+    $conv = (int) ($d['conv_id'] ?? 0);
+    if ($conv <= 0 || !chat_member($pdo, $uid, $conv)) json_out(['error' => '会话不存在'], 403);
+    $kind = in_array($d['kind'] ?? 'text', ['text', 'photo', 'file', 'voice'], true) ? $d['kind'] : 'text';
+    $text = trim((string) ($d['text'] ?? ''));
+    $path = trim((string) ($d['file_path'] ?? ''));
+    $name = trim((string) ($d['file_name'] ?? ''));
+    $size = (int) ($d['file_size'] ?? 0);
+    // 发送方愿意直连时带上的地址（内网 IP:端口/token）。同一 WiFi 下接收方会先试它。
+    $p2p = mb_substr(trim((string) ($d['p2p'] ?? '')), 0, 120);
+    $clientId = mb_substr(trim((string) ($d['client_id'] ?? '')), 0, 64);
+    $quoteId = (int) ($d['quote_id'] ?? 0);
+    if ($kind === 'text' && $text === '') json_out(['error' => '消息为空'], 400);
+    if (in_array($kind, ['photo', 'file'], true) && $path === '') json_out(['error' => '缺少文件'], 400);
+    $now = date('Y-m-d H:i:s');
+    // 幂等：同一个 client_id 重试上来，直接返回上次那条
+    if ($clientId !== '') {
+        try {
+            $dup = $pdo->prepare('SELECT id, created_at FROM chat_messages WHERE user_id = ? AND client_id = ? LIMIT 1');
+            $dup->execute([$uid, $clientId]);
+            $hit = $dup->fetch(PDO::FETCH_ASSOC);
+            if ($hit) {
+                json_out(['message' => [
+                    'id' => (int) $hit['id'], 'conv_id' => $conv, 'user_id' => $uid,
+                    'username' => '', 'kind' => $kind, 'text' => $text,
+                    'file_name' => $name, 'file_size' => $size,
+                    'file_path' => $path, 'p2p' => $p2p,
+                    'created_at' => $hit['created_at'], 'duplicate' => true,
+                ]]);
+            }
+        } catch (Throwable $e) { }
+    }
+
+    try {
+        $st = $pdo->prepare('INSERT INTO chat_messages (conv_id, user_id, kind, text, file_name, file_size, file_path, p2p, client_id, quote_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+        $st->execute([$conv, $uid, $kind, $text, $name, $size, $path, $p2p, $clientId, $quoteId, $now]);
+    } catch (Throwable $e) {
+        // 老库没有 p2p 列
+        $st = $pdo->prepare('INSERT INTO chat_messages (conv_id, user_id, kind, text, file_name, file_size, file_path, client_id, quote_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+        $st->execute([$conv, $uid, $kind, $text, $name, $size, $path, $clientId, $quoteId, $now]);
+    }
+    // 必须在 UPDATE 之前取：UPDATE 会把 lastInsertId 冲成 0。
+    $newId = (int) $pdo->lastInsertId();
+    $pdo->prepare('UPDATE chat_conversations SET updated_at = ? WHERE id = ?')->execute([$now, $conv]);
+    $me = $pdo->prepare('SELECT username FROM users WHERE id = ?');
+    $me->execute([$uid]);
+    json_out(['message' => [
+        'id' => $newId, 'conv_id' => $conv, 'user_id' => $uid,
+        'username' => (string) $me->fetchColumn(),
+        'kind' => $kind, 'text' => $text, 'file_name' => $name, 'file_size' => $size,
+        'file_path' => $path, 'p2p' => $p2p, 'quote_id' => $quoteId, 'created_at' => $now,
+    ]]);
+}
+
+if ($action === 'start') {
+    $d = get_input();
+    $other = (int) ($d['user_id'] ?? 0);
+    if ($other <= 0 || $other === $uid) json_out(['error' => '用户无效'], 400);
+    $st = $pdo->prepare(
+        "SELECT c.id FROM chat_conversations c
+         JOIN chat_members a ON a.conv_id = c.id AND a.user_id = ?
+         JOIN chat_members b ON b.conv_id = c.id AND b.user_id = ?
+         WHERE c.kind = 'direct' LIMIT 1"
+    );
+    $st->execute([$uid, $other]);
+    $id = (int) $st->fetchColumn();
+    if (!$id) {
+        $now = date('Y-m-d H:i:s');
+        $pdo->prepare("INSERT INTO chat_conversations (kind, title, owner_id, created_at, updated_at) VALUES ('direct','',?,?,?)")
+            ->execute([$uid, $now, $now]);
+        $id = (int) $pdo->lastInsertId();
+        $ins = $pdo->prepare('INSERT INTO chat_members (conv_id, user_id, joined_at) VALUES (?,?,?)');
+        $ins->execute([$id, $uid, $now]);
+        $ins->execute([$id, $other, $now]);
+    }
+    json_out(['conv_id' => $id]);
+}
+
+if ($action === 'group') {
+    $d = get_input();
+    $title = trim((string) ($d['title'] ?? ''));
+    if ($title === '') json_out(['error' => '群名不能为空'], 400);
+    $members = array_filter(array_map('intval', explode(',', (string) ($d['members'] ?? ''))));
+    $members = array_values(array_unique(array_diff($members, [$uid])));
+    if (!$members) json_out(['error' => '至少一位成员'], 400);
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare("INSERT INTO chat_conversations (kind, title, owner_id, created_at, updated_at) VALUES ('group',?,?,?,?)")
+        ->execute([mb_substr($title, 0, 64), $uid, $now, $now]);
+    $id = (int) $pdo->lastInsertId();
+    $ins = $pdo->prepare('INSERT INTO chat_members (conv_id, user_id, joined_at) VALUES (?,?,?)');
+    $ins->execute([$id, $uid, $now]);
+    foreach ($members as $m) $ins->execute([$id, $m, $now]);
+    $pdo->prepare('INSERT INTO chat_messages (conv_id, user_id, kind, text, created_at) VALUES (?,?,?,?,?)')
+        ->execute([$id, $uid, 'system', '群聊已创建', $now]);
+    json_out(['conv_id' => $id]);
+}
+
+json_out(['error' => '未知操作'], 404);

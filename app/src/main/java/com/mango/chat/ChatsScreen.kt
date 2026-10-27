@@ -1,0 +1,706 @@
+package com.mango.chat
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.ui.unit.sp
+import com.metrocompose.AppBar
+import com.metrocompose.AppBarButton
+import com.metrocompose.MetroBottomInset
+import com.metrocompose.MetroButton
+import com.metrocompose.MetroContextMenu
+import com.metrocompose.MetroIcon
+import com.metrocompose.MetroLight
+import com.metrocompose.MetroPivot
+import com.metrocompose.MetroLineIcon
+import com.metrocompose.MetroPanorama
+import com.metrocompose.MetroPanoramaSection
+import com.metrocompose.MetroRegular
+import com.metrocompose.MetroSemilight
+import com.metrocompose.MetroSwap
+import com.metrocompose.MetroTextBox
+import com.metrocompose.MetroTheme
+import com.metrocompose.metroContinuum
+import com.metrocompose.metroTilt
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlinx.coroutines.delay
+
+/**
+ * The Start screen, as a panorama: recent conversations, pinned conversations as live tiles, the
+ * people you talk to, and the feed. The sections are values so the panorama can be circular and
+ * lazy, and the next section's header always leans in.
+ */
+@Composable
+fun ChatsScreen(
+    store: ChatStore,
+    continuum: Boolean,
+    onOpen: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    onMe: () -> Unit,
+    meGlyph: String,
+    onRequests: () -> Unit,
+    onPost: (Long) -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(Modifier.fillMaxSize().background(colors.bg)) {
+        Text(
+            "SChat",
+            color = colors.fg,
+            fontFamily = MetroSemilight,
+            fontSize = 13.sp,
+            letterSpacing = 2.sp,
+            modifier = Modifier.padding(start = 24.dp, top = 52.dp)
+        )
+        // 分类页的标题来自 ui/screens.json —— 和 Windows Phone 版读的是同一份清单，
+        // 两边页面完全一样，不再有「只有 Android 有」的分页。
+        MetroPivot(
+            titles = UiSpec.pivots.map { it.title },
+            modifier = Modifier.weight(1f)
+        ) { page ->
+            when (page) {
+                0 -> RecentSection(store, continuum, onOpen)
+                1 -> PublicChannel(store)
+                2 -> PeopleSection(store, onOpen, onNewChat, onRequests)
+                3 -> FeedSection(store, onPost)
+                else -> MeSection(store, onMe)
+            }
+        }
+        Hairline()
+        AppBar {
+            AppBarButton("+", "新消息", onClick = onNewChat)
+            AppBarButton("⌕", "搜索", onClick = onSearch)
+            AppBarButton("⚙", "设置", onClick = onSettings)
+            AppBarButton(meGlyph, "我", onClick = onMe)
+        }
+    }
+
+    // The other side is alive: a message arrives now and then, and the banner says so.
+    LaunchedEffect(store) {
+        while (true) {
+            delay(42_000)
+            store.ambient()
+        }
+    }
+}
+
+/** 公共频道：论坛的热门帖子，一列排下来，不做任何分类。 */
+@Composable
+private fun PublicChannel(store: ChatStore) {
+    val colors = MetroTheme.colors
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { store.refreshHot() }
+
+    if (store.hotPosts.isEmpty()) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Text(
+                "还没有热门帖子",
+                color = colors.dim,
+                fontFamily = MetroRegular,
+                fontSize = 15.sp
+            )
+        }
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxWidth().fillMaxHeight()) {
+        items(store.hotPosts, key = { "hot-${it.id}" }) { p ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        // 点开就去论坛看原帖
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://h-plus.gt.tc/#post-${p.id}")
+                                )
+                            )
+                        }
+                    }
+                    .padding(horizontal = 24.dp, vertical = 13.dp)
+            ) {
+                Text(
+                    p.title,
+                    color = colors.fg,
+                    fontFamily = MetroRegular,
+                    fontSize = 19.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    buildString {
+                        append(p.author.ifBlank { "匿名" })
+                        append("   ·   ★ ").append(p.votes)
+                        append("   ·   ").append(p.comments).append(" 条评论")
+                    },
+                    color = colors.subtle,
+                    fontFamily = MetroRegular,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+            Hairline()
+        }
+        item { MetroBottomInset(extra = 8.dp) }
+    }
+}
+
+@Composable
+private fun MeSection(store: ChatStore, onMe: () -> Unit) {
+    val colors = MetroTheme.colors
+
+    Column(Modifier.fillMaxWidth().fillMaxHeight().padding(24.dp)) {
+        Text(
+            store.myName.ifBlank { "我" },
+            color = colors.fg,
+            fontFamily = MetroLight,
+            fontSize = 40.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (store.myUid > 0) "#${store.myUid}" else "",
+            color = colors.subtle,
+            fontFamily = MetroRegular,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(24.dp))
+        MetroButton("个人资料", filled = true, onClick = onMe)
+    }
+}
+
+@Composable
+private fun RecentSection(
+    store: ChatStore,
+    continuum: Boolean,
+    onOpen: (String) -> Unit,
+) {
+    val colors = MetroTheme.colors
+    val unread = store.chats.sumOf { it.unread }
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (unread > 0) "$unread 条未读" else "全部已读",
+                color = if (unread > 0) colors.accent else colors.subtle,
+                fontFamily = MetroRegular,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${store.chats.size} 个会话",
+                color = colors.dim,
+                fontFamily = MetroRegular,
+                fontSize = 13.sp
+            )
+        }
+
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            items(store.chats, key = { it.id }) { chat ->
+                // A new message lifts its conversation to the top; the rows slide into place
+                // instead of jumping, the way the phone's list settled.
+                Box(Modifier.animateItem()) {
+                    ConversationRow(store, chat, continuum) { onOpen(chat.id) }
+                }
+            }
+            item { MetroBottomInset(extra = 8.dp) }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ConversationRow(
+    store: ChatStore,
+    chat: Chat,
+    continuum: Boolean,
+    onOpen: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    val press = remember { MutableInteractionSource() }
+    val items = remember(chat.pinned, chat.muted) {
+        listOf(
+            if (chat.pinned) "取消置顶" else "置顶",
+            "标为已读",
+            if (chat.muted) "取消静音" else "静音",
+            "删除",
+        )
+    }
+
+    MetroContextMenu(
+        expanded = menu,
+        items = items,
+        onSelect = { index ->
+            menu = false
+            when (index) {
+                0 -> store.togglePin(chat.id)
+                1 -> store.markRead(chat.id)
+                2 -> store.toggleMute(chat.id)
+                3 -> store.deleteChat(chat.id)
+            }
+        },
+        onDismiss = { menu = false },
+        disabledItems = if (chat.unread == 0) setOf(1) else emptySet(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .metroPress(press)
+                .combinedClickable(
+                    interactionSource = press,
+                    indication = null,
+                    onClick = onOpen,
+                    onLongClick = { menu = true }
+                )
+                .padding(horizontal = 24.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChatAvatar(chat, 46.dp)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    chat.title,
+                    color = colors.fg,
+                    fontFamily = MetroRegular,
+                    fontSize = 23.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (continuum) {
+                        Modifier.metroContinuum("chat-name-${chat.id}")
+                    } else {
+                        Modifier
+                    }
+                )
+                // The preview turns over rather than sliding: WP8 replaces the words in place.
+                MetroSwap(target = chat.preview) { preview ->
+                    Text(
+                        preview,
+                        color = if (chat.muted) colors.dim else colors.subtle,
+                        fontFamily = MetroRegular,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    chat.time,
+                    color = colors.dim,
+                    fontFamily = MetroRegular,
+                    fontSize = 12.sp
+                )
+                if (chat.unread > 0) {
+                    Spacer(Modifier.height(5.dp))
+                    UnreadBadge(chat.unread, chat.muted)
+                } else if (chat.isGroup) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "${chat.memberIds.size + 1} 人",
+                        color = colors.dim,
+                        fontFamily = MetroRegular,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedSection(store: ChatStore, onOpen: (String) -> Unit) {
+    val pinned = store.chats.filter { it.pinned }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp)) {
+            val gap = 8.dp
+            val tile = (maxWidth - gap) / 2f
+            Column {
+                pinned.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        pair.forEach { chat ->
+                            ChatTile(chat, tile) { onOpen(chat.id) }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.width(tile))
+                    }
+                    Spacer(Modifier.height(gap))
+                }
+                if (pinned.isEmpty()) {
+                    Hint(
+                        "还没有置顶。在“最近”里长按会话即可置顶。",
+                        Modifier.padding(end = 16.dp, top = 4.dp)
+                    )
+                } else {
+                    Hint(
+                        "置顶的会话在这里变成磁贴，数字是未读数。",
+                        Modifier.padding(end = 16.dp, top = 6.dp)
+                    )
+                }
+            }
+        }
+        MetroBottomInset(extra = 8.dp)
+    }
+}
+
+@Composable
+private fun PeopleSection(
+    store: ChatStore,
+    onOpen: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onRequests: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    // 首屏不等联系人目录（省一个往返），进这页才拉
+    LaunchedEffect(Unit) { store.ensureContacts() }
+    val online = store.contacts.filter { it.online }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 8.dp)
+    ) {
+        if (store.requests.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onRequests)
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(38.dp).background(colors.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", color = onAccent(), fontFamily = MetroLight, fontSize = 24.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("好友申请", color = colors.fg, fontFamily = MetroRegular, fontSize = 19.sp)
+                    Text(
+                        "${store.requests.size} 条待处理",
+                        color = colors.accent,
+                        fontFamily = MetroRegular,
+                        fontSize = 12.sp
+                    )
+                }
+                Text("›", color = colors.subtle, fontFamily = MetroRegular, fontSize = 22.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (online.isNotEmpty()) {
+            Text(
+                "在线",
+                color = colors.subtle,
+                fontFamily = MetroSemilight,
+                fontSize = 12.sp,
+                letterSpacing = 2.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                online.take(3).forEach { contact ->
+                    PersonTile(contact, 88.dp) { store.openDirect(contact.id, onOpen) }
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        }
+        Text(
+            "全部联系人",
+            color = colors.subtle,
+            fontFamily = MetroSemilight,
+            fontSize = 12.sp,
+            letterSpacing = 2.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        store.contacts.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { contact ->
+                    PersonTile(contact, 88.dp) { store.openDirect(contact.id, onOpen) }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.width(88.dp)) }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        Spacer(Modifier.height(6.dp))
+        MetroButton("新消息", filled = true, onClick = onNewChat)
+        Spacer(Modifier.height(4.dp))
+        Hint("点探进来的标题也能进入——下一段永远是一种走法。")
+        MetroBottomInset(extra = 8.dp)
+    }
+}
+
+/** 发动态：文字 + 可选配图（相册选完先上传，拿到服务端路径再发）。 */
+@Composable
+private fun PostComposer(
+    onDismiss: () -> Unit,
+    onPublish: (String, String) -> Unit,
+) {
+    val colors = MetroTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var localPath by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var cropSource by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        // 选完先进裁剪（和换头像一样），裁好再落盘
+        if (uri != null) cropSource = decodeImage(context, uri)
+    }
+    cropSource?.let { bmp ->
+        AvatarCropDialog(
+            source = bmp,
+            onCancel = { cropSource = null },
+            onReady = { picked ->
+                localPath = saveCropped(context, picked).orEmpty()
+                cropSource = null
+            },
+        )
+    }
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(colors.bg)
+                .border(1.dp, colors.fg.copy(alpha = 0.22f))
+        ) {
+            Box(Modifier.fillMaxWidth().height(4.dp).background(colors.accent))
+            Column(Modifier.padding(20.dp)) {
+                Text("发条动态", color = colors.fg, fontFamily = MetroLight, fontSize = 26.sp)
+                Spacer(Modifier.height(12.dp))
+                MetroTextBox(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = "说点什么…",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (localPath.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    AvatarImage(localPath, "", colors.subtle, 140.dp)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MetroButton("配图", filled = false) {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    MetroButton(if (busy) "发布中…" else "发布", filled = true) {
+                        if (!busy && (text.isNotBlank() || localPath.isNotBlank())) {
+                            busy = true
+                            scope.launch {
+                                val uploaded = if (localPath.isNotBlank()) {
+                                    ChatApi.upload(File(localPath), "post.jpg").first.orEmpty()
+                                } else ""
+                                onPublish(text, uploaded)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedSection(store: ChatStore, onPost: (Long) -> Unit) {
+    val colors = MetroTheme.colors
+    var composing by remember { mutableStateOf(false) }
+    // 进这一页就从服务端拉一次（动态在服务端，没有本地演示数据了）
+    LaunchedEffect(Unit) { store.refreshPosts() }
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+        // 「发条动态」必须固定在顶部：挂在列表末尾的话，动态一多就永远划不到。
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "朋友的动态",
+                color = colors.subtle,
+                fontFamily = MetroRegular,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.weight(1f))
+            MetroButton("发条动态", filled = true) { composing = true }
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            if (store.posts.isEmpty()) {
+                item {
+                    Text(
+                        "还没有动态。\n点上面的「发条动态」，发一条试试。",
+                        color = colors.dim,
+                        fontFamily = MetroRegular,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
+                    )
+                }
+            }
+            items(store.posts, key = { it.id }) { post ->
+                PostCard(store, post) { onPost(post.id) }
+            }
+            item { MetroBottomInset(extra = 8.dp) }
+        }
+    }
+
+    if (composing) {
+        PostComposer(
+            onDismiss = { composing = false },
+            onPublish = { text, path -> store.addPost(text, path) { composing = false } },
+        )
+    }
+
+    InputDialog(
+        visible = false,
+        title = "发条动态",
+        placeholder = "在想什么？",
+        confirm = "发布",
+        onConfirm = { text ->
+            composing = false
+            store.addPost(text)
+        },
+        onDismiss = { composing = false }
+    )
+}
+
+@Composable
+fun PostCard(store: ChatStore, post: Post, onOpen: () -> Unit) {
+    val colors = MetroTheme.colors
+    val author = store.contact(post.authorId)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(author, 34.dp, fontSize = 11.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (post.authorId == "me") "我" else author.name,
+                    color = colors.fg,
+                    fontFamily = MetroRegular,
+                    fontSize = 17.sp
+                )
+                Text(
+                    post.time,
+                    color = colors.dim,
+                    fontFamily = MetroRegular,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            post.text,
+            color = colors.fg,
+            fontFamily = MetroRegular,
+            fontSize = 15.sp,
+            lineHeight = 21.sp
+        )
+        if (post.imagePath.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            AvatarImage(post.imagePath, "", colors.subtle, 200.dp, Modifier, 12.sp)
+        } else if (post.tint != null) {
+            Spacer(Modifier.height(9.dp))
+            Box(Modifier.fillMaxWidth().height(112.dp).background(post.tint))
+        }
+        Spacer(Modifier.height(9.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clickable { store.toggleLike(post.id) },
+                contentAlignment = Alignment.Center
+            ) {
+                MetroLineIcon(
+                    icon = if (post.liked) MetroIcon.StarFilled else MetroIcon.Star,
+                    color = if (post.liked) colors.accent else colors.subtle,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Text("${post.likes}", color = colors.subtle, fontFamily = MetroRegular, fontSize = 12.sp)
+            Spacer(Modifier.width(18.dp))
+            Text("评论", color = colors.subtle, fontFamily = MetroRegular, fontSize = 12.sp)
+            Spacer(Modifier.width(5.dp))
+            Text("${post.comments.size}", color = colors.subtle, fontFamily = MetroRegular, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Hairline(colors.fg.copy(alpha = 0.08f))
+    }
+}
+
+/** 选来的图先解码成 Bitmap，交给 AvatarCropDialog 裁。 */
+private fun decodeImage(context: android.content.Context, uri: android.net.Uri): android.graphics.Bitmap? =
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+
+/** 裁剪结果落成 jpg，供上传用。 */
+private fun saveCropped(context: android.content.Context, bmp: android.graphics.Bitmap): String? =
+    runCatching {
+        val f = File(context.cacheDir, "post_${System.currentTimeMillis()}.jpg")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        f.absolutePath
+    }.getOrNull()

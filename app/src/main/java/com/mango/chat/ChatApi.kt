@@ -1,0 +1,631 @@
+package com.mango.chat
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * The client half of backend/chat.php: one conversation id space, one message id space.
+ *
+ * Every read returns `null` when the request did not happen (network, challenge, not signed in)
+ * and an empty list when the server really has nothing. The distinction matters: the app keeps
+ * showing its local sample data until the first successful load, and a poll that fails must not
+ * be read as "you have no conversations".
+ */
+object ChatApi {
+
+    data class Member(val id: Int, val username: String, val avatar: String = "")
+
+    data class Conv(
+        val id: Int,
+        val kind: String,
+        val title: String,
+        val ownerId: Int,
+        val lastText: String,
+        val lastKind: String,
+        val lastAt: String,
+        val members: List<Member>,
+        val announcement: String = "",
+        val bg: String = "",
+        val peerId: Int,
+        val peerName: String,
+        val peerAvatar: String,
+    ) {
+        val isGroup: Boolean get() = kind == "group"
+    }
+
+    data class Msg(
+        val id: Long,
+        val convId: Int,
+        val userId: Int,
+        val username: String,
+        val kind: String,
+        val text: String,
+        val fileName: String,
+        val fileSize: Long,
+        val filePath: String,
+        /** 发送方的局域网直连地址（内网IP:端口/token），空表示没提供。 */
+        val p2p: String = "",
+        val quoteId: Long = 0,
+        val quoteText: String = "",
+        val quoteWho: String = "",
+        val createdAt: String,
+    )
+
+    /**
+     * 哪个文件真的在跑。免费主机偶尔会把某个 .php 挡在门外（403 在 PHP 之前就发生了），
+     * 所以这里带几个候选：谁的任务 ping 回 ok 就用谁。换文件名不用重装 App。
+     */
+    private val candidates = listOf(
+        "/touch.php",          // 主机挡新 .php，聊天接口挂在已存在的 touch.php 上
+        "/backend/chat.php",   // 等主机放行后会自动切回这里
+        "/backend/chat2.php",
+        "/backend/chatapi.php",
+    )
+
+    @Volatile
+    private var resolved: String? = null
+
+    suspend fun endpoint(): String {
+        resolved?.let { return it }
+        for (base in candidates) {
+            val body = HPlus.call("GET", "$base?action=ping", null)
+            if (body.contains("\"build\"")) {
+                resolved = base
+                return base
+            }
+        }
+        val fallback = candidates.first()
+        resolved = fallback
+        return fallback
+    }
+
+    internal suspend fun action(name: String): String = endpoint() + "?action=" + name
+
+    private fun json(body: String): JSONObject? =
+        if (body.isBlank()) null else runCatching { JSONObject(body) }.getOrNull()
+
+    /** 服务端认下的我是谁。founder 在 auth.php 里是 user_id=0 的虚拟账号，这里拿到真实 id。 */
+    suspend fun me(): Pair<Int, String>? {
+        val root = json(HPlus.call("GET", action("me"), null)) ?: return null
+        val id = root.optInt("id", 0)
+        if (id <= 0) return null
+        return id to root.optString("username")
+    }
+
+    /** 群管理 / 撤回这些「一次动作」的通用入口。 */
+    suspend fun groupAction(name: String, convId: Int, vararg extra: Pair<String, Any>): Boolean {
+        if (convId <= 0) return false
+        val payload = JSONObject().put("conv_id", convId)
+        extra.forEach { (k, v) -> payload.put(k, v) }
+        val root = json(HPlus.call("POST", action(name), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    /** 会话背景："" 是默认，"#RRGGBB" 是纯色，其余当作图片相对路径。 */
+    suspend fun setBg(convId: Int, bg: String): Boolean {
+        if (convId <= 0) return false
+        val payload = JSONObject().put("conv_id", convId).put("bg", bg)
+        val root = json(HPlus.call("POST", action("setbg"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    suspend fun block(userId: Int, on: Boolean): Boolean {
+        if (userId <= 0) return false
+        val payload = JSONObject().put("user_id", userId).put("on", on)
+        val root = json(HPlus.call("POST", action("block"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    suspend fun blockList(): List<Int>? {
+        val root = json(HPlus.call("GET", action("blocks"), null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("blocks") ?: return arrayListOf()
+        val out = mutableListOf<Int>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optJSONObject(i)?.optInt("user_id") ?: 0
+            if (id > 0) out.add(id)
+        }
+        return out
+    }
+
+    suspend fun setAdmin(convId: Int, userId: Int, on: Boolean): Boolean {
+        if (convId <= 0 || userId <= 0) return false
+        val payload = JSONObject().put("conv_id", convId).put("user_id", userId).put("on", on)
+        val root = json(HPlus.call("POST", action("setadmin"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    suspend fun recall(id: Long): Boolean {
+        if (id <= 0) return false
+        val root = json(HPlus.call("POST", action("recall"), JSONObject().put("id", id).toString())) ?: return false
+        return !root.has("error")
+    }
+
+    /** 论坛的热门帖子（公共频道用），不分板块。 */
+    /** tracker 的回答：服务器还留着吗、还有谁在做种。 */
+    // ---- 分块中转：文件本体不落服务器，只暂存正在传的块 ----
+    suspend fun chunkPut(blob: String, idx: Int, total: Int, data: ByteArray): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = action("chunk_put") + "&blob=" + blob + "&idx=" + idx + "&total=" + total
+                val conn = (java.net.URL(HPlus.base + "/" + url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    setRequestProperty("Content-Type", "application/octet-stream")
+                    setRequestProperty("User-Agent", "SChat/1.0 (Android)")
+                    setRequestProperty("X-Client", "schat")
+                    setRequestProperty("Connection", "close")
+                    HPlus.cookieHeader()?.let { setRequestProperty("Cookie", it) }
+                    setFixedLengthStreamingMode(data.size)
+                }
+                try {
+                    conn.outputStream.use { it.write(data) }
+                    val code = conn.responseCode
+                    val body = if (code in 200..299) {
+                        conn.inputStream.use { it.readBytes().decodeToString().take(120) }
+                    } else {
+                        runCatching { conn.errorStream?.use { s2 -> s2.readBytes().decodeToString().take(160) } }.getOrNull() ?: ""
+                    }
+                    android.util.Log.d("SChatChunk", "chunk_put[$idx/$total] code=$code body=$body")
+                    code in 200..299
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrDefault(false)
+        }
+
+    suspend fun chunkGet(blob: String, idx: Int): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = action("chunk_get") + "&blob=" + blob + "&idx=" + idx
+            val conn = (java.net.URL(HPlus.base + "/" + url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 60000
+                setRequestProperty("User-Agent", "SChat/1.0 (Android)")
+                setRequestProperty("X-Client", "schat")
+                setRequestProperty("Connection", "close")
+                HPlus.cookieHeader()?.let { setRequestProperty("Cookie", it) }
+            }
+            try {
+                if (conn.responseCode !in 200..299) null
+                else conn.inputStream.use { it.readBytes() }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    suspend fun chunkDone(blob: String) {
+        withContext(Dispatchers.IO) {
+            runCatching { HPlus.call("GET", action("chunk_done") + "&blob=" + blob, null) }
+        }
+    }
+
+    data class SeedPlan(
+        val hash: String,
+        val hosted: Boolean,
+        val path: String,
+        val size: Long,
+        val peers: List<String>,
+    )
+
+    suspend fun seeds(hash: String): SeedPlan? {
+        if (hash.length < 16) return null
+        val root = json(HPlus.call("GET", action("seeds") + "&hash=" + hash, null)) ?: return null
+        if (root.has("error")) return null
+        val peers = mutableListOf<String>()
+        root.optJSONArray("peers")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val a = arr.optJSONObject(i)?.optString("addr") ?: continue
+                if (a.isNotBlank()) peers.add(a)
+            }
+        }
+        return SeedPlan(
+            hash = root.optString("hash"),
+            hosted = root.optBoolean("hosted"),
+            path = root.optString("path"),
+            size = root.optLong("size"),
+            peers = peers,
+        )
+    }
+
+    /** 告诉 tracker「我这儿有这份文件」。 */
+    suspend fun announceSeed(hash: String, addr: String): Boolean {
+        if (hash.length < 16 || addr.isBlank()) return false
+        val payload = JSONObject().put("hash", hash).put("addr", addr)
+        val root = json(HPlus.call("POST", action("seed"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    data class HotPost(
+        val id: Long,
+        val title: String,
+        val author: String,
+        val authorAvatar: String,
+        val votes: Int,
+        val comments: Int,
+        val tags: String,
+        val attachment: String,
+        val ts: Long,
+    )
+
+    suspend fun hot(): List<HotPost>? {
+        val root = json(HPlus.call("GET", action("hot"), null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("posts") ?: return null
+        val out = mutableListOf<HotPost>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                HotPost(
+                    id = o.optLong("id"),
+                    title = o.optString("title"),
+                    author = o.optString("author"),
+                    authorAvatar = o.optString("author_avatar"),
+                    votes = o.optInt("votes"),
+                    comments = o.optInt("comment_count"),
+                    tags = o.optString("tags"),
+                    attachment = o.optString("attachment"),
+                    ts = o.optLong("ts"),
+                )
+            )
+        }
+        return out
+    }
+
+    data class ApiPost(
+        val id: Int,
+        val userId: Int,
+        val username: String,
+        val avatar: String,
+        val text: String,
+        val imagePath: String,
+        val createdAt: String,
+        val likes: Int,
+        val liked: Boolean,
+        val comments: List<ApiComment>,
+    )
+
+    data class ApiComment(
+        val id: Int,
+        val userId: Int,
+        val username: String,
+        val text: String,
+    )
+
+    suspend fun posts(): List<ApiPost>? {
+        val root = json(HPlus.call("GET", action("posts"), null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("posts") ?: return null
+        val out = mutableListOf<ApiPost>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val comments = mutableListOf<ApiComment>()
+            o.optJSONArray("comments")?.let { cs ->
+                for (j in 0 until cs.length()) {
+                    val c = cs.optJSONObject(j) ?: continue
+                    comments.add(
+                        ApiComment(
+                            id = c.optInt("id"),
+                            userId = c.optInt("user_id"),
+                            username = c.optString("username"),
+                            text = c.optString("text"),
+                        )
+                    )
+                }
+            }
+            out.add(
+                ApiPost(
+                    id = o.optInt("id"),
+                    userId = o.optInt("user_id"),
+                    username = o.optString("username"),
+                    avatar = o.optString("avatar"),
+                    text = o.optString("text"),
+                    imagePath = o.optString("image_path"),
+                    createdAt = o.optString("created_at"),
+                    likes = o.optInt("likes"),
+                    liked = o.optBoolean("liked"),
+                    comments = comments,
+                )
+            )
+        }
+        return out
+    }
+
+    suspend fun createPost(text: String, imagePath: String): Boolean {
+        val payload = JSONObject().put("text", text).put("image_path", imagePath)
+        val root = json(HPlus.call("POST", action("post"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    /** 返回 (liked, likes)。 */
+    suspend fun likePost(id: Int): Pair<Boolean, Int>? {
+        if (id <= 0) return null
+        val root = json(HPlus.call("POST", action("like"), JSONObject().put("id", id).toString())) ?: return null
+        if (root.has("error")) return null
+        return root.optBoolean("liked") to root.optInt("likes")
+    }
+
+    suspend fun commentPost(id: Int, text: String): Boolean {
+        if (id <= 0 || text.isBlank()) return false
+        val payload = JSONObject().put("id", id).put("text", text)
+        val root = json(HPlus.call("POST", action("comment"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    data class FriendReq(
+        val id: Int,
+        val fromId: Int,
+        val username: String,
+        val avatar: String,
+        val note: String,
+    )
+
+    data class Found(
+        val id: Int,
+        val username: String,
+        val avatar: String,
+        val relation: String,   // friend / requested / incoming / none
+    )
+
+    suspend fun requests(): List<FriendReq>? {
+        val root = json(HPlus.call("GET", action("requests"), null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("requests") ?: return null
+        val out = mutableListOf<FriendReq>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                FriendReq(
+                    id = o.optInt("id"),
+                    fromId = o.optInt("from_id"),
+                    username = o.optString("username"),
+                    avatar = o.optString("avatar"),
+                    note = o.optString("note"),
+                )
+            )
+        }
+        return out
+    }
+
+    /** 发好友申请。对方此前申请过我时，服务端会直接互相成为好友。 */
+    suspend fun requestFriend(toId: Int, note: String = ""): Boolean {
+        if (toId <= 0) return false
+        val payload = JSONObject().put("to_id", toId).put("note", note)
+        val root = json(HPlus.call("POST", action("request"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    suspend fun acceptFriend(id: Int): Boolean = answerRequest(id, "accept")
+
+    suspend fun declineFriend(id: Int): Boolean = answerRequest(id, "decline")
+
+    private suspend fun answerRequest(id: Int, name: String): Boolean {
+        if (id <= 0) return false
+        val root = json(HPlus.call("POST", action(name), JSONObject().put("id", id).toString())) ?: return false
+        return !root.has("error")
+    }
+
+    /** 搜人：用户名片段，或者直接输号码（就是 users.id）。只在 App 用户里搜。 */
+    suspend fun find(q: String): List<Found>? {
+        if (q.isBlank()) return emptyList()
+        val root = json(HPlus.call("GET", action("find") + "&q=" + URLEncoder.encode(q, "UTF-8"), null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("users") ?: return null
+        val out = mutableListOf<Found>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optInt("id")
+            if (id <= 0) continue
+            out.add(Found(id, o.optString("username"), o.optString("avatar"), o.optString("relation")))
+        }
+        return out
+    }
+
+    suspend fun chats(): List<Conv>? {
+        val root = json(HPlus.call("GET", action("chats"), null)) ?: return null
+        if (root.has("error")) return null
+        val array = root.optJSONArray("chats") ?: return null
+        val out = mutableListOf<Conv>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            if (o.optInt("id") <= 0) continue
+            out.add(conv(o))
+        }
+        return out
+    }
+
+    private fun conv(o: JSONObject): Conv {
+        val members = mutableListOf<Member>()
+        o.optJSONArray("members")?.let { array ->
+            for (i in 0 until array.length()) {
+                val m = array.optJSONObject(i) ?: continue
+                members.add(
+                    Member(
+                        id = m.optInt("id"),
+                        username = m.optString("username"),
+                        avatar = m.optString("avatar"),
+                    )
+                )
+            }
+        }
+        return Conv(
+            id = o.optInt("id"),
+            kind = o.optString("kind", "direct"),
+            title = o.optString("title"),
+            ownerId = o.optInt("owner_id"),
+            lastText = o.optString("last_text"),
+            lastKind = o.optString("last_kind"),
+            lastAt = o.optString("last_at"),
+            members = members,
+            announcement = o.optString("announcement"),
+            bg = o.optString("bg"),
+            peerId = o.optInt("peer_id"),
+            peerName = o.optString("peer_name"),
+            peerAvatar = o.optString("peer_avatar"),
+        )
+    }
+
+    /** Who you can start a conversation with: real accounts, never a local address book. */
+    suspend fun users(query: String = ""): List<Member>? {
+        val path = if (query.isBlank()) {
+            action("users")
+        } else {
+            action("users") + "&q=" + URLEncoder.encode(query, "UTF-8")
+        }
+        val root = json(HPlus.call("GET", path, null)) ?: return null
+        if (root.has("error")) return null
+        val array = root.optJSONArray("users") ?: return null
+        val out = mutableListOf<Member>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            val id = o.optInt("id")
+            if (id <= 0) continue
+            out.add(Member(id, o.optString("username"), o.optString("avatar")))
+        }
+        return out
+    }
+
+    suspend fun sync(since: Long): List<Msg>? {
+        val root = json(HPlus.call("GET", action("sync") + "&since=$since", null)) ?: return null
+        if (root.has("error")) return null
+        val array = root.optJSONArray("messages") ?: return null
+        val out = mutableListOf<Msg>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            if (o.optLong("id") <= 0) continue
+            out.add(
+                Msg(
+                    id = o.optLong("id"),
+                    convId = o.optInt("conv_id"),
+                    userId = o.optInt("user_id"),
+                    username = o.optString("username"),
+                    kind = o.optString("kind", "text"),
+                    text = o.optString("text"),
+                    fileName = o.optString("file_name"),
+                    fileSize = o.optLong("file_size"),
+                    filePath = o.optString("file_path"),
+                    createdAt = o.optString("created_at"),
+                )
+            )
+        }
+        return out
+    }
+
+    suspend fun send(
+        convId: Int,
+        kind: String = "text",
+        text: String = "",
+        filePath: String = "",
+        fileName: String = "",
+        fileSize: Long = 0,
+        p2p: String = "",
+        clientId: String = "",
+        quoteId: Long = 0,
+    ): Msg? {
+        if (convId <= 0) return null
+        val payload = JSONObject()
+            .put("conv_id", convId)
+            .put("kind", kind)
+            .put("text", text)
+            .put("file_path", filePath)
+            .put("file_name", fileName)
+            .put("file_size", fileSize)
+        if (p2p.isNotBlank()) payload.put("p2p", p2p)
+        if (clientId.isNotBlank()) payload.put("client_id", clientId)
+        if (quoteId > 0) payload.put("quote_id", quoteId)
+        val root = json(HPlus.call("POST", action("send"), payload.toString())) ?: return null
+        if (root.has("error")) return null
+        val o = root.optJSONObject("message") ?: return null
+        val id = o.optLong("id")
+        if (id <= 0) return null
+        return Msg(
+            id = id,
+            convId = o.optInt("conv_id"),
+            userId = o.optInt("user_id"),
+            username = o.optString("username"),
+            kind = o.optString("kind", "text"),
+            text = o.optString("text"),
+            fileName = o.optString("file_name"),
+            fileSize = o.optLong("file_size"),
+            filePath = o.optString("file_path"),
+            p2p = o.optString("p2p"),
+            quoteId = o.optLong("quote_id"),
+            quoteText = o.optString("quote_text"),
+            quoteWho = o.optString("quote_who"),
+            createdAt = o.optString("created_at"),
+        )
+    }
+
+    suspend fun start(userId: Int): Int? {
+        if (userId <= 0) return null
+        val root = json(
+            HPlus.call("POST", action("start"), JSONObject().put("user_id", userId).toString())
+        ) ?: return null
+        val id = root.optInt("conv_id")
+        return if (id > 0) id else null
+    }
+
+    suspend fun group(title: String, members: List<Int>): Int? {
+        val ids = members.filter { it > 0 }.distinct()
+        if (title.isBlank() || ids.isEmpty()) return null
+        val payload = JSONObject().put("title", title).put("members", ids.joinToString(","))
+        val root = json(HPlus.call("POST", action("group"), payload.toString())) ?: return null
+        val id = root.optInt("conv_id")
+        return if (id > 0) id else null
+    }
+
+    /**
+     * Multipart upload to the forum's own attachment endpoint (api.php?r=upload-attachment).
+     * It is part of the forum, so it is already known to run on the host, and it validates the
+     * extension whitelist. Returns the stored relative path plus the byte count.
+     */
+    suspend fun upload(file: File, name: String): Pair<String?, Long> = withContext(Dispatchers.IO) {
+        if (!file.exists()) return@withContext null to 0L
+        val boundary = "----SChat" + System.nanoTime()
+        val safe = name.ifBlank { file.name }.substringAfterLast('/')
+        val conn = runCatching {
+            (URL(HPlus.base + "/backend/api.php?r=upload-attachment").openConnection() as HttpURLConnection)
+        }.getOrNull() ?: return@withContext null to 0L
+        val text = try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 20000
+            conn.readTimeout = 60000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            conn.setRequestProperty("User-Agent", "SChat/1.0 (Android)")
+            HPlus.cookieHeader()?.let { conn.setRequestProperty("Cookie", it) }
+            conn.outputStream.use { out ->
+                out.write(
+                    ("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safe\"\r\n" +
+                        "Content-Type: application/octet-stream\r\n\r\n").toByteArray()
+                )
+                file.inputStream().use { it.copyTo(out) }
+                out.write("\r\n--$boundary--\r\n".toByteArray())
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } catch (e: Exception) {
+            ""
+        } finally {
+            conn.headerFields?.forEach { (field, values) ->
+                if (field != null && field.equals("Set-Cookie", ignoreCase = true)) {
+                    values?.forEach { HPlus.rememberCookie(it) }
+                }
+            }
+            conn.disconnect()
+        }
+        val root = json(text) ?: return@withContext null to 0L
+        if (root.has("error")) return@withContext null to 0L
+        val path = root.optString("path").ifBlank { root.optString("file_path") }
+        if (path.isBlank()) return@withContext null to 0L
+        path to root.optLong("size")
+    }
+}

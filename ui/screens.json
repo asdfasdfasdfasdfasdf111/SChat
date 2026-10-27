@@ -1,0 +1,77 @@
+{
+  "_comment": "两端共享的界面清单。改这里，跑 tools/sync-all.sh，Android 和 Windows Phone 两侧一起更新。",
+  "app": {
+    "name": "SChat",
+    "accent": "#1BA1E2",
+    "background": "#000000"
+  },
+  "pivots": [
+    {
+      "id": "chats",
+      "title": "最近",
+      "api": "touch.php?action=chats"
+    },
+    {
+      "id": "hot",
+      "title": "公共频道",
+      "api": "touch.php?action=hot"
+    },
+    {
+      "id": "people",
+      "title": "联系人",
+      "api": "touch.php?action=friends"
+    },
+    {
+      "id": "feed",
+      "title": "动态",
+      "api": "touch.php?action=posts"
+    },
+    {
+      "id": "me",
+      "title": "我",
+      "api": "touch.php?action=me"
+    }
+  ],
+  "screens": [
+    {
+      "id": "login",
+      "title": "登录",
+      "route": "LoginPage"
+    },
+    {
+      "id": "thread",
+      "title": "消息",
+      "route": "ChatPage"
+    },
+    {
+      "id": "post",
+      "title": "动态",
+      "route": "PostPage"
+    }
+  ],
+  "bubbles": {
+    "mine": {
+      "background": "#1BA1E2",
+      "text": "#FFFFFF"
+    },
+    "theirs": {
+      "background": "#1F1F1F",
+      "text": "#FFFFFF"
+    }
+  },
+  "metrics": {
+    "titleSize": 42,
+    "pivotSize": 34,
+    "rowHeight": 68,
+    "avatar": 44,
+    "tabUnderline": 2
+  },
+  "backgrounds": [
+    "",
+    "#1A1A1A",
+    "#101C2B",
+    "#10241C",
+    "#1E1428",
+    "#0E1A26"
+  ]
+}

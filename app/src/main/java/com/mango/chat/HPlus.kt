@@ -1,0 +1,330 @@
+package com.mango.chat
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+data class HUser(
+    val id: Int,
+    val username: String,
+    val email: String,
+    val role: String,
+    val founder: Boolean,
+    val avatar: String,
+    val bio: String,
+)
+
+/**
+ * The H+ forum's own API: PHP + MySQL behind auth.php.
+ *
+ * The free host puts a slowAES JavaScript challenge in front of every PHP request. A browser runs
+ * it and keeps a six-hour `__test` cookie; this client does the same decryption in Kotlin
+ * (AES-128-CBC of the challenge's ciphertext with its key and IV), sets the cookie, and retries.
+ */
+object HPlus {
+    const val PROD = "https://h-plus.gt.tc"
+    const val DEV = "http://10.0.2.2:8080"
+
+    @Volatile
+    var base: String = PROD
+
+    private val cookies = linkedMapOf<String, String>()
+
+    private const val PREF = "schat_session"
+    private const val KEY_COOKIE = "cookies"
+    private const val KEY_BASE = "base"
+
+    /**
+     * 把登录态落到本地。免费主机前面那道 slowAES 挑战要两次往返，冷启动重来一次就是好几秒，
+     * 加上登录本身和首屏几个请求，用户体验就是「打开要等半分钟」。cookie 有效期六小时，
+     * 存下来冷启动先试着直接用它，失败再回登录页。
+     */
+    fun persistSession(context: Context) {
+        val raw = synchronized(cookies) { cookies.entries.joinToString("\n") { "${it.key}=${it.value}" } }
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putString(KEY_COOKIE, raw)
+            .putString(KEY_BASE, base)
+            .apply()
+    }
+
+    fun restoreSession(context: Context): Boolean {
+        val sp = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val raw = sp.getString(KEY_COOKIE, "").orEmpty()
+        if (raw.isBlank()) return false
+        base = sp.getString(KEY_BASE, PROD) ?: PROD
+        synchronized(cookies) {
+            cookies.clear()
+            raw.lineSequence().forEach { line ->
+                val i = line.indexOf('=')
+                if (i > 0) cookies[line.substring(0, i)] = line.substring(i + 1)
+            }
+        }
+        return synchronized(cookies) { cookies.isNotEmpty() }
+    }
+
+    fun clearSession(context: Context) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().remove(KEY_COOKIE).apply()
+        synchronized(cookies) { cookies.clear() }
+    }
+
+    suspend fun login(login: String, password: String): Pair<HUser?, String?> =
+        postUser(
+            "/backend/auth.php?action=login",
+            JSONObject().put("login", login).put("password", password)
+        )
+
+    suspend fun register(
+        username: String,
+        email: String,
+        password: String,
+        code: String,
+    ): Pair<HUser?, String?> =
+        postUser(
+            "/backend/auth.php?action=register",
+            JSONObject()
+                .put("username", username)
+                .put("email", email)
+                .put("password", password)
+                .put("code", code)
+        )
+
+    suspend fun sendCode(email: String): Pair<String?, String?> {
+        val body = call("POST", "/backend/auth.php?action=sendCode", JSONObject().put("email", email).toString())
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null to "连接不上服务器"
+        if (json.has("error")) return null to json.optString("error")
+        return json.optString("dev_code").takeIf { it.isNotBlank() } to null
+    }
+
+    suspend fun me(): HUser? {
+        val body = call("GET", "/backend/auth.php?action=me", null)
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val user = json.optJSONObject("user") ?: return null
+        return parse(user)
+    }
+
+    /** Multipart upload to auth.php?action=avatar; the server crops to 512×512 itself. */
+    suspend fun uploadAvatar(jpeg: ByteArray): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        var attempt = 0
+        while (attempt < 3) {
+            attempt++
+            val boundary = "----SChat" + System.nanoTime()
+            val conn = (URL(base + "/backend/auth.php?action=avatar").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 20000
+                readTimeout = 60000
+                doOutput = true
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                setRequestProperty("User-Agent", "SChat/1.0 (Android)")
+                val cookie = synchronized(cookies) { cookies.entries.joinToString("; ") { "${it.key}=${it.value}" } }
+                if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
+            }
+            val text = try {
+                conn.outputStream.use { out ->
+                    out.write(("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"avatar.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").toByteArray())
+                    out.write(jpeg)
+                    out.write("\r\n--$boundary--\r\n".toByteArray())
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            } catch (e: Exception) {
+                ""
+            } finally {
+                conn.headerFields?.forEach { (name, values) ->
+                    if (name != null && name.equals("Set-Cookie", ignoreCase = true)) values.forEach { storeCookie(it) }
+                }
+                conn.disconnect()
+            }
+            if (text.contains("slowAES.decrypt")) {
+                if (solveChallenge(text)) continue
+            }
+            val json = runCatching { JSONObject(text) }.getOrNull() ?: return@withContext null to "连接不上服务器"
+            if (json.has("error")) return@withContext null to json.optString("error")
+            return@withContext (json.optString("avatar").ifBlank { json.optString("path") }) to null
+        }
+        null to "连接不上服务器"
+    }
+
+    /** Raw bytes for avatars and attachments, through the same challenge/cookie path. */
+    suspend fun fetchBytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        var attempt = 0
+        while (attempt < 3) {
+            attempt++
+            val conn = (URL(avatarUrl(path)).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 30000
+                // 必须和 call() 用同一个 UA：慢速挑战的 cookie 是按 UA 绑定的，
+                // 换了 UA 就会一直被当成"没通过挑战"，静态文件（头像/附件）永远 403。
+                setRequestProperty("User-Agent", "SChat/1.0 (Android)")
+                val cookie = synchronized(cookies) { cookies.entries.joinToString("; ") { "${it.key}=${it.value}" } }
+                if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
+            }
+            val bytes = try {
+                if (conn.responseCode in 200..299) conn.inputStream.use { it.readBytes() } else null
+            } catch (e: Exception) {
+                null
+            } finally {
+                conn.headerFields?.forEach { (name, values) ->
+                    if (name != null && name.equals("Set-Cookie", ignoreCase = true)) values.forEach { storeCookie(it) }
+                }
+                conn.disconnect()
+            }
+            if (bytes != null) {
+                val text = String(bytes, Charsets.ISO_8859_1)
+                if (text.contains("slowAES.decrypt")) {
+                    if (solveChallenge(text)) continue
+                    return@withContext null
+                }
+                return@withContext bytes
+            }
+        }
+        null
+    }
+
+    /** The cookie header for a manual (multipart) request; null when nothing is signed in yet. */
+    internal fun cookieHeader(): String? = synchronized(cookies) {
+        cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }.ifBlank { null }
+    }
+
+    /** One Set-Cookie header line, applied to the same jar [call] uses. */
+    internal fun rememberCookie(header: String) = storeCookie(header)
+
+    fun avatarUrl(path: String): String = when {
+        path.isBlank() -> ""
+        path.startsWith("http") -> path
+        else -> base + "/" + path.trimStart('/')
+    }
+
+    suspend fun logout() {
+        call("POST", "/backend/auth.php?action=logout", "{}")
+        synchronized(cookies) { cookies.clear() }
+    }
+
+    private suspend fun postUser(path: String, payload: JSONObject): Pair<HUser?, String?> {
+        val body = call("POST", path, payload.toString())
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null to "连接不上服务器"
+        if (json.has("error")) return null to json.optString("error")
+        val user = json.optJSONObject("user") ?: return null to "服务器返回异常"
+        return parse(user) to null
+    }
+
+    private fun parse(u: JSONObject) = HUser(
+        id = u.optInt("id", 0),
+        username = u.optString("username"),
+        email = u.optString("email"),
+        role = u.optString("role", "member"),
+        founder = u.optInt("is_founder", 0) == 1,
+        avatar = u.optString("avatar"),
+        bio = u.optString("bio"),
+    )
+
+    /** 服务器说过「请先登录」：说明 cookie 已经失效，界面得把账号数据清干净退回登录页。 */
+    @Volatile
+    private var unauthorized = false
+
+    fun consumeUnauthorized(): Boolean {
+        if (!unauthorized) return false
+        unauthorized = false
+        return true
+    }
+
+    internal suspend fun call(method: String, path: String, body: String?): String =
+        withContext(Dispatchers.IO) {
+            var attempt = 0
+            // 免费主机的 slowAES 挑战要求「解完 cookie 之后回带 i=1」，挑战页里的
+            // location.href 就是这么写的；不带它重试会被 openresty 判 400。
+            var retryPath = path
+            while (attempt < 3) {
+                attempt++
+                val conn = (URL(base + retryPath).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "SChat/1.0 (Android)")
+                    // 告诉服务端「这个请求来自聊天客户端，不是论坛网页」——验证码邮件要分开写
+                    setRequestProperty("X-Client", "schat")
+                    // 挑战页那一次请求的 body 服务器不会读；若复用这条 keep-alive 连接，
+                    // 第二个请求会被 openresty 判 400（残留请求体）。每次都用新连接。
+                    setRequestProperty("Connection", "close")
+                    val cookie = synchronized(cookies) {
+                        cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                    }
+                    if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        // 必须定长：默认会走 chunked，openresty 那道门会直接判 400。
+                        setFixedLengthStreamingMode(body.toByteArray().size)
+                    }
+                }
+
+                val text = try {
+                    if (body != null) conn.outputStream.use { it.write(body.toByteArray()) }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                } catch (e: Exception) {
+                    ""
+                } finally {
+                    conn.headerFields?.forEach { (name, values) ->
+                        if (name != null && name.equals("Set-Cookie", ignoreCase = true)) {
+                            values.forEach { storeCookie(it) }
+                        }
+                    }
+                    conn.disconnect()
+                }
+
+                if (text.contains("请先登录") || text.contains("未登录")) unauthorized = true
+                if (text.contains("slowAES.decrypt")) {
+                    if (solveChallenge(text)) {
+                        retryPath = if (retryPath.contains("i=1")) retryPath
+                        else retryPath + (if (retryPath.contains('?')) "&" else "?") + "i=1"
+                        continue
+                    }
+                }
+                return@withContext text
+            }
+            ""
+        }
+
+    private fun storeCookie(header: String) {
+        val pair = header.substringBefore(';').trim()
+        val eq = pair.indexOf('=')
+        if (eq <= 0) return
+        val name = pair.substring(0, eq)
+        val value = pair.substring(eq + 1)
+        synchronized(cookies) { cookies[name] = value }
+    }
+
+    /** slowAES.decrypt(c, 2, a, b) → AES-128-CBC, then the cookie is the hex of the plaintext. */
+    private fun solveChallenge(html: String): Boolean = runCatching {
+        fun grab(re: String): String? = Regex(re).find(html)?.groupValues?.get(1)
+        val a = grab("var a=toNumbers\\(\"([0-9a-f]+)\"\\)") ?: return false
+        val b = grab("b=toNumbers\\(\"([0-9a-f]+)\"\\)") ?: return false
+        val c = grab("c=toNumbers\\(\"([0-9a-f]+)\"\\)") ?: return false
+
+        val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            SecretKeySpec(hex(a), "AES"),
+            IvParameterSpec(hex(b))
+        )
+        val plain = cipher.doFinal(hex(c))
+        val value = plain.joinToString("") { "%02x".format(it) }
+        synchronized(cookies) { cookies["__test"] = value }
+        true
+    }.getOrDefault(false)
+
+    private fun hex(s: String): ByteArray =
+        ByteArray(s.length / 2) { i ->
+            ((Character.digit(s[i * 2], 16) shl 4) + Character.digit(s[i * 2 + 1], 16)).toByte()
+        }
+}

@@ -1,0 +1,21 @@
+# Build
+build/
+app/build/
+.gradle/
+.kotlin/
+local.properties
+captures/
+*.apk
+*.apk.bin
+*.aab
+
+# Secrets
+*.jks
+*.keystore
+.schat_ftp
+secrets.properties
+
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
