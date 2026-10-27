@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.mango.chat.MainActivity
 import com.mango.chat.infra.net.ChatApi
+import com.mango.chat.infra.prefs.LocalPrefs
 import com.mango.chat.infra.transfer.BlobFetcher
 import com.mango.chat.infra.transfer.PeerServer
 import com.mango.chat.R
@@ -39,6 +41,9 @@ class ChatService : Service() {
 
         private const val CHANNEL_ALIVE = "schat_alive"
         private const val CHANNEL_MSG = "schat_msg"
+
+        /** 「消息提示音」关掉时用的渠道：同样会 heads-up，但不响。见 ensureChannels。 */
+        private const val CHANNEL_MSG_SILENT = "schat_msg_silent"
         private const val ALIVE_ID = 1001
         private const val MSG_BASE = 2000
 
@@ -165,9 +170,57 @@ class ChatService : Service() {
         }
     }
 
+    /** 本机偏好：previews / sounds 由设置页写入，见 App.kt 里的 LaunchedEffect。 */
+    private val local by lazy { LocalPrefs(this) }
+
+    // ---- 免打扰 -----------------------------------------------------------------------------
+    // muted / muteAll 只活在界面进程的 StoreState 里，服务拿不到那份对象。App 每次会话列表一变
+    // 就把 store.exportChats() 写进 LocalPrefs 的 chats_cache，这里读同一份 JSON（字段 conv /
+    // muted / muteAll）。缓存字符串没变就不重复解析。
+    private var muteSnapshotRaw: String? = null
+    private var muteSnapshot: Map<Int, Boolean> = emptyMap()
+
+    private fun convMuted(convId: Int): Boolean {
+        if (convId <= 0) return false
+        val raw = local.string("chats_cache", "")
+        if (raw != muteSnapshotRaw) {
+            val map = mutableMapOf<Int, Boolean>()
+            runCatching {
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val conv = o.optInt("conv")
+                    if (conv > 0) map[conv] = o.optBoolean("muted") || o.optBoolean("muteAll")
+                }
+            }
+            muteSnapshotRaw = raw
+            muteSnapshot = map
+        }
+        return muteSnapshot[convId] == true
+    }
+
+    /**
+     * 通知权限还开着吗。
+     * [NotificationManager.areNotificationsEnabled] 是 API 24 才有的方法，minSdk 是 21：
+     * 低版本上直接调会在每条新消息上抛 NoSuchMethodError，把 poll() 协程整条打死，
+     * 之后永远收不到任何通知。低版本退到 androidx 的实现（拿不到就当作开着）。
+     */
+    private fun notificationsEnabled(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return false
+            return manager.areNotificationsEnabled()
+        }
+        return runCatching { NotificationManagerCompat.from(this).areNotificationsEnabled() }
+            .getOrDefault(true)
+    }
+
     private fun post(m: ChatApi.Msg) {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled()) return
+        // 免打扰：静音的会话照常入库、界面照常更新，只是不弹这条通知。
+        if (convMuted(m.convId)) return
+        if (!notificationsEnabled()) return
+        // getSystemService(Class) 是 API 23 才有的，这里用最老的字符串重载，API 21 也安全。
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         val open = Intent(this, MainActivity::class.java).apply {
             putExtra(EXTRA_CHAT_ID, "c${m.convId}")
@@ -180,29 +233,46 @@ class ChatService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        // 「消息预览」关掉：不带发送人、不带正文，锁屏上也一律不露内容。
+        val previews = local.bool("previews", true)
+        val sounds = local.bool("sounds", true)
+
         val text = when (m.kind) {
             "photo" -> "📷 图片"
             "file" -> "📎 ${m.fileName.ifBlank { "文件" }}"
             "voice" -> "🎤 语音"
             else -> m.text.ifBlank { "新消息" }
         }
-        val notification = NotificationCompat.Builder(this, CHANNEL_MSG)
+        val title = if (previews) m.username.ifBlank { "新消息" } else "新消息"
+        val body = if (previews) text else "你收到一条新消息"
+
+        val builder = NotificationCompat.Builder(
+            this,
+            if (sounds) CHANNEL_MSG else CHANNEL_MSG_SILENT,
+        )
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(m.username.ifBlank { "新消息" })
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)  // 锁屏上显示内容
+            .setVisibility(
+                if (previews) NotificationCompat.VISIBILITY_PUBLIC  // 锁屏上显示内容
+                else NotificationCompat.VISIBILITY_SECRET          // 锁屏上连标题都不显示
+            )
             .setAutoCancel(true)
             .setWhen(System.currentTimeMillis())
             .setContentIntent(pending)
-            .build()
-        runCatching { manager.notify(MSG_BASE + (m.convId % 500), notification) }
+        // 只有看得到预览时才展开全文；关掉预览时连 BigText 也不给。O 之前的静音靠 setSilent。
+        if (previews) builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        if (!sounds) builder.setSilent(true)
+
+        val notification = builder.build()
+        // 通知 id 直接用会话 id 铺开：原来 MSG_BASE + (convId % 500) 会让 1 和 501 互相顶掉。
+        runCatching { manager.notify(MSG_BASE + m.convId, notification) }
     }
 }
 
-/** 两个渠道：一条常驻的低优先级，一条用来弹新消息的高优先级。 */
+/** 三个渠道：一条常驻的低优先级，一条弹新消息的高优先级，一条同样弹出但不出声的。 */
 fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -227,8 +297,23 @@ fun ensureChannels(context: Context) {
         lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
     }
 
+    // Android 8 起响不响由渠道决定，逐个通知的 setSilent 会被渠道盖掉：
+    // 「消息提示音」关掉时走这条不出声的渠道，但仍然 heads-up。
+    val silent = NotificationChannel(
+        "schat_msg_silent",
+        "新消息（静音）",
+        NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+        description = "关掉消息提示音后使用：照常弹出，但不响"
+        setSound(null, null)
+        enableVibration(false)
+        setShowBadge(true)
+        lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+    }
+
     manager.createNotificationChannel(alive)
     manager.createNotificationChannel(messages)
+    manager.createNotificationChannel(silent)
 }
 
 private fun aliveNotification(context: Context): android.app.Notification {

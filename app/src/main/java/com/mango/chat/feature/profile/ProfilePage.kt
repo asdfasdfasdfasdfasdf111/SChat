@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +46,10 @@ import com.mango.chat.core.ChatKind
 import com.mango.chat.ui.ActionTile
 import com.mango.chat.ui.BackArrow
 import com.mango.chat.ui.Hint
+import com.mango.chat.ui.InputDialog
 import com.mango.chat.ui.OnlineDot
 import com.mango.chat.ui.SectionLabel
+import kotlinx.coroutines.launch
 
 /**
  * The contact card: a full-bleed colour block, the actions that belong to a person, and the details.
@@ -67,6 +70,14 @@ fun ProfilePage(
     val muted = chat?.muted == true
     val dismiss = rememberMetroDismiss(onDismiss = onClose)
     var confirmClear by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    // 备注名只有设置者自己看得见；uid = 0 的人只存在于本机，没有地方存备注。
+    val remark = if (contact.uid > 0) store.remarkOf(contact.uid) else ""
+    var remarkOpen by remember { mutableStateOf(false) }
+    var reportOpen by remember { mutableStateOf(false) }
+    /** 举报的结果提示；retry=true 表示没提交成功，可以原地再来一次。 */
+    var notice by remember { mutableStateOf<Notice?>(null) }
 
     Box(
         Modifier
@@ -117,6 +128,15 @@ fun ProfilePage(
                         fontSize = 44.sp,
                         maxLines = 1
                     )
+                    if (remark.isNotBlank()) {
+                        Text(
+                            "备注 · $remark",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontFamily = MetroRegular,
+                            fontSize = 16.sp,
+                            maxLines = 1
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OnlineDot(contact.online, 7.dp, Color.White.copy(alpha = 0.85f))
                         Spacer(Modifier.size(7.dp))
@@ -140,6 +160,33 @@ fun ProfilePage(
                 }
                 ActionTile("清空", colors.fg.copy(alpha = 0.14f), Modifier.weight(1f)) {
                     confirmClear = true
+                }
+            }
+
+            // 备注与举报：跟上面那排同样的磁贴，只是不染主题色——它们不是这个人的主要动作。
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ActionTile(
+                    if (remark.isBlank()) "设置备注" else "改备注",
+                    colors.fg.copy(alpha = 0.14f),
+                    Modifier.weight(1f)
+                ) {
+                    if (contact.uid > 0) {
+                        remarkOpen = true
+                    } else {
+                        notice = Notice("无法设置备注", "这个联系人只存在于本机，没有可保存备注的账号。")
+                    }
+                }
+                ActionTile("举报", colors.fg.copy(alpha = 0.14f), Modifier.weight(1f)) {
+                    if (contact.uid > 0) {
+                        reportOpen = true
+                    } else {
+                        notice = Notice("无法举报", "这个联系人只存在于本机，没有可举报的账号。")
+                    }
                 }
             }
 
@@ -177,4 +224,55 @@ fun ProfilePage(
         onDismiss = { confirmClear = false },
         dismiss = "取消"
     )
+
+    InputDialog(
+        visible = remarkOpen,
+        title = "备注名",
+        initial = remark,
+        placeholder = "只有你自己看得见，最多 32 字",
+        confirm = "保存",
+        onConfirm = { text ->
+            remarkOpen = false
+            // 服务端认下之后本地才改；失败会自己弹顶部横幅，这里不用再提示一遍。
+            scope.launch { store.setRemark(contact.uid, text) }
+        },
+        onDismiss = { remarkOpen = false }
+    )
+
+    InputDialog(
+        visible = reportOpen,
+        title = "举报 ${contact.name}",
+        placeholder = "说明理由，例如：冒充他人、骚扰、广告",
+        confirm = "提交",
+        onConfirm = { reason ->
+            reportOpen = false
+            scope.launch {
+                val error = store.submitReport("user", contact.uid.toString(), reason)
+                notice = if (error.isBlank()) {
+                    Notice("举报已提交", "我们会尽快核实这条举报。")
+                } else {
+                    Notice("举报未提交", error, retry = true)
+                }
+            }
+        },
+        onDismiss = { reportOpen = false }
+    )
+
+    val tip = notice
+    MetroMessageBox(
+        visible = tip != null,
+        title = tip?.title.orEmpty(),
+        message = tip?.text.orEmpty(),
+        confirm = if (tip?.retry == true) "重试" else "好",
+        onConfirm = {
+            val retry = tip?.retry == true
+            notice = null
+            if (retry) reportOpen = true
+        },
+        onDismiss = { notice = null },
+        dismiss = "关闭"
+    )
 }
+
+/** 一次性的结果提示；retry 表示这次没成功，左边那个键放回输入框再来一次。 */
+private data class Notice(val title: String, val text: String, val retry: Boolean = false)
