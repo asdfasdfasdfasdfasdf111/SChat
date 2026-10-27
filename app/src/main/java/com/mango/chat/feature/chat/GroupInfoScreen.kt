@@ -338,6 +338,7 @@ fun GroupInfoScreen(
         confirm = "退群",
         onConfirm = {
             leaveConfirm = false
+            // 退群等服务端点头才从列表里消失；群主会被 409 拒掉（提示先转让或解散）。
             store.leaveGroup(chatId)
             onLeft()
         },
@@ -348,12 +349,13 @@ fun GroupInfoScreen(
     MetroMessageBox(
         visible = dissolveConfirm,
         title = "解散这个群？",
-        message = "“${chat.title}”及其聊天记录将从你这里删除，且无法恢复。",
+        message = "“${chat.title}”会被真正删除：所有成员都会被移出，聊天记录无法恢复。",
         confirm = "解散",
         onConfirm = {
             dissolveConfirm = false
-            store.leaveGroup(chatId)
-            onLeft()
+            // 解散必须走 dissolve：leaveGroup 只是自己退群，群还在。
+            // 服务端点头了才离开这一页，失败就待在原地看提示。
+            store.dissolveGroup(chatId) { ok -> if (ok) onLeft() }
         },
         onDismiss = { dissolveConfirm = false },
         dismiss = "取消"

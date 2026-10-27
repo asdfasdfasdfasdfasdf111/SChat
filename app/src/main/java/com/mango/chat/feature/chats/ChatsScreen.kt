@@ -13,7 +13,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,7 +73,6 @@ import com.mango.chat.infra.net.ChatApi
 import com.mango.chat.ui.Avatar
 import com.mango.chat.ui.AvatarCropDialog
 import com.mango.chat.ui.AvatarImage
-import com.mango.chat.ui.ChatTile
 import com.mango.chat.ui.Hairline
 import com.mango.chat.ui.Hint
 import com.mango.chat.ui.InputDialog
@@ -378,45 +376,6 @@ private fun ConversationRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PinnedSection(store: ChatStore, onOpen: (String) -> Unit) {
-    val pinned = store.chats.filter { it.pinned }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .verticalScroll(rememberScrollState())
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp)) {
-            val gap = 8.dp
-            val tile = (maxWidth - gap) / 2f
-            Column {
-                pinned.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        pair.forEach { chat ->
-                            ChatTile(chat, tile) { onOpen(chat.id) }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.width(tile))
-                    }
-                    Spacer(Modifier.height(gap))
-                }
-                if (pinned.isEmpty()) {
-                    Hint(
-                        "还没有置顶。在“最近”里长按会话即可置顶。",
-                        Modifier.padding(end = 16.dp, top = 4.dp)
-                    )
-                } else {
-                    Hint(
-                        "置顶的会话在这里变成磁贴，数字是未读数。",
-                        Modifier.padding(end = 16.dp, top = 6.dp)
-                    )
-                }
-            }
-        }
-        MetroBottomInset(extra = 8.dp)
     }
 }
 

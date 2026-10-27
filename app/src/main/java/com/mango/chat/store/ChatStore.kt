@@ -75,6 +75,7 @@ class ChatStore(
     fun transferOwner(id: String, memberId: String) = chatOps.transferOwner(id, memberId)
     fun setChatBg(id: String, bg: String) = chatOps.setChatBg(id, bg)
     fun leaveGroup(id: String) = chatOps.leaveGroup(id)
+    fun dissolveGroup(id: String, onDone: (Boolean) -> Unit = {}) = chatOps.dissolveGroup(id, onDone)
     fun exportChats(): String = chatOps.exportChats()
     fun importChats(json: String) = chatOps.importChats(json)
     fun createGroup(title: String, memberIds: List<String>, onCreated: (String?) -> Unit) = chatOps.createGroup(title, memberIds, onCreated)
