@@ -377,6 +377,99 @@ if ($action === 'setadmin') {
     json_out(array('ok' => true));
 }
 
+// ---- 备注名：只对设置者自己可见，别人看到的仍是原昵称 ------------------------------
+if ($action === 'remark') {
+    $d = get_input();
+    $target = (int) ($d['target'] ?? 0);
+    $text = trim((string) ($d['text'] ?? ''));
+    if ($target <= 0 || $target === $uid) json_out(array('error' => '用户无效'), 400);
+    if (mb_strlen($text) > 32) $text = mb_substr($text, 0, 32);
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_remarks (
+          owner_uid INT NOT NULL,
+          target_uid INT NOT NULL,
+          remark VARCHAR(64) NOT NULL DEFAULT '',
+          PRIMARY KEY (owner_uid, target_uid)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } catch (Throwable $e) {
+        // 表已存在
+    }
+    if ($text === '') {
+        $pdo->prepare('DELETE FROM chat_remarks WHERE owner_uid = ? AND target_uid = ?')
+            ->execute(array($uid, $target));
+    } else {
+        $pdo->prepare('INSERT INTO chat_remarks (owner_uid, target_uid, remark) VALUES (?,?,?)
+                       ON DUPLICATE KEY UPDATE remark = VALUES(remark)')
+            ->execute(array($uid, $target, $text));
+    }
+    json_out(array('ok' => true));
+}
+
+// 一次拉全部备注：{"用户id":"备注"}，客户端启动时同步一次即可
+if ($action === 'remarks') {
+    try {
+        $st = $pdo->prepare('SELECT target_uid, remark FROM chat_remarks WHERE owner_uid = ?');
+        $st->execute(array($uid));
+        $map = array();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $map[(string) $r['target_uid']] = $r['remark'];
+        json_out(array('ok' => true, 'remarks' => $map));
+    } catch (Throwable $e) {
+        json_out(array('ok' => true, 'remarks' => array()));
+    }
+}
+
+// ---- 举报：同一对象 24 小时内只记一次 ----------------------------------------------
+if ($action === 'report') {
+    $d = get_input();
+    $kind = (string) ($d['kind'] ?? 'user');
+    if (!in_array($kind, array('user', 'message', 'group'), true)) json_out(array('error' => '类型无效'), 400);
+    $target = trim((string) ($d['target'] ?? ''));
+    $reason = trim((string) ($d['reason'] ?? ''));
+    if ($target === '') json_out(array('error' => '对象无效'), 400);
+    if (mb_strlen($reason) > 500) $reason = mb_substr($reason, 0, 500);
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_reports (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          reporter_uid INT NOT NULL,
+          kind VARCHAR(16) NOT NULL,
+          target VARCHAR(64) NOT NULL,
+          reason VARCHAR(600) NOT NULL DEFAULT '',
+          created_at DATETIME NOT NULL,
+          KEY by_reporter (reporter_uid, target, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } catch (Throwable $e) {
+        // 表已存在
+    }
+    $st = $pdo->prepare('SELECT id FROM chat_reports WHERE reporter_uid = ? AND target = ? AND created_at > ? LIMIT 1');
+    $st->execute(array($uid, $target, date('Y-m-d H:i:s', time() - 86400)));
+    if ($st->fetchColumn()) json_out(array('ok' => true, 'dup' => true));
+    $pdo->prepare('INSERT INTO chat_reports (reporter_uid, kind, target, reason, created_at) VALUES (?,?,?,?,?)')
+        ->execute(array($uid, $kind, $target, $reason, date('Y-m-d H:i:s')));
+    json_out(array('ok' => true));
+}
+
+// ---- 服务端消息搜索：只搜我参与的会话 ----------------------------------------------
+if ($action === 'search') {
+    $d = get_input();
+    $q = trim((string) ($d['q'] ?? ''));
+    $conv = (int) ($d['conv'] ?? 0);
+    if ($q === '') json_out(array('error' => '请输入关键词'), 400);
+    if (mb_strlen($q) > 64) $q = mb_substr($q, 0, 64);
+    $esc = str_replace(array('%', '_'), array('\\%', '\\_'), $q);
+    $sql = 'SELECT m.id AS msg_id, m.conv_id AS conv, m.user_id AS uid, m.kind,
+                   m.text AS body, m.file_name, m.created_at AS ts, u.username AS name
+            FROM chat_messages m
+            JOIN chat_members cm ON cm.conv_id = m.conv_id AND cm.user_id = ?
+            LEFT JOIN users u ON u.id = m.user_id
+            WHERE m.deleted = 0 AND m.text LIKE ?';
+    $args = array($uid, '%' . $esc . '%');
+    if ($conv > 0) { $sql .= ' AND m.conv_id = ?'; $args[] = $conv; }
+    $sql .= ' ORDER BY m.id DESC LIMIT 50';
+    $st = $pdo->prepare($sql);
+    $st->execute($args);
+    json_out(array('ok' => true, 'hits' => $st->fetchAll(PDO::FETCH_ASSOC)));
+}
+
 // ---- 群管理 / 撤回 ----------------------------------------------------------------
 if ($action === 'recall') {
     $id = (int) (get_input()['id'] ?? 0);
