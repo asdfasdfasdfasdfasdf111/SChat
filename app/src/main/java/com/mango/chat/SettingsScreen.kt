@@ -27,6 +27,13 @@ import com.metrocompose.MetroPage
 import com.metrocompose.MetroButton
 import com.metrocompose.MetroPivot
 import com.metrocompose.MetroTheme
+import com.mango.chat.ui.AccentSwatch
+import com.mango.chat.ui.Hint
+import com.mango.chat.ui.SectionLabel
+import com.mango.chat.ui.SubPage
+import com.mango.chat.ui.ThemeTile
+import com.mango.chat.ui.ToggleRow
+import com.mango.chat.ui.onAccent
 
 /** The twenty WP8 accents, named in Chinese for the picker. Same order as MetroAccents. */
 private val accentNamesZh = listOf(

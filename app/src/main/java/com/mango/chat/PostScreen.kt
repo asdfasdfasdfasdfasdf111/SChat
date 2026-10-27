@@ -37,6 +37,10 @@ import com.metrocompose.MetroPage
 import com.metrocompose.MetroRegular
 import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroTheme
+import com.mango.chat.ui.Avatar
+import com.mango.chat.ui.AvatarImage
+import com.mango.chat.ui.Hairline
+import com.mango.chat.ui.SubPage
 
 /** One moment and its comments. */
 @Composable

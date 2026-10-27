@@ -47,6 +47,11 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import com.mango.chat.infra.net.HPlus
+import com.mango.chat.ui.AccentSwatch
+import com.mango.chat.ui.AvatarCropDialog
+import com.mango.chat.ui.AvatarImage
+import com.mango.chat.ui.MetroField
+import com.mango.chat.ui.SubPage
 
 /** The personal page: the account you signed in with, and the name, signature and avatar colour. */
 @Composable

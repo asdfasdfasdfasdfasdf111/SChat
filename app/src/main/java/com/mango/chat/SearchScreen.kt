@@ -34,6 +34,11 @@ import kotlinx.coroutines.delay
 import com.mango.chat.core.HitKind
 import com.mango.chat.core.Message
 import com.mango.chat.core.SearchHit
+import com.mango.chat.ui.Avatar
+import com.mango.chat.ui.ChatAvatar
+import com.mango.chat.ui.Hint
+import com.mango.chat.ui.MetroField
+import com.mango.chat.ui.SubPage
 
 /**
  * One search over everything: people, groups, and the words inside messages.

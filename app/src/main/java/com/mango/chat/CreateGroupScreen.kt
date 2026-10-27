@@ -35,6 +35,9 @@ import com.metrocompose.MetroPage
 import com.metrocompose.MetroRegular
 import com.metrocompose.MetroTextBox
 import com.metrocompose.MetroTheme
+import com.mango.chat.ui.Avatar
+import com.mango.chat.ui.SubPage
+import com.mango.chat.ui.onAccent
 
 /** Create a group: a name, the people, and a button. */
 @Composable

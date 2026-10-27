@@ -78,6 +78,7 @@ import com.mango.chat.infra.service.ChatService
 import com.mango.chat.infra.service.Updater
 import com.mango.chat.infra.service.ensureChannels
 import com.mango.chat.infra.transfer.BlobFetcher
+import com.mango.chat.ui.onAccent
 
 sealed interface Screen {
     data object Chats : Screen

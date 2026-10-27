@@ -44,6 +44,11 @@ import com.mango.chat.infra.transfer.ChunkTransfer
 import com.mango.chat.core.Contact
 import com.mango.chat.core.Message
 import com.mango.chat.core.MsgKind
+import com.mango.chat.ui.BackArrow
+import com.mango.chat.ui.Hairline
+import com.mango.chat.ui.Hint
+import com.mango.chat.ui.InputDialog
+import com.mango.chat.ui.SectionLabel
 
 /** 群文件区块最多列这么多条，超出的只给一句提示。 */
 private const val GROUP_FILES_LIMIT = 20

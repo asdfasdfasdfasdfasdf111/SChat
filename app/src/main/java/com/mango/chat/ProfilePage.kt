@@ -40,6 +40,11 @@ import com.metrocompose.MetroTheme
 import com.metrocompose.metroDismissDown
 import com.metrocompose.rememberMetroDismiss
 import com.mango.chat.core.ChatKind
+import com.mango.chat.ui.ActionTile
+import com.mango.chat.ui.BackArrow
+import com.mango.chat.ui.Hint
+import com.mango.chat.ui.OnlineDot
+import com.mango.chat.ui.SectionLabel
 
 /**
  * The contact card: a full-bleed colour block, the actions that belong to a person, and the details.

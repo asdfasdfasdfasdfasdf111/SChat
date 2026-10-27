@@ -104,6 +104,17 @@ import com.metrocompose.metroContinuum
 import com.metrocompose.metroTilt
 import kotlinx.coroutines.launch
 import com.mango.chat.infra.net.HPlus
+import com.mango.chat.ui.BackArrow
+import com.mango.chat.ui.ChatAvatar
+import com.mango.chat.ui.DaySeparator
+import com.mango.chat.ui.Hairline
+import com.mango.chat.ui.OnlineDot
+import com.mango.chat.ui.Overline
+import com.mango.chat.ui.SendArrow
+import com.mango.chat.ui.metroPress
+import com.mango.chat.ui.onAccent
+import com.mango.chat.ui.popIn
+import com.mango.chat.ui.AvatarImage
 
 private sealed interface ChatRow {
     data class Day(val label: String) : ChatRow

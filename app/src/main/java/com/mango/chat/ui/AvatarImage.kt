@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image

@@ -20,6 +20,9 @@ import com.metrocompose.MetroButton
 import com.metrocompose.MetroPage
 import com.metrocompose.MetroRegular
 import com.metrocompose.MetroTheme
+import com.mango.chat.ui.Avatar
+import com.mango.chat.ui.Hint
+import com.mango.chat.ui.SubPage
 
 /** Friend requests: accept adds the person to the address book and opens the chat. */
 @Composable

@@ -44,6 +44,13 @@ import kotlinx.coroutines.launch
 import com.mango.chat.infra.net.ChatApi
 import com.mango.chat.core.Chat
 import com.mango.chat.core.Contact
+import com.mango.chat.ui.Avatar
+import com.mango.chat.ui.ChatAvatar
+import com.mango.chat.ui.MetroField
+import com.mango.chat.ui.OnlineDot
+import com.mango.chat.ui.SubPage
+import com.mango.chat.ui.metroPress
+import com.mango.chat.ui.onAccent
 
 /**
  * New message: the people LongListSelector and the groups you are in, behind one pivot, with the
