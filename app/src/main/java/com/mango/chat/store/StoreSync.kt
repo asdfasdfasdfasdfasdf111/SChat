@@ -60,7 +60,7 @@ class StoreSync(
             announcement = if (group) conv.announcement else "",
             pinned = old?.pinned ?: false,
             muted = old?.muted ?: false,
-            muteAll = old?.muteAll ?: false,
+            muteAll = if (group) conv.muteAll else false,
             unread = old?.unread ?: 0,
             preview = b.previewOf(conv),
             time = b.timeLabel(conv.lastAt),

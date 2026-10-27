@@ -35,7 +35,23 @@ class StoreChats(
 
     fun toggleMute(id: String) = b.update(id) { it.copy(muted = !it.muted) }
 
-    fun toggleMuteAll(id: String) = b.update(id) { it.copy(muteAll = !it.muteAll) }
+    fun toggleMuteAll(id: String) {
+        val chat = b.chat(id) ?: return
+        val on = !chat.muteAll
+        val conv = b.convIdOf(id)
+        if (!s.remote || conv <= 0) {
+            b.update(id) { it.copy(muteAll = on) }
+            return
+        }
+        s.scope.launch {
+            val err = ChatApi.groupActionError("muteall", conv, "on" to on)
+            if (err.isEmpty()) {
+                b.update(id) { it.copy(muteAll = on) }
+            } else {
+                s.banner = Incoming(id, if (on) "开启全员禁言失败" else "关闭全员禁言失败", err, ++s.seq)
+            }
+        }
+    }
 
     fun deleteChat(id: String) {
         s.hidden += id
