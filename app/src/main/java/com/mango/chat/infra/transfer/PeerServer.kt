@@ -40,6 +40,9 @@ object PeerServer {
 
     fun sharedCount(): Int = shared.size
 
+    /** 当前在供源的所有 hash（16 位）。种子登记有 10 分钟有效期，需要定期重新通告。 */
+    fun sharedHashes(): List<String> = shared.keys.toList()
+
     /** 起监听（只起一次）。返回本机内网地址的 host:port，或 null。 */
     fun ensureUp(): String? {
         socket?.let { srv ->

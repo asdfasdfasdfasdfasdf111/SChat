@@ -97,10 +97,17 @@ class ChatService : Service() {
      * 后台做种常驻：只要 App 活着（哪怕在后台），这台手机就继续对外提供它手上的文件。
      * 这是「只要有一个人在线，文件就还在」的基础——发送者关屏了，别人还能从他这儿拿。
      */
-    private fun keepSeeding() {
+    private suspend fun keepSeeding() {
         val addr = PeerServer.ensureUp() ?: return
-        val n = PeerServer.sharedCount()
-        if (n > 0) android.util.Log.d("SChatSwarm", "做种中：$n 个文件 @ $addr")
+        val hashes = PeerServer.sharedHashes()
+        if (hashes.isEmpty()) return
+        // 种子登记 10 分钟就过期，以前这里只是 ensureUp + 打一行日志，从不重新通告。
+        // 结果：发出去的文件/语音十几分钟后，对后来的人就等于不存在了 ——「群友分享」是假的。
+        var ok = 0
+        for (h in hashes) {
+            if (ChatApi.announceSeed(h, addr)) ok++
+        }
+        android.util.Log.d("SChatSwarm", "续期 $ok/${hashes.size} 个种子 @ $addr")
     }
 
     /** 后台静默预取：串行、低并发，不跟用户抢带宽，也不吵醒 CPU 太久。 */
