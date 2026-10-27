@@ -231,12 +231,34 @@ class StoreMessages(private val b: StoreBase) {
     }
 
     fun forward(message: Message, targetChatId: String) {
-        val copy = message.copy(
-            id = s.nextId++, senderId = "me", time = b.clock(), day = "today",
-            delivery = Delivery.Sent, recalled = false,
-        )
-        b.thread(targetChatId).add(copy)
-        b.bump(targetChatId, copy)
+        val conv = b.convIdOf(targetChatId)
+        if (!s.remote || conv <= 0) {
+            // 本地演示会话：没有服务端可言，维持原来的本地拷贝
+            val copy = message.copy(
+                id = s.nextId++, senderId = "me", time = b.clock(), day = "today",
+                delivery = Delivery.Sent, recalled = false,
+            )
+            b.thread(targetChatId).add(copy)
+            b.bump(targetChatId, copy)
+            return
+        }
+        // 真转发：按类型重走一遍发送链路，否则只有自己本机多一条，对方永远收不到。
+        when (message.kind) {
+            MsgKind.Text -> sendText(targetChatId, message.text)
+            MsgKind.Photo -> if (message.path.isNotBlank()) {
+                shareMedia(targetChatId, message.path, message.fileName, message.fileSize, photo = true)
+            }
+            MsgKind.File -> if (message.path.isNotBlank()) {
+                shareMedia(
+                    targetChatId, message.path,
+                    message.fileName.ifBlank { "文件" }, message.fileSize, photo = false
+                )
+            }
+            MsgKind.Voice -> if (message.path.isNotBlank()) {
+                sendVoiceFile(targetChatId, message.path, message.voiceSeconds)
+            }
+            MsgKind.System -> Unit
+        }
     }
 
     fun sendText(chatId: String, raw: String, quote: Message? = null) {
