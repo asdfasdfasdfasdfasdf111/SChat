@@ -46,3 +46,46 @@ blob→会话 映射表，收益不抵复杂度。**不修。**
 - 转发真发送、备注名/举报 UI 入口、免打扰抑制通知、消息预览开关接线
 - 拉黑可撤销、媒体重试真重发、改昵称同步服务端、API21-23 通知崩溃
 - 发版 Beta 1.3（versionCode 32）
+
+---
+
+# 现状快照（第 30 轮）
+
+## 已发布
+**Beta 1.3（versionCode 32）** 已构建、装机验证：能拉 6 个会话、更新弹窗 25→32、无崩溃。
+APK 在线上 `backend/uploads/attachments/SChat-bate1.3.apk.bin`（7,947,028 B）。
+
+⚠ **1.3 的 APK 早于两处修复**，因此需要再发一版：
+- `a7a7923` 撤回真正传到对端
+- 黑名单管理页（进行中）
+
+## 目标清单完成情况
+
+| 项 | 状态 |
+|---|---|
+| P6 重构收尾 | ✅ `app/{Nav,App,Shell}`，MainActivity 732→40 |
+| S0 ×10 | ✅ 全部（chunk_get 鉴权为已知权衡，已在上面记录理由） |
+| S1 撤回双向 | ✅ 后端 `action=recalls` + `StoreSync.syncRecalls` |
+| S1 sync 解析 quote_*/p2p | ✅ |
+| S1 全员禁言 | ✅ 后端 `mute_all` + `send` 校验 + 前端接线 |
+| S1 免打扰 / 预览 / 提示音 | ✅ 三个开关全部真生效 |
+| S1 拉黑可撤销 | 🔄 后端 `block(...,on=false)` 早已支持，前端黑名单页进行中 |
+| S1 改昵称同步服务端 | ❌ **做不了**：`auth.php`/`api.php` 不在仓库，只有 `backend-chat-live.php` |
+| S1 自更新版本号倒挂 | ✅ 后端 32 = 本地 32 |
+| S1 API21-23 通知崩溃 | ✅ `getSystemService(Class)` 和 `areNotificationsEnabled()` 两处都修 |
+| S1 置顶无排序 | ✅ `sortedByDescending { pinned }`，死代码 `PinnedSection` 已删 |
+| S1 媒体重试 | ✅ 语音/图片/文件统一重传原文件 |
+| 后端 ×8 | ✅ 全部（chunk_get 除外，见权衡） |
+| 管理员闭环 | ✅ 后端放行 + `chats` 返回 `admin` + `setAdmin` 真调 API |
+| 语音（播放/压缩/分享/缓存） | ✅ |
+| 转发真发送 | ✅ |
+| 备注名 / 举报入口 | ✅ 含「清除备注」 |
+| 消息持久化 + 上翻分页 | ✅ `MessageStore`（手写 SQLite）+ `loadOlder` + 滚底修正 |
+| 消息预览开关 | ✅ |
+| 每步编译 + 提交 | ✅ 33 个提交 |
+| 发版 | ✅ Beta 1.3，**待发 1.4** 含撤回与黑名单 |
+
+## 下一版要含的
+1. 撤回对端同步（已提交，未打包）
+2. 黑名单管理页
+3. versionCode 33 / Beta 1.4
