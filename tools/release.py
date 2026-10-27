@@ -25,7 +25,7 @@ APK_SRC = os.path.join(ROOT, "app/build/outputs/apk/release/app-release.apk")
 PHP_LOCAL = os.path.join(ROOT, "backend-chat-live.php")
 FTP_HOST = "ftpupload.net"
 FTP_ROOT = "/h-plus.gt.tc/htdocs"
-APK_REMOTE_NAME = "SChat-bate1.2.apk.bin"
+APK_REMOTE_NAME = "SChat-bate1.3.apk.bin"  # 发版时跟着版本走
 APK_REMOTE_DIR = FTP_ROOT + "/backend/uploads/attachments"
 JAVA_HOME = "/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home"
 
