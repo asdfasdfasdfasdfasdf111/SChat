@@ -31,6 +31,9 @@ import com.metrocompose.MetroRegular
 import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroTheme
 import kotlinx.coroutines.delay
+import com.mango.chat.core.HitKind
+import com.mango.chat.core.Message
+import com.mango.chat.core.SearchHit
 
 /**
  * One search over everything: people, groups, and the words inside messages.

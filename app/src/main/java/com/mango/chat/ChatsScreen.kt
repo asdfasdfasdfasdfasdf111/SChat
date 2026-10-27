@@ -58,6 +58,8 @@ import com.metrocompose.MetroPanoramaSection
 import com.metrocompose.MetroRegular
 import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroSwap
+import com.mango.chat.core.Chat
+import com.mango.chat.core.Post
 import com.metrocompose.MetroTextBox
 import com.metrocompose.MetroTheme
 import com.metrocompose.metroContinuum

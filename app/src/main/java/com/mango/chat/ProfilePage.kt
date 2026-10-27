@@ -39,6 +39,7 @@ import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroTheme
 import com.metrocompose.metroDismissDown
 import com.metrocompose.rememberMetroDismiss
+import com.mango.chat.core.ChatKind
 
 /**
  * The contact card: a full-bleed colour block, the actions that belong to a person, and the details.

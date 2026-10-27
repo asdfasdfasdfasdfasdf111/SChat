@@ -7,8 +7,9 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import com.mango.chat.HitKind
-import com.mango.chat.SearchHit
+import com.mango.chat.core.HitKind
+import com.mango.chat.core.Message
+import com.mango.chat.core.SearchHit
 
 /**
  * The client half of backend/chat.php: one conversation id space, one message id space.
