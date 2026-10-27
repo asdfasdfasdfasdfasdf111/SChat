@@ -153,14 +153,25 @@ class StoreMessages(private val b: StoreBase) {
         val conv = b.convIdOf(chatId)
         if (!s.remote || conv <= 0) return
         s.scope.launch {
-            // 语音重试：本地缓存文件还在 mediaDir 里，重走一遍分块 + 发送即可（clientId 复用，服务端幂等）
-            if (m.kind == MsgKind.Voice && m.path.startsWith("/") && File(m.path).exists()) {
+            // 媒体重试：原文件还在本地就重走一遍分块 + 发送（clientId 复用，服务端幂等去重）。
+            // 语音、图片、文件都是这条路；以前只有语音能重发，图片/文件点了重试什么都不发生。
+            if (m.kind != MsgKind.Text && m.kind != MsgKind.System &&
+                m.path.startsWith("/") && File(m.path).exists()
+            ) {
                 val file = File(m.path)
                 val cid = m.clientId.ifBlank { java.util.UUID.randomUUID().toString() }
                 val ref = ChunkTransfer.send(file) { pct -> markProgress(chatId, messageId, pct) }
+                val kindStr = when (m.kind) {
+                    MsgKind.Voice -> "voice"
+                    MsgKind.Photo -> "photo"
+                    else -> "file"
+                }
                 val resent = if (ref == null) null else ChatApi.send(
-                    conv, "voice", text = "", filePath = ref,
-                    fileName = file.name, fileSize = file.length(), clientId = cid,
+                    conv, kindStr,
+                    text = if (m.kind == MsgKind.Photo) m.text else "",
+                    filePath = ref,
+                    fileName = m.fileName.ifBlank { file.name },
+                    fileSize = file.length(), clientId = cid,
                 )
                 if (resent == null) markFailed(chatId, messageId)
                 else settle(chatId, messageId, resent, keepPath = file.absolutePath)
