@@ -46,11 +46,11 @@ if ($action === 'ping') {
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 32,
-        'versionName' => 'Beta 1.3',
-        'url'         => 'backend/uploads/attachments/SChat-bate1.3.apk.bin',
-        'size'        => 7947028,
-        'notes'       => "· 消息本地落盘：杀进程后聊天记录还在\n· 历史消息可上翻分页，不再只拉到最古早的 500 条\n· 语音能播放了：录制即压到 32kbps，走群友分享并缓存到本机\n· 修好九处假功能：设管理员/转让/解散群/全员禁言/免打扰/消息预览/备注名/举报/转发\n· 群主退群不再让群永久失锁；文件分块防篡改",
+        'versionCode' => 33,
+        'versionName' => 'Beta 1.4',
+        'url'         => 'backend/uploads/attachments/SChat-bate1.4.apk.bin',
+        'size'        => 7951286,
+        'notes'       => "· 黑名单可解除了：设置 → 黑名单，逐个解除\n· 对方撤回消息现在真的会消失\n· 消息本地落库，杀进程后聊天记录还在\n· 历史消息可上翻分页\n· 语音能播放（32kbps 压缩 + 群友分享 + 本地缓存）\n· 修好九处假功能：设管理员/转让/解散群/全员禁言/免打扰/消息预览/备注名/举报/转发",
     ]);
 }
 
