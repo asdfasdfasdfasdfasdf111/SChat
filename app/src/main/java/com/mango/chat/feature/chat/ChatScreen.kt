@@ -68,6 +68,7 @@ import com.mango.chat.core.MsgKind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -164,19 +165,30 @@ fun ChatScreen(
         onDispose { store.closeChat(chatId) }
     }
 
-    val rows = remember(messages.size) {
-        buildList {
-            var day = ""
-            messages.forEach { message ->
-                if (message.day != day) {
-                    day = message.day
-                    add(ChatRow.Day(day))
+    // 行列表只跟「内容」走，不能跟 messages.size 走：发送成功 settle 换服务端 id、标记 failed、
+    // 上传进度更新、撤回替换 —— 全是**换元素、size 不变**。以前用 size 当 key，rows 永远抱着旧的
+    // Message 对象，失败气泡 / 上传进度 / 「你撤回了一条消息」永远不重绘，重试入口点不到。
+    // derivedStateOf 读的是 SnapshotStateList 的快照状态：元素一换就失效、下次读取时重算；没变化
+    // 就复用上次结果 —— 元素替换必刷新，也不会每次重组都重建整个列表。
+    val rowsState = remember(chatId, messages) {
+        derivedStateOf {
+            buildList {
+                var day = ""
+                messages.forEach { message ->
+                    if (message.day != day) {
+                        day = message.day
+                        add(ChatRow.Day(day))
+                    }
+                    add(ChatRow.Msg(message))
                 }
-                add(ChatRow.Msg(message))
             }
         }
     }
-    val lastOutgoing = remember(messages.size) { messages.lastOrNull { it.fromMe }?.id }
+    val rows = rowsState.value
+    // 同因：最后一条自己发的消息 settle 后换了 id，也要跟着走，否则「已读」对勾挂在旧 id 上。
+    val lastOutgoing = remember(chatId, messages) {
+        derivedStateOf { messages.lastOrNull { it.fromMe }?.id }
+    }.value
 
     LaunchedEffect(rows.size, typing) {
         val target = rows.size + if (typing) 1 else 0 - 1

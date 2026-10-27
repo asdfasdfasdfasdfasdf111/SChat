@@ -78,6 +78,9 @@ class StoreMessages(private val b: StoreBase) {
         val local = Message(
             s.nextTemp--, "me", "", b.clock(), "today", Delivery.Sent,
             kind = MsgKind.Voice, voiceSeconds = seconds, path = path,
+            // 媒体也必须带 clientId：后端 uniq_client(user_id, client_id) 上，空串同样占位，
+            // 同一用户第二条媒体就会撞唯一键，两条 INSERT 全抛异常。
+            clientId = java.util.UUID.randomUUID().toString(),
         )
         b.thread(chatId).add(local)
         b.bump(chatId, local)
@@ -90,6 +93,7 @@ class StoreMessages(private val b: StoreBase) {
                 filePath = ref,
                 fileName = "voice.mp4",
                 fileSize = File(path).length(),
+                clientId = local.clientId,
             )
             settle(chatId, local.id, sent, keepPath = path)
         }
@@ -216,6 +220,9 @@ class StoreMessages(private val b: StoreBase) {
             path = path,
             fileName = if (photo) "" else name,
             fileSize = size,
+            // 媒体同样要带 clientId，理由见 sendVoiceFile：空串在 uniq_client 上一样占位，
+            // 同一用户第二条媒体就撞唯一键。clientId 存在 Message 上，重试时复用同一个值。
+            clientId = java.util.UUID.randomUUID().toString(),
         )
         b.thread(chatId).add(local)
         b.bump(chatId, local)
@@ -250,6 +257,7 @@ class StoreMessages(private val b: StoreBase) {
                 filePath = ref,
                 fileName = uploadName,
                 fileSize = sentSize,
+                clientId = local.clientId,
             )
             settle(chatId, local.id, sent, keepPath = path)
         }
