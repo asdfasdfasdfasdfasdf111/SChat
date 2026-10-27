@@ -188,6 +188,13 @@ fun ProfilePage(
                         notice = Notice("无法举报", "这个联系人只存在于本机，没有可举报的账号。")
                     }
                 }
+                // 只有已经设过备注才给「清除」——否则设了就没法删掉。
+                // 不能靠输入框清空：ui/Forms.kt 的 InputDialog 在空输入时禁用确认键。
+                if (remark.isNotBlank() && contact.uid > 0) {
+                    ActionTile("清除备注", colors.fg.copy(alpha = 0.14f), Modifier.weight(1f)) {
+                        scope.launch { store.setRemark(contact.uid, "") }
+                    }
+                }
             }
 
             SectionLabel("详细信息")
