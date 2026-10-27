@@ -89,3 +89,29 @@ APK 在线上 `backend/uploads/attachments/SChat-bate1.3.apk.bin`（7,947,028 B�
 1. 撤回对端同步（已提交，未打包）
 2. 黑名单管理页
 3. versionCode 33 / Beta 1.4
+
+## ⚠ 持久化未通过实测（第 31 轮发现，诚实记录）
+
+模拟器实测（`adb root` + `sqlite3`）：
+
+```
+/data/data/com.mango.chat/files/messages.db        12288 B
+/data/data/com.mango.chat/files/messages.db-wal    45352 B
+sqlite3> .tables  ->  android_metadata  messages  meta
+sqlite3> select count(*) from messages;  ->  0
+sqlite3> select * from meta;             ->  (空)
+```
+
+**表建好了、库文件在，但一条消息都没写进去。**
+
+代码路径核查（均已确认存在且正确）：
+- `App.kt:301` `ChatStore(scope, File(context.filesDir, "media"))` —— mediaDir 非空
+- `StoreState.messages = mediaDir?.parentFile?.let { MessageStore.forFilesDir(it) }` —— 非 null
+- `StoreSync.applyMessages` L135 调 `persist(fresh)`，`persist` L143-150 里 `db.save(convId, list)` + `db.setLastMsgId(cursor)`
+
+原因未确认，最可能：**模拟器登录态失效**，`sync` 没拿到任何消息，`applyMessages` 也就没被调用。
+屏幕上那 6 个会话很可能是首屏缓存 `importChats` 的结果，不是网络。
+
+**结论：不能把"代码写了"当成"验证通过"。** 下次有可用登录态时，必须重新验一遍：
+1. 登录 → 进会话 → 发一条 → `sqlite3 ... "select count(*) from messages"`
+2. 杀进程重开 → 消息应该还在
