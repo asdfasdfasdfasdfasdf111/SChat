@@ -241,6 +241,9 @@ private fun RecentSection(
 ) {
     val colors = MetroTheme.colors
     val unread = store.chats.sumOf { it.unread }
+    // 置顶的排前面。sortedByDescending 是稳定排序，同一个桶里仍按 store 原本的顺序
+    // （服务端按最后消息时间给的顺序），所以置顶之间也不会互相跳。
+    val ordered = store.chats.sortedByDescending { if (it.pinned) 1 else 0 }
     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
         Row(
             Modifier
@@ -264,7 +267,7 @@ private fun RecentSection(
         }
 
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            items(store.chats, key = { it.id }) { chat ->
+            items(ordered, key = { it.id }) { chat ->
                 // A new message lifts its conversation to the top; the rows slide into place
                 // instead of jumping, the way the phone's list settled.
                 Box(Modifier.animateItem()) {

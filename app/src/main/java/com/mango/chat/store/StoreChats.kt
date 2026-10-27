@@ -97,7 +97,35 @@ class StoreChats(
         }
     }
 
+    /**
+     * 设 / 取消管理员。服务端认下之后才改本地：界面显示一个服务端并不存在的管理员，
+     * 比操作失败更糟 —— 对方其实拿不到管理入口，我却以为给了他权限。
+     * memberId 是本地 "u<uid>"，服务端要的是 uid，所以先过一遍 contact(...).uid。
+     */
     fun setAdmin(id: String, memberId: String, admin: Boolean) {
+        val conv = b.convIdOf(id)
+        val target = b.contact(memberId).uid
+        if (!s.remote || conv <= 0 || target <= 0) {
+            // 本地演示会话，或者还不知道对方的服务端 id：只有本地能改
+            applyAdmin(id, memberId, admin)
+            return
+        }
+        s.scope.launch {
+            if (ChatApi.setAdmin(conv, target, admin)) {
+                applyAdmin(id, memberId, admin)
+            } else {
+                s.banner = Incoming(
+                    id,
+                    if (admin) "设置管理员失败" else "取消管理员失败",
+                    "服务端没有接受这次改动，检查网络或确认你仍是群主后再试",
+                    ++s.seq,
+                )
+            }
+        }
+    }
+
+    /** 改本地管理员名单 + 一条系统消息。只在服务端点头（或没有服务端）时调用。 */
+    private fun applyAdmin(id: String, memberId: String, admin: Boolean) {
         b.update(id) {
             it.copy(adminIds = if (admin) it.adminIds + memberId else it.adminIds - memberId)
         }
@@ -125,12 +153,49 @@ class StoreChats(
         if (s.remote && conv > 0) s.scope.launch { ChatApi.setBg(conv, bg) }
     }
 
+    /**
+     * 退群。群主退群会被服务端 409 拒掉（必须先转让或解散），所以本地一律等服务端
+     * 点头之后才删 —— 失败就什么都不动，只把服务端那句话原样提示出来。
+     */
     fun leaveGroup(id: String) {
         val conv = b.convIdOf(id)
-        if (s.remote && conv > 0) {
-            s.hidden += id
-            s.scope.launch { ChatApi.groupAction("leave", conv) }
+        if (!s.remote || conv <= 0) {
+            dropChat(id)
+            return
         }
+        s.scope.launch {
+            val error = ChatApi.groupActionError("leave", conv)
+            if (error.isEmpty()) {
+                s.hidden += id
+                dropChat(id)
+            } else {
+                s.banner = Incoming(id, "退群失败", error, ++s.seq)
+            }
+        }
+    }
+
+    /** 真解散（只有群主）。成功才删掉本地会话；失败留在原地并说明原因。 */
+    fun dissolveGroup(id: String, onDone: (Boolean) -> Unit = {}) {
+        val conv = b.convIdOf(id)
+        if (!s.remote || conv <= 0) {
+            dropChat(id)
+            onDone(true)
+            return
+        }
+        s.scope.launch {
+            val ok = ChatApi.dissolve(conv)
+            if (ok) {
+                s.hidden += id
+                dropChat(id)
+            } else {
+                s.banner = Incoming(id, "解散失败", "只有群主能解散这个群；检查网络后再试", ++s.seq)
+            }
+            onDone(ok)
+        }
+    }
+
+    /** 本地抹掉一条会话：列表、消息、输入状态。服务端那边由调用方负责。 */
+    private fun dropChat(id: String) {
         s.chats.removeAll { it.id == id }
         s.threads.remove(id)
         s.typing.remove(id)
@@ -151,6 +216,13 @@ class StoreChats(
                     .put("avatar", c.avatar).put("preview", c.preview).put("time", c.time)
                     .put("unread", c.unread).put("pinned", c.pinned).put("muted", c.muted)
                     .put("members", org.json.JSONArray(c.memberIds))
+                    // 群管理状态也要一起活过冷启动：少了这几个字段，缓存画出来的群
+                    // 会短暂显示「我是群主 / 没有公告 / 没有管理员」。
+                    .put("ownerId", c.ownerId)
+                    .put("adminIds", org.json.JSONArray(c.adminIds.toList()))
+                    .put("announcement", c.announcement)
+                    .put("bg", c.bg)
+                    .put("muteAll", c.muteAll)
             )
         }
         arr.toString()
@@ -164,15 +236,30 @@ class StoreChats(
             val o = arr.optJSONObject(i) ?: continue
             val members = mutableListOf<String>()
             o.optJSONArray("members")?.let { a -> for (j in 0 until a.length()) members.add(a.optString(j)) }
+            val admins = mutableSetOf<String>()
+            o.optJSONArray("adminIds")?.let { a ->
+                for (j in 0 until a.length()) {
+                    val who = a.optString(j)
+                    if (who.isNotBlank()) admins.add(who)
+                }
+            }
+            val group = o.optString("kind") == "group"
             list.add(
                 Chat(
                     id = o.optString("id"),
                     convId = o.optInt("conv"),
-                    kind = if (o.optString("kind") == "group") ChatKind.Group else ChatKind.Direct,
+                    kind = if (group) ChatKind.Group else ChatKind.Direct,
                     title = o.optString("title"),
                     initials = o.optString("initials"),
                     color = Color(o.optLong("color").toULong()),
                     memberIds = members,
+                    // 老缓存里没有 ownerId：群聊读回来是空串（谁都不是群主），
+                    // 绝不回落到「me」——那会让每个群都长出一套群主按钮。
+                    ownerId = o.optString("ownerId").ifBlank { if (group) "" else "me" },
+                    adminIds = admins,
+                    announcement = o.optString("announcement"),
+                    bg = o.optString("bg"),
+                    muteAll = o.optBoolean("muteAll"),
                     pinned = o.optBoolean("pinned"),
                     muted = o.optBoolean("muted"),
                     unread = o.optInt("unread"),

@@ -21,7 +21,16 @@ import com.mango.chat.core.SearchHit
  */
 object ChatApi {
 
-    data class Member(val id: Int, val username: String, val avatar: String = "")
+    /**
+     * 一个成员。`admin` 是服务端 chats 里新给的 0|1：群主本身不一定在 admin 列表里
+     * （群主就是最高权限），所以这个标记只表示「被设为管理员」。
+     */
+    data class Member(
+        val id: Int,
+        val username: String,
+        val avatar: String = "",
+        val admin: Boolean = false,
+    )
 
     data class Conv(
         val id: Int,
@@ -101,13 +110,25 @@ object ChatApi {
     }
 
     /** 群管理 / 撤回这些「一次动作」的通用入口。 */
-    suspend fun groupAction(name: String, convId: Int, vararg extra: Pair<String, Any>): Boolean {
-        if (convId <= 0) return false
+    suspend fun groupAction(name: String, convId: Int, vararg extra: Pair<String, Any>): Boolean =
+        groupActionError(name, convId, *extra).isEmpty()
+
+    /**
+     * 同 [groupAction]，但把服务端拒绝的原文交回来："" 表示成功。
+     * 退群的 409（群主不能直接退群）必须原样给用户看，一个 Boolean 说不出为什么。
+     */
+    suspend fun groupActionError(name: String, convId: Int, vararg extra: Pair<String, Any>): String {
+        if (convId <= 0) return "会话无效"
         val payload = JSONObject().put("conv_id", convId)
         extra.forEach { (k, v) -> payload.put(k, v) }
-        val root = json(HPlus.call("POST", action(name), payload.toString())) ?: return false
-        return !root.has("error")
+        val root = json(HPlus.call("POST", action(name), payload.toString()))
+            ?: return "网络不可用，请稍后再试"
+        if (!root.has("error")) return ""
+        return root.optString("error").ifBlank { "操作失败" }
     }
+
+    /** 真解散（只有群主）：服务端会删掉成员、管理员和会话本身。 */
+    suspend fun dissolve(convId: Int): Boolean = groupAction("dissolve", convId)
 
     /** 会话背景："" 是默认，"#RRGGBB" 是纯色，其余当作图片相对路径。 */
     suspend fun setBg(convId: Int, bg: String): Boolean {
@@ -524,6 +545,8 @@ object ChatApi {
                         id = m.optInt("id"),
                         username = m.optString("username"),
                         avatar = m.optString("avatar"),
+                        // 服务端给的是 0|1；字段缺席或别的值一律当「不是管理员」，绝不当成是。
+                        admin = m.optInt("admin") == 1,
                     )
                 )
             }

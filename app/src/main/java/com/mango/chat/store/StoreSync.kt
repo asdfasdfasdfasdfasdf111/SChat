@@ -29,10 +29,21 @@ class StoreSync(
         } else {
             peerName.ifBlank { peer?.name ?: "会话" }
         }
+        // 群主是谁：服务端给了 owner_id 就照它算；给不出（0/负数）时宁可留空 ——
+        // 空串不是「我」，isOwner 于是为 false，界面上不会凭空长出群主按钮。
         val ownerId = when {
             !group -> "me"
-            conv.ownerId == s.myUid || conv.ownerId <= 0 -> "me"
+            conv.ownerId <= 0 -> ""
+            conv.ownerId == s.myUid -> "me"
             else -> b.contactIdFor(conv.ownerId)
+        }
+        // 管理员：chats 里每个成员的 admin=0|1；我自己在名单里时记成 "me"。
+        val adminIds = if (group) {
+            conv.members
+                .filter { it.admin && it.id > 0 }
+                .mapTo(mutableSetOf()) { if (it.id == s.myUid) "me" else b.contactIdFor(it.id) }
+        } else {
+            emptySet()
         }
         return Chat(
             id = b.chatIdFor(conv.id),
@@ -45,6 +56,7 @@ class StoreSync(
             color = if (group) b.colorFor("g:${conv.id}") else (peer?.color ?: b.colorFor("c:${conv.id}")),
             memberIds = if (group) others.map { b.contactIdFor(it.id) } else listOfNotNull(peer?.id),
             ownerId = ownerId,
+            adminIds = adminIds,
             announcement = if (group) conv.announcement else "",
             pinned = old?.pinned ?: false,
             muted = old?.muted ?: false,

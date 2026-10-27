@@ -73,6 +73,11 @@ if ($action === 'setup') {
       updated_at DATETIME NOT NULL,
       KEY updated_at (updated_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    try {
+        $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN mute_all TINYINT NOT NULL DEFAULT 0");
+    } catch (Throwable $e) {
+        // 列已存在
+    }
     $pdo->exec("CREATE TABLE IF NOT EXISTS chat_members (
       conv_id INT NOT NULL,
       user_id INT NOT NULL,
@@ -276,7 +281,8 @@ if ($action === 'chats') {
         $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''");
     } catch (Throwable $e) { }
     $st = $pdo->prepare(
-        "SELECT c.id, c.kind, c.title, c.owner_id, c.announcement, c.bg, c.updated_at,
+        "SELECT c.id, c.kind, c.title, c.owner_id, c.announcement, c.bg,
+            COALESCE(c.mute_all, 0) AS mute_all, c.updated_at,
             (SELECT m.text FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_text,
             (SELECT m.kind FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_kind,
             (SELECT m.created_at FROM chat_messages m WHERE m.conv_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at
@@ -672,8 +678,30 @@ if ($action === 'seed') {
 if ($action === 'seeds') {
     $hash = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['hash'] ?? '')));
     if (strlen($hash) < 16) json_out(array('error' => 'bad hash'), 400);
-    $st = $pdo->prepare('SELECT user_id, addr FROM chat_seeds WHERE hash LIKE CONCAT(?, '%') AND user_id <> ? AND updated_at > (NOW() - INTERVAL 10 MINUTE) ORDER BY updated_at DESC LIMIT 20');
-    $st->execute(array($hash, $uid));
+    // 只返回「和我在同一个会话、且没互相拉黑」的做种者地址。
+    // 原来是不论关系返回任何人的 addr，任一登录用户拿到消息里的 hash 就能枚举
+    // 「谁下载过这份文件」以及对方的内网 IP:端口。
+    try {
+        $st = $pdo->prepare(
+            "SELECT s.user_id, s.addr FROM chat_seeds s
+             WHERE s.hash LIKE CONCAT(?, '%') AND s.user_id <> ?
+               AND s.updated_at > (NOW() - INTERVAL 10 MINUTE)
+               AND EXISTS (
+                   SELECT 1 FROM chat_members m1
+                   JOIN chat_members m2 ON m1.conv_id = m2.conv_id
+                   WHERE m1.user_id = ? AND m2.user_id = s.user_id
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM chat_blocks b
+                   WHERE (b.user_id = ? AND b.blocked_id = s.user_id)
+                      OR (b.user_id = s.user_id AND b.blocked_id = ?)
+               )
+             ORDER BY s.updated_at DESC LIMIT 20"
+        );
+        $st->execute(array($hash, $uid, $uid, $uid, $uid));
+    } catch (Throwable $e) {
+        json_out(array('peers' => array()));
+    }
     $peers = array();
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $peers[] = $row['addr'];
@@ -724,7 +752,7 @@ if ($action === 'hot') {
     json_out(['posts' => $rows]);
 }
 
-if (in_array($action, ['rename', 'announce', 'addmembers', 'kick', 'leave', 'transfer'], true)) {
+if (in_array($action, ['rename', 'announce', 'addmembers', 'kick', 'leave', 'transfer', 'dissolve', 'muteall'], true)) {
     $d = get_input();
     $conv = (int) ($d['conv_id'] ?? 0);
     $st = $pdo->prepare('SELECT id, owner_id FROM chat_conversations WHERE id = ?');
@@ -792,6 +820,15 @@ if (in_array($action, ['rename', 'announce', 'addmembers', 'kick', 'leave', 'tra
             $pdo->prepare('DELETE FROM chat_admins WHERE conv_id = ? AND user_id = ?')->execute([$conv, $target]);
         } catch (Throwable $e) { }
         json_out(['ok' => true]);
+    }
+    if ($action === 'muteall') {
+        $on = !empty($d['on']);
+        try {
+            $pdo->prepare('UPDATE chat_conversations SET mute_all = ? WHERE id = ?')->execute([$on ? 1 : 0, $conv]);
+        } catch (Throwable $e) {
+            json_out(['error' => '服务端未就绪'], 500);
+        }
+        json_out(['ok' => true, 'mute_all' => $on ? 1 : 0]);
     }
     if ($action === 'dissolve') {
         // 只有群主能真解散：清空成员、管理员、会话本身。之后它可以被彻底遗忘。
@@ -1027,6 +1064,18 @@ if ($action === 'send') {
         );
         $sb->execute(array($uid, $conv));
         if ($sb->fetchColumn()) json_out(['error' => '对方已将你拉黑，消息未送达'], 403);
+    } catch (Throwable $e) {
+    }
+    // 全员禁言：只有群主和管理员还能发言
+    try {
+        $sm = $pdo->prepare('SELECT owner_id, COALESCE(mute_all,0) AS mute_all FROM chat_conversations WHERE id = ?');
+        $sm->execute(array($conv));
+        $row = $sm->fetch(PDO::FETCH_ASSOC);
+        if ($row && (int) $row['mute_all'] === 1 && (int) $row['owner_id'] !== $uid) {
+            $sa = $pdo->prepare('SELECT 1 FROM chat_admins WHERE conv_id = ? AND user_id = ? LIMIT 1');
+            $sa->execute(array($conv, $uid));
+            if (!$sa->fetchColumn()) json_out(['error' => '全员禁言中，只有群主和管理员能发言'], 403);
+        }
     } catch (Throwable $e) {
     }
     $kind = in_array($d['kind'] ?? 'text', ['text', 'photo', 'file', 'voice'], true) ? $d['kind'] : 'text';
