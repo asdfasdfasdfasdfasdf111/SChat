@@ -590,8 +590,19 @@ object ChatApi {
         return out
     }
 
-    suspend fun sync(since: Long): List<Msg>? {
-        val root = json(HPlus.call("GET", action("sync") + "&since=$since", null)) ?: return null
+    /**
+     * 增量拉取：`since` 是游标，返回 id > since 的消息。
+     *
+     * [before] > 0 时改问「比它更早的最近 50 条」（服务端按 id DESC 返回，这里翻回升序），
+     * 也就是聊天界面往上翻历史要的那一页。不传就是原来的行为 —— 既有调用点零改动。
+     */
+    suspend fun sync(since: Long, before: Long = 0): List<Msg>? {
+        val url = buildString {
+            append(action("sync"))
+            append("&since=").append(since)
+            if (before > 0L) append("&before=").append(before)
+        }
+        val root = json(HPlus.call("GET", url, null)) ?: return null
         if (root.has("error")) return null
         val array = root.optJSONArray("messages") ?: return null
         val out = mutableListOf<Msg>()

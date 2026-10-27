@@ -11,6 +11,19 @@ class StoreSync(
     private val people: StorePeople,
 ) {
     private val s get() = b.s
+
+    /** 正在往上翻的会话：同一次手势里并发触发两次 loadOlder 只会白跑一个请求。 */
+    private val paging = mutableSetOf<String>()
+
+    /** 服务端已经明确说「没有更早的了」的会话，别每次都再问一遍。 */
+    private val exhausted = mutableSetOf<String>()
+
+    /** 一页比 `sync` 增量返的 500 条小得多：往上翻是用户点着等的，要快。 */
+    private val pageSize = 50
+
+    /** 冷启动灌库时每个会话最多先摆多少条，太多会让首帧卡住。 */
+    private val hydrateLimit = 200
+
     internal fun remoteChat(conv: ChatApi.Conv, old: Chat?): Chat? {
         if (conv.id <= 0) return null
         val group = conv.isGroup
@@ -81,6 +94,8 @@ class StoreSync(
     /** Returns how many messages belonged to a conversation the client has not loaded yet. */
     fun applyMessages(msgs: List<ChatApi.Msg>): Int {
         var unknown = 0
+        // 这一批真正落到 thread 里的消息，按会话收集，全部处理完再一次性写库。
+        val fresh = LinkedHashMap<Int, MutableList<Message>>()
         for (m in msgs) {
             if (m.id <= 0) continue
             val chatId = b.chatIdFor(m.convId)
@@ -107,6 +122,7 @@ class StoreSync(
                 list.clear()
                 list.addAll(sorted)
             }
+            fresh.getOrPut(m.convId) { mutableListOf() }.add(message)
             if (message.kind == MsgKind.System) {
                 b.bumpPreview(chatId, message.text, message.time)
             } else {
@@ -116,7 +132,22 @@ class StoreSync(
                 s.banner = Incoming(chatId, chat.title, message.text.ifBlank { "新消息" }, ++s.seq)
             }
         }
+        persist(fresh)
         return unknown
+    }
+
+    /**
+     * 双写：内存（thread）是第一现场，同一个批次的落库在后台补上，绝不挡 UI 也不挡轮询。
+     * 游标跟着一批写完再写，顺序反了的话下次冷启动会漏消息。
+     */
+    private fun persist(fresh: Map<Int, List<Message>>) {
+        val db = s.messages ?: return
+        if (fresh.isEmpty()) return
+        val cursor = s.lastMsgId
+        s.scope.launch {
+            for ((convId, list) in fresh) db.save(convId, list)
+            db.setLastMsgId(cursor)
+        }
     }
 
     private fun toMessage(m: ChatApi.Msg): Message {
@@ -156,6 +187,37 @@ class StoreSync(
         )
     }
 
+    /**
+     * 冷启动第 0 步：把库里的历史先摆进 threads。
+     *
+     * 只填 thread，不碰 chats、不涨未读数、不弹横幅 —— 会话列表和预览仍由服务端的 chats 决定，
+     * 本地这些只是「先让你看见字」，网络回来后 applyRemote 覆盖掉标题/成员/预览。
+     * 内存里已经有的（首屏缓存那点新消息）按 id 去重合并，不会重复。
+     */
+    private suspend fun hydrateFromLocal() {
+        val db = s.messages ?: return
+        // P0-2：游标从库里读，冷启动不再从 0 开始（否则每次都拉回最古早的 500 条）
+        val cursor = db.lastMsgId()
+        if (cursor > s.lastMsgId) s.lastMsgId = cursor
+        for (convId in db.convIds()) {
+            val chatId = b.chatIdFor(convId)
+            if (chatId in s.hidden) continue
+            val saved = db.load(convId, hydrateLimit)
+            if (saved.isEmpty()) continue
+            val list = b.thread(chatId)
+            if (list.isEmpty()) {
+                list.addAll(saved)
+                continue
+            }
+            val known = list.mapTo(mutableSetOf()) { it.id }
+            val extra = saved.filter { it.id !in known }
+            if (extra.isEmpty()) continue
+            val merged = (list + extra).sortedBy { it.id }
+            list.clear()
+            list.addAll(merged)
+        }
+    }
+
     /** The first breath after sign-in: directory, conversations, history. On failure: do nothing. */
     suspend fun startSession(fallbackUid: Int) {
         // 优先用本地存下来的 uid（auth.php 对 founder 返回 0，真实 id 早就问过一次了）；
@@ -163,12 +225,65 @@ class StoreSync(
         val uid = if (fallbackUid > 0) fallbackUid else (ChatApi.me()?.first ?: 0)
         if (uid <= 0) return
         s.myUid = uid
+        // 1) 先本地：库里的消息立刻上屏（杀进程再进来不再是一屏空白），顺带把游标捞回来
+        hydrateFromLocal()
         // 首屏只要会话列表 + 一轮消息；联系人目录按需再拉（见 ensureContacts）。
         val convs = ChatApi.chats() ?: return
         applyRemote(convs)
-        ChatApi.sync(0)?.let { applyMessages(it) }
+        // 2) 再增量：since 用持久化游标，而不是写死的 0
+        ChatApi.sync(s.lastMsgId)?.let { applyMessages(it) }
         people.refreshRequests()
         people.loadRemarks()
+    }
+
+    /**
+     * 往上翻一页历史。
+     *
+     * 游标取「这个会话里最小的服务端 id」：内存里可能有本地系统消息（id 从 10000 起）和
+     * 发送中的临时消息（负数），所以不能直接拿 `list.first().id`；库里那份（只有服务端消息）
+     * 和内存里能取到的最小正值里取更小的那个，两个来源都不会漏。
+     *
+     * 回调参数 = 还有没有更早的消息。false 包括三种情况：演示会话（没有服务端历史）、
+     * 服务端确实没有更早的了、以及**网络失败**（这种情况不写 exhausted，下次还能再试）。
+     */
+    suspend fun loadOlder(chatId: String, onDone: (Boolean) -> Unit = {}) {
+        val convId = b.convIdOf(chatId)
+        // 本地演示会话没有服务端历史可翻
+        if (convId <= 0) { onDone(false); return }
+        if (chatId in paging || chatId in exhausted) { onDone(false); return }
+        val list = b.thread(chatId)
+        val before = oldestServerId(convId, list)
+        if (before <= 0L) { onDone(false); return }
+        paging += chatId
+        val fetched = runCatching { ChatApi.sync(since = 0, before = before) }.getOrNull()
+        paging -= chatId
+        if (fetched == null) { onDone(false); return }   // 网络失败：不记 exhausted，下次重试
+        val page = fetched.filter { it.id > 0 && it.id < before && it.convId == convId }
+        if (page.isEmpty()) { exhausted += chatId; onDone(false); return }
+        // 去重：服务端可能把已经在内存里的消息再发一遍（重试、游标边界都会撞上）
+        val known = list.mapTo(mutableSetOf()) { it.id }
+        val added = page.filter { it.id !in known }.map { toMessage(it) }.sortedBy { it.id }
+        if (added.isEmpty()) {
+            // 一整页全是已经有了的：说明服务端这一段的 id 空间见底了，别再来回空转
+            exhausted += chatId
+            onDone(false)
+            return
+        }
+        list.addAll(0, added)          // 插到头部；LazyColumn 按 key 锚定，视觉上不会跳
+        s.messages?.save(convId, added)
+        if (page.size < pageSize) exhausted += chatId
+        onDone(page.size >= pageSize)
+    }
+
+    /** 这个会话「还该往前翻」的位置：最小服务端 id。0 表示翻不动。 */
+    private suspend fun oldestServerId(convId: Int, list: List<Message>): Long {
+        val inMemory = list.asSequence().map { it.id }.filter { it > 0L }.minOrNull() ?: 0L
+        val inDb = s.messages?.firstId(convId) ?: 0L
+        return when {
+            inDb > 0L && inMemory > 0L -> minOf(inDb, inMemory)
+            inDb > 0L -> inDb
+            else -> inMemory
+        }
     }
 
     /** 联系人目录按需加载：首屏不等它，进「联系人」页或需要选人的时候才拉。 */
@@ -239,6 +354,9 @@ class StoreSync(
 
     // ---- reset -----------------------------------------------------------------------------
     fun reset() {
+        // 分页状态跟着账号走：换人登录后老的 exhausted 会让新会话翻不动历史
+        paging.clear()
+        exhausted.clear()
         s.chats.clear()
         s.threads.clear()
         s.typing.clear()

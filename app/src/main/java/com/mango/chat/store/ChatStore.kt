@@ -124,6 +124,11 @@ class ChatStore(
     suspend fun ensureContacts(force: Boolean = false) = syncOps.ensureContacts(force)
     suspend fun pollOnce(full: Boolean = false) = syncOps.pollOnce(full)
     fun openDirect(contactId: String, onOpen: (String) -> Unit) = syncOps.openDirect(contactId, onOpen)
+    /**
+     * 聊天界面上翻：往会话头部再插一页更早的消息（每页 50 条）。
+     * 回调参数 = 还有没有更早的；false 时界面显示「没有更早的消息了」。
+     */
+    suspend fun loadOlder(chatId: String, onDone: (Boolean) -> Unit = {}) = syncOps.loadOlder(chatId, onDone)
     fun ambient() = syncOps.ambient()
     fun reset() = syncOps.reset()
 }

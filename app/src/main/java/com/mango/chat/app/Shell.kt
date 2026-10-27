@@ -36,6 +36,7 @@ import com.mango.chat.core.Incoming
 import com.mango.chat.infra.prefs.LocalPrefs
 import com.mango.chat.infra.service.ChatService
 import com.mango.chat.infra.service.Updater
+import com.mango.chat.infra.store.MessageStore
 import com.mango.chat.infra.transfer.BlobFetcher
 import com.mango.chat.store.ChatStore
 import com.metrocompose.MetroButton
@@ -222,7 +223,7 @@ internal fun AppVisibilityEffect() {
 
 /**
  * 登出收尾（S0 修复）：换账号不能看到上一个人的东西。
- * `signOutLocally` 已经清了 HPlus 会话、chats_cache、uid 与内存 store，这里补上另外四类本机残留。
+ * `signOutLocally` 已经清了 HPlus 会话、chats_cache、uid 与内存 store，这里补上另外五类本机残留。
  * 每类各自 runCatching —— 单个失败不阻断登出；只清键与目录内容，不删 SharedPreferences 文件本身。
  */
 internal fun clearAccountFootprint(context: Context, local: LocalPrefs) {
@@ -245,4 +246,7 @@ internal fun clearAccountFootprint(context: Context, local: LocalPrefs) {
     runCatching {
         context.getSharedPreferences("schat_drafts", Context.MODE_PRIVATE).edit().clear().apply()
     }
+    // 5. 消息本地库：所有会话的历史都在这里，换账号最不该留下东西的地方
+    //    （只删行不删文件：库是打开着的，unlink 之后同一个进程再写会掉进一个看不见的 inode）
+    runCatching { MessageStore.forContext(context).clearNow() }
 }

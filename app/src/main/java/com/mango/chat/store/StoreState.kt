@@ -10,6 +10,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.Color
 import com.mango.chat.core.*
 import com.mango.chat.infra.net.ChatApi
+import com.mango.chat.infra.store.MessageStore
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
@@ -38,6 +39,15 @@ class StoreState(
 
     /** 公共频道：论坛热门帖子，不分板块，单纯按票数和回复排。 */
     val hotPosts = mutableStateListOf<ChatApi.HotPost>()
+
+    /**
+     * 消息本地库（`filesDir/messages.db`）。null = 这个 store 不落盘（构造时没给 mediaDir）。
+     *
+     * 库文件路径是从 [mediaDir] 反推的：`App.rememberStore` 传进来的就是
+     * `File(context.filesDir, "media")`，上一级正好是 filesDir。这里刻意不引 Context，
+     * 原因见 [MessageStore] 顶部的说明。
+     */
+    val messages: MessageStore? = mediaDir?.parentFile?.let { MessageStore.forFilesDir(it) }
 
     val threads = mutableStateMapOf<String, SnapshotStateList<Message>>()
     val pending = mutableStateMapOf<String, Int>()

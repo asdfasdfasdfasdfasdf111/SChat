@@ -35,6 +35,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -196,14 +198,59 @@ fun ChatScreen(
         derivedStateOf { messages.lastOrNull { it.fromMe }?.id }
     }.value
 
-    LaunchedEffect(rows.size, typing) {
-        val target = rows.size + if (typing) 1 else 0 - 1
-        if (target < 0) return@LaunchedEffect
+    // ---- 自动滚到底：只在「该到底」的时候到底 ------------------------------------------------
+    // 老毛病：每次新消息都无条件 scrollToItem(last)，往上翻历史时会被硬拽回底部。
+    // 现在只有三种情况滚到底：第一次进会话、用户本来就在底部附近、自己刚发了消息。
+    var stickToBottom by remember(chatId) { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        launch {
+            // 手指一往下拖（要翻历史）就立刻退出跟随；程序自己滚不会触发 DragInteraction
+            listState.interactionSource.interactions.collect { interaction ->
+                if (interaction is DragInteraction.Start) stickToBottom = false
+            }
+        }
+        // 滚回底部（下面没内容了）重新跟随
+        snapshotFlow { listState.canScrollForward }.collect { canForward ->
+            if (!canForward) stickToBottom = true
+        }
+    }
+
+    LaunchedEffect(rows.size, typing, lastOutgoing) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        val target = rows.lastIndex + if (typing) 1 else 0
         if (!scrolledOnce) {
             listState.scrollToItem(target)
             scrolledOnce = true
-        } else {
-            listState.animateScrollToItem(target)
+            return@LaunchedEffect
+        }
+        val mine = messages.lastOrNull()?.fromMe == true
+        if (stickToBottom || mine) listState.animateScrollToItem(target)
+    }
+
+    // ---- 上翻分页：滚到最顶就再要一页 ------------------------------------------------------
+    var loadingOlder by remember(chatId) { mutableStateOf(false) }
+    var noMoreHistory by remember(chatId) { mutableStateOf(false) }
+    var olderSession by remember(chatId) { mutableStateOf(false) }
+    val atTop by remember(chatId, listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    // 键里带 messages.size：一页插进来之后重新判断，短会话也能接着往上补；
+    // olderSession 保证「同一次停在顶部」只翻一页，不会一口气把整段历史全拉下来。
+    LaunchedEffect(chatId, atTop, messages.size) {
+        if (!atTop) {
+            olderSession = false
+            return@LaunchedEffect
+        }
+        if (olderSession || loadingOlder || noMoreHistory) return@LaunchedEffect
+        if (messages.isEmpty()) return@LaunchedEffect
+        olderSession = true
+        loadingOlder = true
+        try {
+            store.loadOlder(chatId) { more -> noMoreHistory = !more }
+        } finally {
+            loadingOlder = false
         }
     }
 
@@ -217,6 +264,8 @@ fun ChatScreen(
         val quoted = replyTo
         replyTo = null
         if (draft.isNotBlank()) {
+            // 自己发消息 = 明确要看到最新一条，重新跟随底部
+            stickToBottom = true
             store.sendText(chatId, draft, quoted)
             draft = ""
         }
@@ -281,6 +330,12 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)
             ) {
+                // 顶部状态条：正在翻 / 翻完了。一个 item 换文本，避免两个 key 来回增删。
+                if (loadingOlder || noMoreHistory) {
+                    item(key = "older-status") {
+                        OlderStatus(if (loadingOlder) "正在加载更早的消息…" else "没有更早的消息了")
+                    }
+                }
                 itemsIndexed(
                     items = rows,
                     key = { _, row ->
@@ -465,6 +520,8 @@ fun ChatScreen(
             onMention = if (chat.isGroup) ({ mentionPick = true }) else null,
             onFocus = {
                 if (rows.isNotEmpty()) {
+                    // 点输入框 = 想看最新消息：重新跟随底部
+                    stickToBottom = true
                     scope.launch {
                         listState.animateScrollToItem(rows.lastIndex + if (typing) 1 else 0)
                     }
@@ -627,10 +684,26 @@ private fun SystemLine(text: String) {
     }
 }
 
+/**
+ * 列表顶部的历史状态条：上翻时「正在加载更早的消息…」，翻到底「没有更早的消息了」。
+ * 用比正文更小的灰字，不抢气泡的视觉重量。
+ */
+@Composable
+private fun OlderStatus(text: String) {
+    val colors = MetroTheme.colors
+    Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            color = colors.dim,
+            fontFamily = MetroRegular,
+            fontSize = 12.sp
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageItem(
-    onReply: (Message) -> Unit,
+private fun MessageItem(    onReply: (Message) -> Unit,
     store: ChatStore,
     chat: Chat,
     message: Message,
