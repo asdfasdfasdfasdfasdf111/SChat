@@ -1,5 +1,6 @@
 package com.mango.chat.store
 
+import androidx.compose.runtime.mutableStateListOf
 import com.mango.chat.core.*
 import com.mango.chat.infra.net.ChatApi
 import kotlinx.coroutines.launch
@@ -7,6 +8,26 @@ import kotlinx.coroutines.launch
 /** 联系人、好友申请、备注名、举报。 */
 class StorePeople(private val b: StoreBase) {
     private val s get() = b.s
+    // ---- 黑名单 ---------------------------------------------------------------------------
+    /** 被我拉黑的用户（服务端 id）。拉黑是单向的，这里只存我拉黑的人。 */
+    val blocked = mutableStateListOf<Int>()
+
+    /** 拉一次黑名单（进黑名单页时）。 */
+    suspend fun loadBlocks() {
+        if (!s.remote) return
+        val list = ChatApi.blockList() ?: return
+        blocked.clear()
+        blocked.addAll(list)
+    }
+
+    /** 解除拉黑。后端 block 端点本来就支持 on=false，以前前端从没调过。 */
+    suspend fun unblock(userId: Int): Boolean {
+        if (userId <= 0) return false
+        val ok = ChatApi.block(userId, on = false)
+        if (ok) blocked.remove(userId)
+        return ok
+    }
+
     // ---- friend requests -------------------------------------------------------------------
     /** 拉一次待处理的好友申请（登录后、进申请页时）。 */
     suspend fun refreshRequests() {

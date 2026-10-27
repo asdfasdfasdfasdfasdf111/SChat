@@ -20,6 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import com.metrocompose.MetroRegular
+import com.mango.chat.ui.ActionTile
+import com.mango.chat.ui.Hairline
+import kotlinx.coroutines.launch
 import com.metrocompose.ListRow
 import com.metrocompose.MetroAccents
 import com.metrocompose.MetroBottomInset
@@ -61,18 +69,62 @@ fun SettingsScreen(
     onDark: (Boolean) -> Unit,
     onReset: () -> Unit,
     onLogout: () -> Unit,
+    store: com.mango.chat.store.ChatStore,
 ) {
     SubPage("设置", "设置", onBack) {
         MetroPivot(
-            titles = listOf("个性化", "通知", "关于"),
+            titles = listOf("个性化", "通知", "黑名单", "关于"),
             modifier = Modifier.weight(1f)
         ) { page ->
             when (page) {
                 0 -> PersonalisePage(accentIndex, dark, onAccent, onDark)
                 1 -> NotificationsPage(prefs)
+                2 -> BlockedPage(store)
                 else -> AboutPage(userName, onReset, onLogout)
             }
         }
+    }
+}
+
+/** 黑名单：列出被我拉黑的人，逐个解除。以前 blockList 是死代码，拉黑后就永久失联。 */
+@Composable
+private fun BlockedPage(store: com.mango.chat.store.ChatStore) {
+    val colors = MetroTheme.colors
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { store.loadBlocks() }
+    val ids = store.blocked
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+    ) {
+        SectionLabel("黑名单")
+        if (ids.isEmpty()) {
+            Hint("还没有拉黑任何人", Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+        } else {
+            ids.forEach { uid ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "用户 #$uid",
+                        color = colors.fg,
+                        fontFamily = MetroRegular,
+                        fontSize = 19.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionTile("解除", colors.fg.copy(alpha = 0.14f)) {
+                        scope.launch { store.unblock(uid) }
+                    }
+                }
+                Hairline()
+            }
+        }
+        Hint(
+            "解除后对方可以重新给你发消息。",
+            Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+        )
     }
 }
 

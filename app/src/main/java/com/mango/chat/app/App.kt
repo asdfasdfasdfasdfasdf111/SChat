@@ -522,7 +522,8 @@ private fun Navigator(
                 onAccent = { onAccent(it) },
                 onDark = { onDark(it) },
                 onReset = { store.reset() },
-                onLogout = { onLogout() }
+                onLogout = { onLogout() },
+                store = store
             )
         }
     }

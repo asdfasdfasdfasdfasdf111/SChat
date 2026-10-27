@@ -129,6 +129,10 @@ class ChatStore(
      * 回调参数 = 还有没有更早的；false 时界面显示「没有更早的消息了」。
      */
     suspend fun loadOlder(chatId: String, onDone: (Boolean) -> Unit = {}) = syncOps.loadOlder(chatId, onDone)
+
+    val blocked get() = people.blocked
+    suspend fun loadBlocks() = people.loadBlocks()
+    suspend fun unblock(userId: Int) = people.unblock(userId)
     fun ambient() = syncOps.ambient()
     fun reset() = syncOps.reset()
 }
