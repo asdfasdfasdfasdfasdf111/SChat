@@ -107,6 +107,7 @@ import com.metrocompose.MetroTheme
 import com.metrocompose.metroContinuum
 import com.metrocompose.metroTilt
 import kotlinx.coroutines.launch
+import com.mango.chat.infra.media.VoicePlayer
 import com.mango.chat.infra.net.HPlus
 import com.mango.chat.ui.BackArrow
 import com.mango.chat.ui.ChatAvatar
@@ -162,7 +163,12 @@ fun ChatScreen(
 
     DisposableEffect(chatId) {
         store.openChat(chatId)
-        onDispose { store.closeChat(chatId) }
+        onDispose {
+            // 切会话 / 退到别的界面 / Activity 销毁：语音必须停并释放，
+            // 否则一条 MediaPlayer 在后台空转，还攥着音频焦点不放。
+            VoicePlayer.stop()
+            store.closeChat(chatId)
+        }
     }
 
     // 行列表只跟「内容」走，不能跟 messages.size 走：发送成功 settle 换服务端 id、标记 failed、
@@ -753,7 +759,7 @@ private fun MessageBubble(
                     when (message.kind) {
                         MsgKind.Photo -> PhotoBody(message, ink) { store.fetchMedia(chat.id, message.id) }
                         MsgKind.File -> FileBody(message, ink) { store.fetchMedia(chat.id, message.id) }
-                        MsgKind.Voice -> VoiceBody(message, ink)
+                        MsgKind.Voice -> VoiceBody(store, chat.id, message, ink)
                         else -> Text(
                             highlightMentions(message.text),
                             color = ink,
@@ -978,23 +984,100 @@ private fun openLocalFile(context: Context, path: String) {
     }
 }
 
+/** m:ss。总长未知时返回 --:--，不编一个数字出来。 */
+private fun clock(ms: Int): String {
+    if (ms <= 0) return "--:--"
+    val total = ms / 1000
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
+
+/**
+ * 语音气泡 = 真播放器。
+ *
+ * 一条音频在整屏里只有一条在响（[VoicePlayer] 是单例），所以这里不持有 MediaPlayer，
+ * 只读 [VoicePlayer.playingPath] 决定画 ▶ 还是 ❚❚，并把 100ms 的进度画成波形进度。
+ * 文件不在本地（remote path）就先拉下来，拉到自动接着播——不要求用户「点一下下载、再点一下播放」。
+ */
 @Composable
-private fun VoiceBody(message: Message, ink: Color) {
+private fun VoiceBody(store: ChatStore, chatId: String, message: Message, ink: Color) {
     val bars = remember(message.id) {
         List(18) { i -> 4f + ((i * 37 + message.voiceSeconds * 11) % 14) }
     }
+    val path = message.path
+    // fetchMedia 成功后会把这个字段换成绝对路径；没下载时是 chunk:/hash/url 这类远端描述
+    val local = path.startsWith("/") && File(path).exists()
+    val playing = VoicePlayer.isPlaying(path)
+
+    var playedMs by remember(message.id) { mutableIntStateOf(0) }
+    var probedMs by remember(message.id) { mutableIntStateOf(0) }
+    var waiting by remember(message.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // 老消息的时长是后端补的假值 / 干脆没有：那就从文件本身读真值，读到才显示
+    LaunchedEffect(path) {
+        if (!local) return@LaunchedEffect
+        if (message.voiceSeconds > 0) return@LaunchedEffect
+        probedMs = withContext(kotlinx.coroutines.Dispatchers.IO) { VoicePlayer.probeDurationMs(path) }
+    }
+
+    // 停下来（播完或被别的语音顶掉）就把进度归零，气泡回到「只有总长」的样子
+    LaunchedEffect(playing) {
+        if (!playing) playedMs = 0
+    }
+    // 下载完成 → 自动开播，用户点的那一下就是「我要听」
+    LaunchedEffect(path, waiting) {
+        if (waiting && local) {
+            waiting = false
+            VoicePlayer.play(path, onTick = { playedMs = it }, onDone = { playedMs = 0 })
+        }
+    }
+
+    val totalMs = when {
+        message.voiceSeconds > 0 -> message.voiceSeconds * 1000
+        probedMs > 0 -> probedMs
+        else -> 0
+    }
+    val progress = if (playing && totalMs > 0) (playedMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
+
     Row(
-        Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+        Modifier
+            .clickable {
+                when {
+                    local -> VoicePlayer.toggle(
+                        path,
+                        onTick = { playedMs = it },
+                        onDone = { playedMs = 0 },
+                    )
+                    // 远端消息：拉下来（拉完上面的 LaunchedEffect 会自动播）
+                    path.isNotBlank() && !waiting -> {
+                        waiting = true
+                        store.fetchMedia(chatId, message.id)
+                        // 拉失败不能永远卡在「下载中」：超时就退回「语音还没到」
+                        scope.launch {
+                            delay(12_000)
+                            waiting = false
+                        }
+                    }
+                }
+            }
+            .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("▶", color = ink, fontFamily = MetroRegular, fontSize = 15.sp)
+        Text(
+            if (playing) "❚❚" else "▶",
+            color = ink,
+            fontFamily = MetroRegular,
+            fontSize = 15.sp
+        )
         Spacer(Modifier.width(10.dp))
         Canvas(Modifier.width(120.dp).height(20.dp)) {
             val step = size.width / bars.size
             bars.forEachIndexed { i, h ->
                 val barHeight = (h / 18f) * size.height
+                // 已播的那段实心、后面的淡下去：一眼看得出播到哪了
+                val played = (i + 1).toFloat() / bars.size <= progress
                 drawLine(
-                    color = ink.copy(alpha = 0.8f),
+                    color = ink.copy(alpha = if (played) 0.95f else 0.45f),
                     start = Offset(i * step + step / 2f, size.height / 2f - barHeight / 2f),
                     end = Offset(i * step + step / 2f, size.height / 2f + barHeight / 2f),
                     strokeWidth = step * 0.45f
@@ -1003,8 +1086,13 @@ private fun VoiceBody(message: Message, ink: Color) {
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            "0:${message.voiceSeconds.toString().padStart(2, '0')}",
-            color = ink,
+            when {
+                playing -> clock(playedMs) + " / " + clock(totalMs)
+                waiting -> "下载中…"
+                path.isBlank() -> "语音还没到"
+                else -> clock(totalMs)
+            },
+            color = if (waiting) ink.copy(alpha = 0.7f) else ink,
             fontFamily = MetroRegular,
             fontSize = 12.sp
         )
@@ -1144,10 +1232,14 @@ private fun VoiceRecorder(onDone: (String, Int) -> Unit, onCancel: () -> Unit) {
         val r = MediaRecorder()
         val ok = runCatching {
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
-            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            // 采集即压缩：跟图片的 ImageShrink.forChat 同一条思路——录下来就是最终体积，
+            // 不做后期转码。人声 16kHz 单声道 32kbps AAC 已经够清楚；
+            // 系统默认 44.1kHz / 128kbps 是音乐级参数，体积贵 4 倍而人耳在手机上听不出差别。
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)   // .m4a 容器
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            r.setAudioSamplingRate(44100)
-            r.setAudioEncodingBitRate(64000)
+            r.setAudioEncodingBitRate(32_000)
+            r.setAudioSamplingRate(16_000)
+            r.setAudioChannels(1)
             r.setOutputFile(file.absolutePath)
             r.prepare()
             r.start()
@@ -1173,8 +1265,16 @@ private fun VoiceRecorder(onDone: (String, Int) -> Unit, onCancel: () -> Unit) {
         runCatching { recorderRef[0]?.stop() }
         runCatching { recorderRef[0]?.release() }
         recorderRef[0] = null
-        if (cancel) onCancel()
-        else onDone(file.absolutePath, (ticks / 5).coerceAtLeast(1))
+        if (cancel) {
+            onCancel()
+            return
+        }
+        // 时长读文件里的真值，不再用 tick 计数估算：编码器启停的那几百毫秒、以及 stop() 之前
+        // 还在缓冲里的音频，都会让计时器和实际文件对不上。容器里读不出来（个别机型）才退回计时器，
+        // 下限 1 秒，绝不发出「0 秒」的语音。
+        val ms = VoicePlayer.probeDurationMs(file.absolutePath)
+        val secs = if (ms > 0) ((ms + 500) / 1000).coerceAtLeast(1) else (ticks / 5).coerceAtLeast(1)
+        onDone(file.absolutePath, secs)
     }
 
     Dialog(onDismissRequest = { finish(true) }) {

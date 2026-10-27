@@ -535,7 +535,10 @@ if ($action === 'setbg') {
     $c = $st->fetch(PDO::FETCH_ASSOC);
     if (!$c || !chat_member($pdo, $uid, $conv)) json_out(['error' => '会话不存在'], 404);
     if ($c['kind'] === 'group' && (int) $c['owner_id'] !== $uid) {
-        json_out(['error' => '只有群主能改群背景'], 403);
+        // 群主或管理员都能改群背景（和 rename/announce 同一档权限）
+        $sa = $pdo->prepare('SELECT 1 FROM chat_admins WHERE conv_id = ? AND user_id = ? LIMIT 1');
+        $sa->execute(array($conv, $uid));
+        if (!$sa->fetchColumn()) json_out(['error' => '只有群主或管理员能改群背景'], 403);
     }
     if (strlen($bg) > 200) json_out(['error' => '参数过长'], 400);
     $pdo->prepare('UPDATE chat_conversations SET bg = ? WHERE id = ?')->execute([$bg, $conv]);
