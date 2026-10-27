@@ -587,12 +587,29 @@ if ($action === 'chunk_put') {
     if ($data === false || $data === '') json_out(array('error' => 'empty chunk'), 400);
     if (strlen($data) > 1048576) json_out(array('error' => 'chunk too big'), 400);
 
+    // 归属保护：一个块第一次由谁写入就归谁。否则同群的另一个人（甚至刚被踢、还在 20 分钟窗口内的人）
+    // 可以用同一个 blob id 覆盖别人正在传的块，接收端只比对总字节数，会静默下到被替换的文件。
+    try {
+        $pdo->exec('ALTER TABLE chat_chunks ADD COLUMN owner_uid INT NOT NULL DEFAULT 0');
+    } catch (Throwable $e) {
+        // 列已存在
+    }
+    try {
+        $own = $pdo->prepare('SELECT owner_uid FROM chat_chunks WHERE fkey = ? AND idx = ? LIMIT 1');
+        $own->execute(array($blob, $idx));
+        $prevOwner = (int) $own->fetchColumn();
+        if ($prevOwner > 0 && $prevOwner !== $uid) {
+            json_out(array('error' => 'chunk already owned by another sender'), 409);
+        }
+    } catch (Throwable $e) {
+    }
+
     $dir = chunk_dir();
     $path = $dir . '/' . $blob . '_' . $idx . '.part';
     if (@file_put_contents($path, $data) === false) json_out(array('error' => 'write failed'), 500);
     try {
-        $pdo->prepare('INSERT INTO chat_chunks (fkey, idx, total, size, expires_at) VALUES (?,?,?,?, DATE_ADD(NOW(), INTERVAL 20 MINUTE)) ON DUPLICATE KEY UPDATE size = VALUES(size), expires_at = VALUES(expires_at)')
-            ->execute(array($blob, $idx, $total, strlen($data)));
+        $pdo->prepare('INSERT INTO chat_chunks (fkey, idx, total, size, expires_at, owner_uid) VALUES (?,?,?,?, DATE_ADD(NOW(), INTERVAL 20 MINUTE), ?) ON DUPLICATE KEY UPDATE size = VALUES(size), expires_at = VALUES(expires_at)')
+            ->execute(array($blob, $idx, $total, strlen($data), $uid));
     } catch (Throwable $e) {
         // 记录失败不影响「块已经写进磁盘」这个事实
     }
@@ -1001,6 +1018,17 @@ if ($action === 'send') {
     $d = get_input();
     $conv = (int) ($d['conv_id'] ?? 0);
     if ($conv <= 0 || !chat_member($pdo, $uid, $conv)) json_out(['error' => '会话不存在'], 403);
+    // 拉黑是双向的：只要这个会话里有人拉黑了发送者，消息就不落库。
+    // 以前只在 sync 里过滤，被拉黑的人照样能发、只是对方看不到，等于假拉黑。
+    try {
+        $sb = $pdo->prepare(
+            'SELECT 1 FROM chat_blocks b JOIN chat_members m ON m.user_id = b.user_id
+             WHERE b.blocked_id = ? AND m.conv_id = ? LIMIT 1'
+        );
+        $sb->execute(array($uid, $conv));
+        if ($sb->fetchColumn()) json_out(['error' => '对方已将你拉黑，消息未送达'], 403);
+    } catch (Throwable $e) {
+    }
     $kind = in_array($d['kind'] ?? 'text', ['text', 'photo', 'file', 'voice'], true) ? $d['kind'] : 'text';
     $text = trim((string) ($d['text'] ?? ''));
     $path = trim((string) ($d['file_path'] ?? ''));
