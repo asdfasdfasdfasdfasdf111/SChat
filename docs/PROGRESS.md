@@ -115,3 +115,33 @@ sqlite3> select * from meta;             ->  (空)
 **结论：不能把"代码写了"当成"验证通过"。** 下次有可用登录态时，必须重新验一遍：
 1. 登录 → 进会话 → 发一条 → `sqlite3 ... "select count(*) from messages"`
 2. 杀进程重开 → 消息应该还在
+
+---
+
+# 收尾（第 33 轮）
+
+## 已发布 Beta 1.4（versionCode 33）
+
+- APK `backend/uploads/attachments/SChat-bate1.4.apk.bin`，7,951,286 B（FTP SIZE 校验一致）
+- `touch.php` 56,237 B（读回 SHA256 一致）
+- 模拟器实测：`adb install -r` Success，`versionCode=33 / versionName=Beta 1.4`，冷启动无 FATAL
+- 含：黑名单可解除、撤回真正传到对端（1.3 打包之后才做的两处修复）
+
+## 遗留（明确记录，不是遗漏）
+
+1. **改昵称/签名无法同步服务端**：只改了本机 `LocalPrefs`。原因：`auth.php` / `api.php` **不在仓库**，
+   仓库里只有 `backend-chat-live.php`，改不了那两个文件。表现：只有自己手机上看到新名字，
+   重启靠 prefs 假装成功，别人永远看到旧名。
+2. **消息持久化未通过实测**：`messages.db` 表建好了但 0 条（见上文）。
+   代码路径逐段核过正确，怀疑模拟器 cookie 过期（`schat_session.xml` 是 10-22 的）导致 `sync`
+   从未返回消息。**下次有可用登录态时必须复验**。
+3. **`chunk_get` 无会话鉴权**：决定不修，理由见上文"已知权衡"。
+4. **单人禁言**：功能不存在（后端和 Model 都没有成员级 mute 字段），不在本目标范围。
+5. `@` 提醒只上色、无 mention 字段；语音消息后端仍不存时长（前端已改为"未知+本地探测"）。
+
+## 工程状态
+
+- 33 个提交，从"没有 git"到完整历史，起点 tag `pre-refactor-v30` 可回滚
+- 六层结构：`core` / `ui` / `infra` / `feature` / `store` / `app`，最大文件 `ChatScreen.kt` 1300 行
+  （原来是 1618 行的 `Data.kt`）
+- 后端单文件 56KB，9 批改动全部在线且验证过站点健康
