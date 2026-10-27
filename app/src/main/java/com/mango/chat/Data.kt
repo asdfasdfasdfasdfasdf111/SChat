@@ -464,6 +464,8 @@ class ChatStore(
     private val threads = mutableStateMapOf<String, SnapshotStateList<Message>>()
     private val pending = mutableStateMapOf<String, Int>()
     val typing = mutableStateMapOf<String, String?>()
+    /** 备注名：用户 id → 备注，只有设置者自己看得见；没有条目就是没备注。 */
+    private val remarks = mutableStateMapOf<Int, String>()
 
     var banner by mutableStateOf<Incoming?>(null)
         private set
@@ -977,6 +979,56 @@ class ChatStore(
         return hits
     }
 
+    // ---- 备注名 / 举报 / 服务端搜消息 --------------------------------------------------------
+
+    /**
+     * 设置备注名。空串等于清除。服务端认下之后才改本地，失败只提示不动数据——
+     * 让界面显示一个服务器上并不存在的备注是最坏的结果。
+     */
+    suspend fun setRemark(userId: Int, text: String) {
+        val clean = text.trim().take(32)
+        if (userId <= 0) return
+        if (!ChatApi.remark(userId, clean)) {
+            val cid = chats.firstOrNull {
+                it.kind == ChatKind.Direct && it.memberIds.contains(contactIdFor(userId))
+            }?.id
+            banner = Incoming(cid ?: "", "备注", "备注没能保存，检查网络后再试", ++seq)
+            return
+        }
+        if (clean.isEmpty()) remarks.remove(userId) else remarks[userId] = clean
+    }
+
+    /** 启动时拉一次全部备注；失败就保持现状，不把已有备注清掉。 */
+    suspend fun loadRemarks() {
+        if (!remote) return
+        val map = ChatApi.remarks() ?: return
+        remarks.clear()
+        map.forEach { (uid, text) -> if (uid > 0 && text.isNotBlank()) remarks[uid] = text }
+    }
+
+    /** 我对这个人的备注；没设过返回空串，调用方回落到原昵称。 */
+    fun remarkOf(userId: Int): String = remarks[userId] ?: ""
+
+    /** 举报。成功返回空串，失败返回可以直接显示的错误文本（24 小时内重复举报也算成功）。 */
+    suspend fun submitReport(kind: String, target: String, reason: String): String {
+        val id = target.trim()
+        if (id.isEmpty()) return "对象无效"
+        return ChatApi.report(kind, id, reason.trim().take(500))
+    }
+
+    /** 服务端搜聊天记录：少于两个字不值得发请求，直接给空。 */
+    suspend fun remoteSearch(q: String): List<SearchHit> {
+        val text = q.trim()
+        if (text.length < 2) return emptyList()
+        if (!remote) return emptyList()
+        val hits = ChatApi.searchMessages(text) ?: return emptyList()
+        // 服务端只给会话 id，标题在本地；补上去，用户才知道这条消息在哪
+        return hits.map { hit ->
+            val title = chat(hit.chatId ?: "")?.title.orEmpty()
+            if (title.isBlank()) hit else hit.copy(subtitle = "${hit.subtitle} · $title")
+        }
+    }
+
     // ---- ambient ---------------------------------------------------------------------------
 
     fun ambient() {
@@ -1001,6 +1053,7 @@ class ChatStore(
         pending.clear()
         requests.clear()
         posts.clear()
+        remarks.clear()
         banner = null
         activeChat = null
         nextId = 10_000L
@@ -1320,6 +1373,7 @@ class ChatStore(
         applyRemote(convs)
         ChatApi.sync(0)?.let { applyMessages(it) }
         refreshRequests()
+        loadRemarks()
     }
 
     /** 联系人目录按需加载：首屏不等它，进「联系人」页或需要选人的时候才拉。 */

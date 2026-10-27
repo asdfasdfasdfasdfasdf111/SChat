@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import com.metrocompose.MetroPage
 import com.metrocompose.MetroRegular
 import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroTheme
+import kotlinx.coroutines.delay
 
 /**
  * One search over everything: people, groups, and the words inside messages.
@@ -47,6 +49,23 @@ fun SearchScreen(
     val groups = hits.filter { it.kind == HitKind.Group }
     val messages = hits.filter { it.kind == HitKind.Message }
 
+    // 服务器那份聊天记录：够两个字才去问，去问之前先等一拍，
+    // 免得一个字一个字地敲就发一串请求。
+    val remoteQuery = query.trim()
+    var remoteHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var remoteLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(remoteQuery) {
+        if (remoteQuery.length < 2) {
+            remoteHits = emptyList()
+            remoteLoading = false
+            return@LaunchedEffect
+        }
+        remoteLoading = true
+        delay(300)
+        remoteHits = store.remoteSearch(remoteQuery)
+        remoteLoading = false
+    }
+
     SubPage("搜索", "搜索", onBack) {
         MetroField(
             value = query,
@@ -63,7 +82,9 @@ fun SearchScreen(
                     Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
                 )
             }
-            hits.isEmpty() -> {
+            // 问过服务器（两个字以上）时，就算本地一条没有也进入列表，
+            // 由服务器那块自己说「没有找到聊天记录」。
+            hits.isEmpty() && remoteQuery.length < 2 -> {
                 Hint(
                     "没有找到“$query”。",
                     Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
@@ -166,6 +187,50 @@ fun SearchScreen(
                                         fontSize = 12.sp
                                     )
                                 }
+                            }
+                        }
+                    }
+                    if (remoteQuery.length >= 2) {
+                        item { SearchHeader("聊天记录（服务器）", remoteHits.size) }
+                        if (remoteLoading) {
+                            item {
+                                Hint(
+                                    "正在搜索聊天记录…",
+                                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                                )
+                            }
+                        } else if (remoteHits.isEmpty()) {
+                            item {
+                                Hint(
+                                    "没有找到聊天记录",
+                                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        items(remoteHits, key = { "r-${it.messageId}" }) { hit ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { hit.chatId?.let(onOpenChat) }
+                                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        hit.title,
+                                        color = colors.fg,
+                                        fontFamily = MetroRegular,
+                                        fontSize = 16.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        hit.subtitle,
+                                        color = colors.dim,
+                                        fontFamily = MetroRegular,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Text("›", color = colors.subtle, fontFamily = MetroRegular, fontSize = 20.sp)
                             }
                         }
                     }

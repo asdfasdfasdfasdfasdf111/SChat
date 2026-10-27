@@ -133,6 +133,76 @@ object ChatApi {
         return out
     }
 
+    // ---- 备注名 / 举报 / 服务端搜消息 -------------------------------------------------------
+
+    /** 备注名：只有设置者自己看得见。text 传空串就是清除。 */
+    suspend fun remark(target: Int, text: String): Boolean {
+        if (target <= 0) return false
+        val payload = JSONObject().put("target", target).put("text", text.trim().take(32))
+        val root = json(HPlus.call("POST", action("remark"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    /** 一次拉全部备注：用户 id → 备注（服务端可能给出空串）。 */
+    suspend fun remarks(): Map<Int, String>? {
+        val root = json(HPlus.call("GET", action("remarks"), null)) ?: return null
+        if (root.has("error")) return null
+        val obj = root.optJSONObject("remarks") ?: return emptyMap()
+        val out = mutableMapOf<Int, String>()
+        obj.keys().forEach { key ->
+            val uid = key.toIntOrNull() ?: return@forEach
+            if (uid > 0) out[uid] = obj.optString(key)
+        }
+        return out
+    }
+
+    /** 举报。成功（含 24 小时内重复举报）返回空串，失败返回可以直接显示给用户的文本。 */
+    suspend fun report(kind: String, target: String, reason: String): String {
+        val id = target.trim()
+        if (id.isEmpty()) return "对象无效"
+        val payload = JSONObject()
+            .put("kind", kind)
+            .put("target", id)
+            .put("reason", reason.trim().take(500))
+        val root = json(HPlus.call("POST", action("report"), payload.toString()))
+            ?: return "网络不可用，请稍后再试"
+        if (root.has("error")) return root.optString("error").ifBlank { "举报失败" }
+        return ""
+    }
+
+    /** 服务端搜消息：只在我参与的会话里找。conv<=0 表示不限会话。 */
+    suspend fun searchMessages(q: String, conv: Int = 0): List<SearchHit>? {
+        val text = q.trim()
+        if (text.isEmpty()) return emptyList()
+        val payload = JSONObject().put("q", text.take(64))
+        if (conv > 0) payload.put("conv", conv)
+        val root = json(HPlus.call("POST", action("search"), payload.toString())) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("hits") ?: return null
+        val out = mutableListOf<SearchHit>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val msgId = o.optLong("msg_id")
+            if (msgId <= 0) continue
+            val convId = o.optInt("conv")
+            val body = o.optString("body")
+            val name = o.optString("name")
+            out.add(
+                SearchHit(
+                    kind = HitKind.Message,
+                    // 跟本地搜索一样的排版：「谁: 正文片段」
+                    title = (if (name.isBlank()) "" else "$name: ") +
+                        (if (body.length > 80) body.take(80) + "…" else body),
+                    subtitle = o.optString("ts"),
+                    // 和 ChatStore.chatIdFor 同一个约定："c" + 会话 id
+                    chatId = "c$convId",
+                    messageId = msgId,
+                )
+            )
+        }
+        return out
+    }
+
     suspend fun setAdmin(convId: Int, userId: Int, on: Boolean): Boolean {
         if (convId <= 0 || userId <= 0) return false
         val payload = JSONObject().put("conv_id", convId).put("user_id", userId).put("on", on)

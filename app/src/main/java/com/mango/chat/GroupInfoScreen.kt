@@ -39,6 +39,10 @@ import com.metrocompose.MetroSemilight
 import com.metrocompose.MetroTheme
 import com.metrocompose.MetroToggle
 import com.metrocompose.SettingRow
+import java.io.File
+
+/** 群文件区块最多列这么多条，超出的只给一句提示。 */
+private const val GROUP_FILES_LIMIT = 20
 
 /**
  * Group info, the WP8 way: a colour-block header with no page chrome, the content on flat black,
@@ -176,6 +180,34 @@ fun GroupInfoScreen(
                 )
             }
 
+            Spacer(Modifier.height(14.dp))
+            Hairline()
+
+            // 群文件：文件类消息就是「群文件」的唯一来源，最新的在前。
+            val groupFiles = store.thread(chatId)
+                .asReversed()
+                .filter { it.kind == MsgKind.File && !it.recalled }
+            SectionLabel("群文件 · ${groupFiles.size}")
+            if (groupFiles.isEmpty()) {
+                Hint(
+                    "群里还没有文件。在聊天里发一个，它就会出现在这里。",
+                    Modifier.padding(horizontal = 24.dp, vertical = 2.dp)
+                )
+            } else {
+                groupFiles.take(GROUP_FILES_LIMIT).forEach { message ->
+                    GroupFileRow(
+                        message = message,
+                        who = store.senderName(chat, message.senderId),
+                    ) { store.fetchMedia(chatId, message.id) }
+                }
+                if (groupFiles.size > GROUP_FILES_LIMIT) {
+                    Hint(
+                        "只显示最近 $GROUP_FILES_LIMIT 个 · 共 ${groupFiles.size} 个",
+                        Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 2.dp)
+                    )
+                }
+            }
+
             Spacer(Modifier.height(18.dp))
             Hairline()
             Spacer(Modifier.height(6.dp))
@@ -263,8 +295,11 @@ fun GroupInfoScreen(
     if (target != null) {
         val actions = buildList {
             add("查看资料")
-            if (manage) {
+            // 只有群主能设/取消管理员；管理员自己能管的是普通成员。
+            if (owner) {
                 add(if (target.id in chat.adminIds) "取消管理员" else "设为管理员")
+            }
+            if (manage) {
                 add("移出群聊")
             }
         }
@@ -387,4 +422,72 @@ private fun MemberRow(
             )
         }
     }
+}
+
+/**
+ * One file row: the paperclip the chat bubble uses, then name over size · sender · date.
+ * Tapping it reuses the store's own fetch path ([ChatStore.fetchMedia]) — it returns
+ * immediately when the file is already on this device — so the block never pretends to open
+ * something it cannot.
+ */
+@Composable
+private fun GroupFileRow(
+    message: Message,
+    who: String,
+    onFetch: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    val local = remember(message.id, message.path) {
+        message.path.isNotBlank() && runCatching { File(message.path).exists() }.getOrDefault(false)
+    }
+    // 服务端转来的旧消息可能只有 chunk: 描述，文件名/大小从描述里兜回来。
+    val ticket = remember(message.id, message.path) {
+        if (message.path.startsWith("chunk:")) ChunkTransfer.parse(message.path) else null
+    }
+    val name = message.fileName.ifBlank { ticket?.name ?: "文件" }
+    val size = if (message.fileSize > 0) message.fileSize else (ticket?.size ?: 0L)
+    val whenText = if (message.day == "today") message.time else "${message.day} ${message.time}".trim()
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onFetch)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("📎", fontSize = 20.sp)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                name,
+                color = colors.fg,
+                fontFamily = MetroRegular,
+                fontSize = 19.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                buildString {
+                    append(humanSize(size))
+                    if (who.isNotBlank()) append(" · ").append(who)
+                    if (whenText.isNotBlank()) append(" · ").append(whenText)
+                    if (local) append(" · 已接收")
+                },
+                color = colors.subtle,
+                fontFamily = MetroRegular,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** Same wording as the chat bubble's size line, kept local because that one is file-private. */
+private fun humanSize(bytes: Long): String = when {
+    bytes <= 0 -> "未知大小"
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024f)
+    bytes < 1024 * 1024 * 1024 -> "%.1f MB".format(bytes / 1024f / 1024f)
+    else -> "%.1f GB".format(bytes / 1024f / 1024f / 1024f)
 }
