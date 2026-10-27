@@ -294,9 +294,11 @@ if ($action === 'chats') {
     if ($ids) {
         $in = implode(',', array_fill(0, count($ids), '?'));
         $ms = $pdo->prepare(
-            "SELECT cm.conv_id, cm.user_id, u.username, u.avatar
+            "SELECT cm.conv_id, cm.user_id, u.username, u.avatar,
+                    CASE WHEN ca.user_id IS NULL THEN 0 ELSE 1 END AS is_admin
              FROM chat_members cm
              LEFT JOIN users u ON u.id = cm.user_id
+             LEFT JOIN chat_admins ca ON ca.conv_id = cm.conv_id AND ca.user_id = cm.user_id
              WHERE cm.conv_id IN ($in)
              ORDER BY cm.joined_at ASC, cm.user_id ASC"
         );
@@ -306,6 +308,7 @@ if ($action === 'chats') {
                 'id' => (int) $m['user_id'],
                 'username' => (string) ($m['username'] ?? ''),
                 'avatar' => (string) ($m['avatar'] ?? ''),
+                'admin' => (int) ($m['is_admin'] ?? 0),
             ];
         }
     }
@@ -714,10 +717,27 @@ if (in_array($action, ['rename', 'announce', 'addmembers', 'kick', 'leave', 'tra
     $now = date('Y-m-d H:i:s');
 
     if ($action === 'leave') {
+        // 群主不能直接退群：owner_id 若指向一个已不在群里的人，全群就永久失去管理权
+        // （没人能改名/踢人/解散，原群主也不在群里无法转让）。必须先转让或解散。
+        if ((int) $c['owner_id'] === $uid) {
+            json_out(['error' => '群主不能直接退群，请先把群主转让给别人，或者解散这个群'], 409);
+        }
         $pdo->prepare('DELETE FROM chat_members WHERE conv_id = ? AND user_id = ?')->execute([$conv, $uid]);
+        try {
+            $pdo->prepare('DELETE FROM chat_admins WHERE conv_id = ? AND user_id = ?')->execute([$conv, $uid]);
+        } catch (Throwable $e) { }
         json_out(['ok' => true]);
     }
-    if ((int) $c['owner_id'] !== $uid) json_out(['error' => '只有群主能这样操作'], 403);
+
+    // 权限：群主或管理员都能管日常事务（改名/公告/加人/踢人/背景）
+    $isOwner = ((int) $c['owner_id'] === $uid);
+    $isAdmin = false;
+    try {
+        $sa = $pdo->prepare('SELECT 1 FROM chat_admins WHERE conv_id = ? AND user_id = ? LIMIT 1');
+        $sa->execute([$conv, $uid]);
+        $isAdmin = (bool) $sa->fetchColumn();
+    } catch (Throwable $e) { }
+    if (!$isOwner && !$isAdmin) json_out(['error' => '只有群主或管理员能这样操作'], 403);
 
     if ($action === 'rename') {
         $title = trim((string) ($d['title'] ?? ''));
@@ -744,9 +764,26 @@ if (in_array($action, ['rename', 'announce', 'addmembers', 'kick', 'leave', 'tra
         json_out(['ok' => true]);
     }
     if ($action === 'transfer') {
+        if (!$isOwner) json_out(['error' => '只有群主能转让群主'], 403);
         $target = (int) ($d['user_id'] ?? 0);
+        if ($target === $uid) json_out(['error' => '不能转让给自己'], 400);
         if (!chat_member($pdo, $target, $conv)) json_out(['error' => '对方不在群里'], 400);
         $pdo->prepare('UPDATE chat_conversations SET owner_id = ? WHERE id = ?')->execute([$target, $conv]);
+        // 原群主降为管理员，新群主不再占 admin 位（owner 本身就是最高权限）
+        try {
+            $pdo->prepare('INSERT IGNORE INTO chat_admins (conv_id, user_id) VALUES (?,?)')->execute([$conv, $uid]);
+            $pdo->prepare('DELETE FROM chat_admins WHERE conv_id = ? AND user_id = ?')->execute([$conv, $target]);
+        } catch (Throwable $e) { }
+        json_out(['ok' => true]);
+    }
+    if ($action === 'dissolve') {
+        // 只有群主能真解散：清空成员、管理员、会话本身。之后它可以被彻底遗忘。
+        if (!$isOwner) json_out(['error' => '只有群主能解散群'], 403);
+        try {
+            $pdo->prepare('DELETE FROM chat_members WHERE conv_id = ?')->execute([$conv]);
+            $pdo->prepare('DELETE FROM chat_admins WHERE conv_id = ?')->execute([$conv]);
+            $pdo->prepare('DELETE FROM chat_conversations WHERE id = ?')->execute([$conv]);
+        } catch (Throwable $e) { }
         json_out(['ok' => true]);
     }
 }
