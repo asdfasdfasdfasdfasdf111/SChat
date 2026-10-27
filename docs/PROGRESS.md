@@ -23,12 +23,26 @@
 只能从消息 `filePath` 取到，而消息本身仅会话成员可见。要再加一层需要引入
 blob→会话 映射表，收益不抵复杂度。**不修。**
 
+## 第十七~二十二轮战果（全部已提交+编译绿）
+
+| 提交 | 内容 |
+|---|---|
+| `4955054` | 语音完整落地：能放（VoicePlayer）、录制即压（AAC/32kbps/16kHz）、走 ChunkTransfer、落 mediaDir |
+| `ab03717` | 通知四修：免打扰真抑制、预览开关真生效、提示音切静音渠道、API21-23 不再崩、通知 id 去冲突 |
+| `ab03717` | 备注名 + 举报 UI 入口（后端和 Store 早就写好，一直零调用） |
+| `2c4ebde` | 备注加「清除」入口（输入框清空走不到 setRemark("")） |
+| `889a59c` | 后端 sync 支持 before 分页 + conv 过滤（原来只有 since，>500 条的会话中间段永久丢） |
+| `277793c` | 种子真正续期（原来 keepSeeding 只 ensureUp+打日志，10 分钟后就没人知道地址） |
+| `cd1da4e` | 转发真正发送（原来只本地拷贝一条，对方永远收不到） |
+| `5f82136` | 图片/文件也能重发（原来只有语音有分支，其他 else->null 点了没反应） |
+| `0c254a8` | 全员禁言真接后端（ChatApi.Conv.muteAll / remoteChat 用它 / toggleMuteAll 调 muteall） |
+
 ## 待做
 
 - 接线（进行中）：`ChatApi` 解析 `admin`、`setAdmin` 真调 API、`exportChats` 补五字段、
   去掉 `ownerId<=0 -> "me"` 兜底、解散改调 `dissolveGroup`、置顶排序
 - 语音（进行中）：播放器 + 录制压缩 + 走 ChunkTransfer + 落 mediaDir
-- 消息本地持久化 + 历史上翻分页（P0，最大缺口）
+- 消息本地持久化 + 历史上翻分页（**进行中**：MessageStore.kt 已写出，ChatScreen 分页待接）
 - 转发真发送、备注名/举报 UI 入口、免打扰抑制通知、消息预览开关接线
 - 拉黑可撤销、媒体重试真重发、改昵称同步服务端、API21-23 通知崩溃
 - 发版 Beta 1.3（versionCode 32）
