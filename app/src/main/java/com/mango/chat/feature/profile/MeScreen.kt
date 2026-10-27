@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.feature.profile
 
 import android.content.Context
 import android.graphics.Bitmap

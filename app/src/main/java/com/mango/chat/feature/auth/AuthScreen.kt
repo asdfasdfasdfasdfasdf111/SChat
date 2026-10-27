@@ -1,4 +1,4 @@
-package com.mango.chat
+package com.mango.chat.feature.auth
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent

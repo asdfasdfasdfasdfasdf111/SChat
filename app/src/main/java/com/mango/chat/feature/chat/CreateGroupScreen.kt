@@ -1,4 +1,6 @@
-package com.mango.chat
+package com.mango.chat.feature.chat
+
+import com.mango.chat.ChatStore
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

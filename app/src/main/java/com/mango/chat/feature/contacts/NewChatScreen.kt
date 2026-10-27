@@ -1,4 +1,6 @@
-package com.mango.chat
+package com.mango.chat.feature.contacts
+
+import com.mango.chat.ChatStore
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background

@@ -79,6 +79,19 @@ import com.mango.chat.infra.service.Updater
 import com.mango.chat.infra.service.ensureChannels
 import com.mango.chat.infra.transfer.BlobFetcher
 import com.mango.chat.ui.onAccent
+import com.mango.chat.feature.auth.AuthFlow
+import com.mango.chat.feature.chat.ChatScreen
+import com.mango.chat.feature.chat.CreateGroupScreen
+import com.mango.chat.feature.chat.GroupInfoScreen
+import com.mango.chat.feature.chats.ChatsScreen
+import com.mango.chat.feature.chats.SearchScreen
+import com.mango.chat.feature.contacts.NewChatScreen
+import com.mango.chat.feature.contacts.RequestsScreen
+import com.mango.chat.feature.feed.PostScreen
+import com.mango.chat.feature.profile.MeScreen
+import com.mango.chat.feature.profile.Prefs
+import com.mango.chat.feature.profile.ProfilePage
+import com.mango.chat.feature.profile.SettingsScreen
 
 sealed interface Screen {
     data object Chats : Screen

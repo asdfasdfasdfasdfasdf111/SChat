@@ -1,4 +1,7 @@
-package com.mango.chat
+package com.mango.chat.feature.chats
+
+import com.mango.chat.ChatStore
+import com.mango.chat.UiSpec
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts

@@ -1,4 +1,7 @@
-package com.mango.chat
+package com.mango.chat.feature.chat
+
+import com.mango.chat.ChatStore
+import com.mango.chat.UiSpec
 
 import java.io.File
 import androidx.core.content.FileProvider
