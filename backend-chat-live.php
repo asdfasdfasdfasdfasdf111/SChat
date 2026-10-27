@@ -1037,8 +1037,9 @@ if ($action === 'users') {
 
 if ($action === 'sync') {
     $since = (int) ($_GET['since'] ?? 0);
-    $st = $pdo->prepare(
-        "SELECT m.id, m.conv_id, m.user_id, u.username, m.kind, m.text,
+    $before = (int) ($_GET['before'] ?? 0);
+    $conv = (int) ($_GET['conv'] ?? 0);
+    $sql = "SELECT m.id, m.conv_id, m.user_id, u.username, m.kind, m.text,
                 m.file_name, m.file_size, m.file_path, m.p2p, m.quote_id,
                 (SELECT LEFT(q.text, 60) FROM chat_messages q WHERE q.id = m.quote_id) AS quote_text,
                 (SELECT qu.username FROM chat_messages q2 LEFT JOIN users qu ON qu.id = q2.user_id WHERE q2.id = m.quote_id) AS quote_who,
@@ -1046,12 +1047,29 @@ if ($action === 'sync') {
          FROM chat_messages m
          JOIN chat_members mm ON mm.conv_id = m.conv_id AND mm.user_id = ?
          LEFT JOIN users u ON u.id = m.user_id
-         WHERE m.id > ? AND m.deleted = 0
-           AND m.user_id NOT IN (SELECT blocked_id FROM chat_blocks WHERE user_id = ?)
-         ORDER BY m.id ASC LIMIT 500"
-    );
-    $st->execute([$uid, $since, $uid]);
-    json_out(['messages' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+         WHERE m.deleted = 0
+           AND m.user_id NOT IN (SELECT blocked_id FROM chat_blocks WHERE user_id = ?)";
+    $args = array($uid, $uid);
+    if ($conv > 0) {
+        $sql .= ' AND m.conv_id = ?';
+        $args[] = $conv;
+    }
+    if ($before > 0) {
+        // 上翻分页：取比 before 更早的 50 条，服务端按 id DESC 取再反转，客户端拿到正序
+        $sql .= ' AND m.id < ? ORDER BY m.id DESC LIMIT 50';
+        $args[] = $before;
+    } else {
+        // 增量补拉：原来只有这一条路径，且是「最古早的 500 条」——大于 500 条的会话中间段永远丢
+        $sql .= ' AND m.id > ? ORDER BY m.id ASC LIMIT 500';
+        $args[] = $since;
+    }
+    $st = $pdo->prepare($sql);
+    $st->execute($args);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    if ($before > 0) {
+        $rows = array_reverse($rows);
+    }
+    json_out(['messages' => $rows]);
 }
 
 if ($action === 'send') {
