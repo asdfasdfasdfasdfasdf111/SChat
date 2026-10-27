@@ -337,7 +337,7 @@ fun ChatScreen(
                 if (path != null) store.shareMedia(chatId, path, name, size, photo = false)
             }
         }
-        // 语音还没有真的录音，接上服务端就不摆这个按钮了——一个按了没有声音的麦克风不算功能。
+        // 语音：录下来就已经是压好的 32kbps m4a，停止后才发（见 VoiceRecorder）。
         val attachments = listOf("图片", "文件", "语音")
 
         // 所有媒体（图片 / 文件 / 语音）都在后台自己拉，用户不该看到「点按下载」。
@@ -1004,8 +1004,9 @@ private fun VoiceBody(store: ChatStore, chatId: String, message: Message, ink: C
         List(18) { i -> 4f + ((i * 37 + message.voiceSeconds * 11) % 14) }
     }
     val path = message.path
-    // fetchMedia 成功后会把这个字段换成绝对路径；没下载时是 chunk:/hash/url 这类远端描述
-    val local = path.startsWith("/") && File(path).exists()
+    // fetchMedia 成功后会把这个字段换成绝对路径；没下载时是 chunk:/hash/url 这类远端描述。
+    // remember(path)：别在每次重组时都去碰磁盘。
+    val local = remember(path) { path.startsWith("/") && File(path).exists() }
     val playing = VoicePlayer.isPlaying(path)
 
     var playedMs by remember(message.id) { mutableIntStateOf(0) }
@@ -1033,6 +1034,9 @@ private fun VoiceBody(store: ChatStore, chatId: String, message: Message, ink: C
     }
 
     val totalMs = when {
+        // 播放中用容器里的真总长：服务端存的秒数可能是历史假值（StoreSync 曾写死），
+        // 拿它算进度会停在半路
+        playing && VoicePlayer.currentDurationMs > 0 -> VoicePlayer.currentDurationMs
         message.voiceSeconds > 0 -> message.voiceSeconds * 1000
         probedMs > 0 -> probedMs
         else -> 0

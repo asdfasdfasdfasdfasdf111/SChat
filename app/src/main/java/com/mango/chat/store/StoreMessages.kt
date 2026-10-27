@@ -67,7 +67,14 @@ class StoreMessages(private val b: StoreBase) {
         scheduleReply(chatId, "voice")
     }
 
-    /** 发一条真录音：本地文件先上网盘，再带路径发出去。 */
+    /**
+     * 发一条真录音。
+     *
+     * 跟图片同一条思路（见 docs/FEATURE-GAPS.md「语音 = 图片的同款管线」）：
+     * 采集时就已经压成 32kbps/16kHz 单声道 AAC，这里不再转码，只做两件事——
+     * 1) 把文件复制进 mediaDir 当本机缓存（杀进程还在，重播不用再从网上拉）；
+     * 2) 走 ChunkTransfer 分块中转（不是附件通道），跟文件消息共用一条路。
+     */
     fun sendVoiceFile(chatId: String, path: String, seconds: Int) {
         val conv = b.convIdOf(chatId)
         // 只有「本地演示会话」才退回假语音；真会话（有 convId）一律走服务端
@@ -75,28 +82,64 @@ class StoreMessages(private val b: StoreBase) {
             sendVoice(chatId)
             return
         }
+        val clientId = java.util.UUID.randomUUID().toString()
+        val source = File(path)
+        // 录音文件本来在 cacheDir，系统随时会清掉。先复制进 mediaDir：
+        // 一是本机「已有」，二是失败重试时原文件还在。
+        val cached = s.mediaDir?.let { dir ->
+            runCatching {
+                dir.mkdirs()
+                File(dir, "voice_${clientId.take(8)}.m4a").also { dest ->
+                    if (dest.absolutePath == source.absolutePath) return@also
+                    source.copyTo(dest, overwrite = true)
+                }
+            }.getOrNull()
+        }
+        val file = cached?.takeIf { it.length() > 0 } ?: source
         val local = Message(
             s.nextTemp--, "me", "", b.clock(), "today", Delivery.Sent,
-            kind = MsgKind.Voice, voiceSeconds = seconds, path = path,
+            kind = MsgKind.Voice, voiceSeconds = seconds, path = file.absolutePath,
+            fileName = file.name,
+            fileSize = file.length(),
             // 媒体也必须带 clientId：后端 uniq_client(user_id, client_id) 上，空串同样占位，
             // 同一用户第二条媒体就会撞唯一键，两条 INSERT 全抛异常。
-            clientId = java.util.UUID.randomUUID().toString(),
+            clientId = clientId,
         )
         b.thread(chatId).add(local)
         b.bump(chatId, local)
         s.scope.launch {
             // 语音和普通文件一样走分块中转：服务器不长期保存，只有正在传的块
-            val ref = ChunkTransfer.send(File(path))
+            val ref = ChunkTransfer.send(file) { pct -> markProgress(chatId, local.id, pct) }
             android.util.Log.d("SChatChunk", "语音走分块中转 → ${ref ?: "失败"}")
             val sent = if (ref == null) null else ChatApi.send(
                 conv, "voice", text = "",
                 filePath = ref,
-                fileName = "voice.mp4",
-                fileSize = File(path).length(),
+                // 后缀必须是 .m4a：对端 fetchMedia 落盘时就靠它认出这是能播的音频
+                fileName = file.name,
+                fileSize = file.length(),
                 clientId = local.clientId,
             )
-            settle(chatId, local.id, sent, keepPath = path)
+            settle(chatId, local.id, sent, keepPath = file.absolutePath)
+            if (sent == null) {
+                // 语音不能静默消失：气泡留在屏幕上、标红、可点重试
+                markFailed(chatId, local.id)
+                android.util.Log.d("SChatChunk", "语音发送失败（本地缓存仍在 ${file.absolutePath}）")
+            }
         }
+    }
+
+    /** 上传进度：只改自己这条临时消息，别的什么都不碰。 */
+    private fun markProgress(chatId: String, messageId: Long, pct: Int) {
+        val list = b.thread(chatId)
+        val at = list.indexOfFirst { it.id == messageId }
+        if (at >= 0) list[at] = list[at].copy(progress = pct)
+    }
+
+    /** 标失败，并且把 progress 清掉——否则气泡会一直显示「上传中 40%」而不是失败入口。 */
+    private fun markFailed(chatId: String, messageId: Long) {
+        val list = b.thread(chatId)
+        val at = list.indexOfFirst { it.id == messageId }
+        if (at >= 0) list[at] = list[at].copy(failed = true, progress = -1)
     }
 
     /** 失败重发：复用原来的 clientId，服务端幂等，重试多少次都只有一条。 */
@@ -110,9 +153,22 @@ class StoreMessages(private val b: StoreBase) {
         val conv = b.convIdOf(chatId)
         if (!s.remote || conv <= 0) return
         s.scope.launch {
+            // 语音重试：本地缓存文件还在 mediaDir 里，重走一遍分块 + 发送即可（clientId 复用，服务端幂等）
+            if (m.kind == MsgKind.Voice && m.path.startsWith("/") && File(m.path).exists()) {
+                val file = File(m.path)
+                val cid = m.clientId.ifBlank { java.util.UUID.randomUUID().toString() }
+                val ref = ChunkTransfer.send(file) { pct -> markProgress(chatId, messageId, pct) }
+                val resent = if (ref == null) null else ChatApi.send(
+                    conv, "voice", text = "", filePath = ref,
+                    fileName = file.name, fileSize = file.length(), clientId = cid,
+                )
+                if (resent == null) markFailed(chatId, messageId)
+                else settle(chatId, messageId, resent, keepPath = file.absolutePath)
+                return@launch
+            }
             val sent = when (m.kind) {
                 MsgKind.Text -> ChatApi.send(conv, "text", m.text, clientId = m.clientId)
-                else -> null   // 媒体重发要原文件，先不自动重来
+                else -> null   // 其他媒体重发要原文件，先不自动重来
             }
             if (sent == null) {
                 val at = list.indexOfFirst { it.id == messageId }
@@ -300,7 +356,12 @@ class StoreMessages(private val b: StoreBase) {
         val safe = message.fileName.ifBlank { "chat_$messageId" }
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
             .ifBlank { "chat_$messageId" }
-        val file = File(dir.apply { mkdirs() }, "${messageId}_$safe")
+        // 语音必须带能认出来的音频后缀：老消息的 fileName 可能是空的或是 voice.mp4，
+        // 落成无后缀文件时部分机型 MediaPlayer 会直接拒绝打开（setDataSource 就抛）。
+        val named = if (message.kind == MsgKind.Voice &&
+            !safe.lowercase().endsWith(".m4a") && !safe.lowercase().endsWith(".aac")
+        ) safe.substringBeforeLast('.') + ".m4a" else safe
+        val file = File(dir.apply { mkdirs() }, "${messageId}_$named")
         s.scope.launch {
             // 三种来源：分块中转 / 服务器上的图片（5 天）/ 老的单文件
             val ticket = ChunkTransfer.parse(remote)

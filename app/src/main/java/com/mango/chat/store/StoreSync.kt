@@ -143,7 +143,9 @@ class StoreSync(
             delivery = Delivery.Read,
             kind = kind,
             tint = if (kind == MsgKind.Photo) Color(0xFF2A2A2A) else Color.Unspecified,
-            voiceSeconds = if (kind == MsgKind.Voice) 12 else 0,
+            // 服务端目前不存时长，写死 12 会让对方永远看到 0:12。
+            // 给 0 表示「未知」，UI 会退回本地探测（文件下载后用 MediaMetadataRetriever 读真值）。
+            voiceSeconds = 0,
             path = m.filePath,
             p2p = m.p2p,
             quoteId = m.quoteId,

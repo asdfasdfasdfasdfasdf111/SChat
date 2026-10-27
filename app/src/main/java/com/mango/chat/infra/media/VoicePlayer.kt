@@ -26,6 +26,10 @@ object VoicePlayer {
     var playingPath by mutableStateOf<String?>(null)
         private set
 
+    /** 当前这条的真实总长（毫秒，来自容器本身）。0 表示播放器还没读出来。 */
+    var currentDurationMs by mutableStateOf(0)
+        private set
+
     private var player: MediaPlayer? = null
     private var handler: Handler? = null
     private var ticker: Runnable? = null
@@ -73,6 +77,8 @@ object VoicePlayer {
         player = mp
         tickCallback = onTick
         doneCallback = onDone
+        // 容器里的真实总长：气泡显示「已播/总长」用它，不再依赖服务端那个可能不准的秒数
+        currentDurationMs = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(0)
         playingPath = path
         // 立刻推一次 0，界面不用等第一个 100ms
         runCatching { onTick(0) }
@@ -131,6 +137,7 @@ object VoicePlayer {
         val mp = player
         player = null
         playingPath = null
+        currentDurationMs = 0
         if (mp != null) {
             runCatching { if (mp.isPlaying) mp.stop() }
             runCatching { mp.reset() }

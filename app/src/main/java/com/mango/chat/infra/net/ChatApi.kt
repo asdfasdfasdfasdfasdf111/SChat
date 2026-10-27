@@ -609,6 +609,12 @@ object ChatApi {
                     fileName = o.optString("file_name"),
                     fileSize = o.optLong("file_size"),
                     filePath = o.optString("file_path"),
+                    // 后端一直返回这四个字段，但 sync 这条路径以前没解析：
+                    // 结果引用回复只在发送方本机看得到，接收方和重启后全丢；p2p 直连地址也恒空。
+                    p2p = o.optString("p2p"),
+                    quoteId = o.optLong("quote_id"),
+                    quoteText = o.optString("quote_text"),
+                    quoteWho = o.optString("quote_who"),
                     createdAt = o.optString("created_at"),
                 )
             )
