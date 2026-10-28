@@ -290,7 +290,10 @@ class StoreSync(
     suspend fun ensureContacts(force: Boolean = false) {
         if (!s.remote) return
         if (!force && s.contacts.isNotEmpty()) return
-        ChatApi.users()?.let { people.applyContacts(it) }
+        // 这里必须用「真好友列表」，不能用全站用户目录：
+        // 以前调 ChatApi.users()（空查询返回所有注册用户），于是每个人一注册/登录，
+        // 就会出现在所有人的联系人里 —— 用户看到的就是「所有人默认都是我好友、还删不掉」。
+        ChatApi.friends()?.let { people.applyContacts(it) }
     }
 
     /**

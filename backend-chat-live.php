@@ -939,6 +939,15 @@ if ($action === 'friends') {
     json_out(['friends' => $st->fetchAll(PDO::FETCH_ASSOC)]);
 }
 
+// 删除好友：双向解除。对方从我的列表消失，我也从他的消失。
+if ($action === 'unfriend') {
+    $target = (int) (get_input()['user_id'] ?? 0);
+    if ($target <= 0 || $target === $uid) json_out(['error' => '用户无效'], 400);
+    $pdo->prepare('DELETE FROM chat_friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)')
+        ->execute([$uid, $target, $target, $uid]);
+    json_out(['ok' => true]);
+}
+
 // 我收到的待处理申请
 if ($action === 'requests') {
     $st = $pdo->prepare(

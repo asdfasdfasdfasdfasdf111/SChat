@@ -582,6 +582,29 @@ object ChatApi {
     }
 
     /** Who you can start a conversation with: real accounts, never a local address book. */
+    /** 真好友列表（chat_friends 双向表），不是全站用户目录。 */
+    suspend fun friends(): List<Member>? {
+        val root = json(HPlus.call("GET", action("friends"), null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("friends") ?: return emptyList()
+        val out = mutableListOf<Member>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optInt("id")
+            if (id <= 0) continue
+            out.add(Member(id = id, username = o.optString("username"), avatar = o.optString("avatar")))
+        }
+        return out
+    }
+
+    /** 删除好友（双向）。 */
+    suspend fun unfriend(userId: Int): Boolean {
+        if (userId <= 0) return false
+        val payload = JSONObject().put("user_id", userId)
+        val root = json(HPlus.call("POST", action("unfriend"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
     suspend fun users(query: String = ""): List<Member>? {
         val path = if (query.isBlank()) {
             action("users")

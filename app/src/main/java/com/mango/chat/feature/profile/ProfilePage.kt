@@ -78,6 +78,7 @@ fun ProfilePage(
     var reportOpen by remember { mutableStateOf(false) }
     /** 举报的结果提示；retry=true 表示没提交成功，可以原地再来一次。 */
     var notice by remember { mutableStateOf<Notice?>(null) }
+    var deleteOpen by remember { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -197,6 +198,19 @@ fun ProfilePage(
                 }
             }
 
+            // 删除好友：双向解除。以前没有这个入口，好友一旦加上就永远删不掉。
+            if (contact.uid > 0) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ) {
+                    ActionTile("删除好友", Color(0xFFB23A3A), Modifier.weight(1f)) {
+                        deleteOpen = true
+                    }
+                }
+            }
+
             SectionLabel("详细信息")
             ListRow("手机", contact.phone)
             ListRow("邮箱", contact.email)
@@ -216,6 +230,28 @@ fun ProfilePage(
             )
             MetroBottomInset(24.dp)
         }
+    }
+
+    if (deleteOpen) {
+        MetroMessageBox(
+            title = "删除好友？",
+            message = "将从双方的好友列表里移除，之后需要重新发送好友申请。",
+            confirm = "删除",
+            dismiss = "取消",
+            onConfirm = {
+                deleteOpen = false
+                scope.launch {
+                    val ok = store.removeFriend(contact.uid)
+                    notice = if (ok) {
+                        Notice("已删除好友", "${contact.name} 已从你的好友列表移除。")
+                    } else {
+                        Notice("删除失败", "网络不可用或对方不是你的好友。")
+                    }
+                }
+            },
+            onDismiss = { deleteOpen = false },
+            visible = true,
+        )
     }
 
     MetroMessageBox(

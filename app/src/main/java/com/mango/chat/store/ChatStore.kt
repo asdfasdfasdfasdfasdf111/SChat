@@ -134,6 +134,7 @@ class ChatStore(
     fun importContacts(json: String) = chatOps.importContacts(json)
 
     val blocked get() = people.blocked
+    suspend fun removeFriend(userId: Int) = people.removeFriend(userId)
     suspend fun loadBlocks() = people.loadBlocks()
     suspend fun unblock(userId: Int) = people.unblock(userId)
     fun ambient() = syncOps.ambient()

@@ -81,9 +81,24 @@ class StorePeople(private val b: StoreBase) {
     /** The people you can actually message: the server's directory, not the demo address book. */
     fun applyContacts(list: List<ChatApi.Member>) {
         val next = list.map { ensureContact(it.id, it.username, it.avatar) }
-        val extra = s.contacts.filter { it.uid > 0 && next.none { known -> known.id == it.id } }
+        val nextIds = next.map { it.id }.toSet()
+        // 只保留「好友」和「我确实跟他有会话」的人。以前无条件保留所有 uid>0 的联系人，
+        // 于是历史遗留的全站用户永远清不掉。
+        val inChats = s.chats.flatMap { it.memberIds }.toSet()
+        val extra = s.contacts.filter { it.uid > 0 && it.id !in nextIds && it.id in inChats }
         s.contacts.clear()
         s.contacts.addAll(next + extra)
+    }
+
+    /** 删除好友：双向解除，之后对方从联系人里消失。 */
+    suspend fun removeFriend(userId: Int): Boolean {
+        if (userId <= 0) return false
+        val ok = ChatApi.unfriend(userId)
+        if (ok) {
+            val id = b.contactIdFor(userId)
+            s.contacts.removeAll { it.id == id }
+        }
+        return ok
     }
 
     // ---- 备注名 / 举报 / 服务端搜消息 --------------------------------------------------------
