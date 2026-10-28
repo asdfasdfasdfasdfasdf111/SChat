@@ -20,7 +20,24 @@ open class StoreBase(val s: StoreState) {
         s.contacts.firstOrNull { it.id == id }
             ?: Sample.contacts.firstOrNull { it.id == id }
             ?: Sample.pendingContacts.firstOrNull { it.id == id }
-            ?: Sample.me
+            ?: if (id == "me") {
+                Sample.me
+            } else {
+                // 找不到这个人（缓存里有会话但联系人还没拉回来、或 cookie 过期拉不到）时，
+                // 以前一律兜底成 Sample.me —— 它的 name 是 "you"，于是**所有名字都显示成 you**。
+                // 现在给一个明确可辨认的占位，名字里带 id，一眼能看出是缺数据而不是真叫这个。
+                val short = id.removePrefix("u").removePrefix("g-new-")
+                Contact(
+                    id = id,
+                    name = "用户 $short",
+                    initials = "?",
+                    color = colorFor(id),
+                    status = "",
+                    online = false,
+                    phone = "",
+                    email = "",
+                )
+            }
 
     fun chat(id: String): Chat? = s.chats.firstOrNull { it.id == id }
 

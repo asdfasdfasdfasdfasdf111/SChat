@@ -99,6 +99,7 @@ fun MangoChat(deepLink: MutableState<String?>) {
     fun signOutLocally() {
         HPlus.clearSession(context)
         local.putString("chats_cache", "")
+        local.putString("contacts_cache", "")
         local.putInt("uid", 0)
         store.reset()
         ChatService.stop(context)
@@ -132,6 +133,7 @@ fun MangoChat(deepLink: MutableState<String?>) {
     // 会话列表一变就落一份缓存，供下次冷启动秒开
     LaunchedEffect(store.chats.toList()) {
         if (store.remote) local.putString("chats_cache", store.exportChats())
+        if (store.remote && store.state.contacts.isNotEmpty()) local.putString("contacts_cache", store.exportContacts())
     }
 
     LaunchedEffect(accentIndex, dark) {
@@ -330,6 +332,7 @@ private fun LoginGate(
         if (HPlus.restoreSession(context)) {
             // 先把上次的会话列表摆出来（毫秒级），网络回来再换成真数据
             store.importChats(local.string("chats_cache", ""))
+            store.importContacts(local.string("contacts_cache", ""))
             val savedUid = local.int("uid", 0)
             val savedName = local.string("account", "")
             if (savedUid > 0 && savedName.isNotBlank()) {

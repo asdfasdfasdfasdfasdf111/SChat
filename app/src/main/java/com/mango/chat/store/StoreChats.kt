@@ -244,6 +244,51 @@ class StoreChats(
         arr.toString()
     }.getOrDefault("")
 
+    /**
+     * 联系人缓存。会话列表活过了冷启动、联系人却没有，界面就会拿会话里的 senderId
+     * 去 contact() 找一个不存在的人 —— 这是「所有人名字都变成 you」的直接原因之一。
+     */
+    fun exportContacts(): String = runCatching {
+        val arr = org.json.JSONArray()
+        s.contacts.forEach { c ->
+            arr.put(
+                org.json.JSONObject()
+                    .put("id", c.id).put("uid", c.uid).put("name", c.name)
+                    .put("initials", c.initials).put("color", c.color.value.toLong())
+                    .put("status", c.status).put("online", c.online)
+                    .put("phone", c.phone).put("email", c.email)
+            )
+        }
+        arr.toString()
+    }.getOrDefault("")
+
+    fun importContacts(json: String) {
+        if (json.isBlank() || s.contacts.isNotEmpty()) return
+        runCatching {
+            val arr = org.json.JSONArray(json)
+            val list = mutableListOf<Contact>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val cid = o.optString("id")
+                if (cid.isBlank()) continue
+                list.add(
+                    Contact(
+                        id = cid,
+                        name = o.optString("name"),
+                        initials = o.optString("initials"),
+                        color = Color(o.optLong("color")),
+                        status = o.optString("status"),
+                        online = o.optBoolean("online"),
+                        phone = o.optString("phone"),
+                        email = o.optString("email"),
+                        uid = o.optInt("uid"),
+                    )
+                )
+            }
+            if (list.isNotEmpty()) s.contacts.addAll(list)
+        }
+    }
+
     fun importChats(json: String) {
         if (json.isBlank() || s.chats.isNotEmpty()) return
         val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return

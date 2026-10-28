@@ -6,7 +6,7 @@ import com.mango.chat.core.*
 object Sample {
 
     val me = Contact(
-        id = "me", name = "you", initials = "ME", color = Color(0xFF1BA1E2),
+        id = "me", name = "我", initials = "ME", color = Color(0xFF1BA1E2),
         status = "在线", online = true, phone = "", email = ""
     )
 

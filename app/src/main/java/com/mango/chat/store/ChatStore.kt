@@ -130,6 +130,9 @@ class ChatStore(
      */
     suspend fun loadOlder(chatId: String, onDone: (Boolean) -> Unit = {}) = syncOps.loadOlder(chatId, onDone)
 
+    fun exportContacts(): String = chatOps.exportContacts()
+    fun importContacts(json: String) = chatOps.importContacts(json)
+
     val blocked get() = people.blocked
     suspend fun loadBlocks() = people.loadBlocks()
     suspend fun unblock(userId: Int) = people.unblock(userId)
