@@ -269,6 +269,25 @@ if ($action === 'chats') {
     try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''"); } catch (Throwable $e) { }
     try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN announcement VARCHAR(500) NOT NULL DEFAULT ''"); } catch (Throwable $e) { }
     try { $pdo->exec("ALTER TABLE chat_messages ADD COLUMN quote_id BIGINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
+
+    // ---- 官方反馈群：每个用户自动在里面，用来发公告 / 收集反馈 --------------------------
+    // owner_id = 0 表示「官方无主群」：没有任何人能在客户端改名/踢人/解散它，
+    // 这样它不会因为某个用户退群而锁死，也不会被普通人改掉名字。
+    try {
+        $OFFICIAL = 'SChat反馈群';
+        $q = $pdo->prepare("SELECT id FROM chat_conversations WHERE kind = 'group' AND title = ? LIMIT 1");
+        $q->execute(array($OFFICIAL));
+        $official = (int) $q->fetchColumn();
+        if ($official <= 0) {
+            $pdo->prepare('INSERT INTO chat_conversations (kind, title, owner_id, created_at, updated_at) VALUES (?,?,?,?,?)')
+                ->execute(array('group', $OFFICIAL, 0, $now = date('Y-m-d H:i:s'), $now));
+            $official = (int) $pdo->lastInsertId();
+        }
+        // 每次拉会话都保证自己在群里（新注册用户第一次进来自动加入）
+        $pdo->prepare('INSERT IGNORE INTO chat_members (conv_id, user_id, joined_at) VALUES (?,?,?)')
+            ->execute(array($official, $uid, date('Y-m-d H:i:s')));
+    } catch (Throwable $e) {
+    }
     // 客户端消息 ID：弱网重试时靠它去重，避免同一句发三遍
     try {
         $pdo->exec("ALTER TABLE chat_messages ADD COLUMN client_id VARCHAR(64) NOT NULL DEFAULT ''");

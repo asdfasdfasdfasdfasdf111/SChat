@@ -21,6 +21,7 @@ import com.mango.chat.MainActivity
 import com.mango.chat.infra.net.ChatApi
 import com.mango.chat.infra.prefs.LocalPrefs
 import com.mango.chat.infra.transfer.BlobFetcher
+import com.mango.chat.infra.transfer.CacheEvictor
 import com.mango.chat.infra.transfer.PeerServer
 import com.mango.chat.R
 
@@ -146,6 +147,14 @@ class ChatService : Service() {
         while (true) {
             // 每 30 秒确认一次自己还在做种（端口可能被系统回收），后台也不停
             if (tick++ % 10 == 0) keepSeeding()
+            // 附件缓存有固定上限：超了就按最久未访问淘汰，别让别人的大文件把 App 体积撑爆。
+            // 缓存的作用只是「让别人下得更快」，不是替所有人长期存文件。
+            if (tick == 1 || tick % 10 == 0) {
+                val r = CacheEvictor.trim(java.io.File(filesDir, "media"))
+                if (r.removed > 0) {
+                    android.util.Log.d("SChatCache", "淘汰 ${r.removed} 个缓存，释放 ${r.freed / 1024 / 1024} MB，现 ${r.after / 1024 / 1024} MB")
+                }
+            }
             delay(if (appVisible) 3_000 else 6_000)   // 后台把轮询也放慢一半，省电
             // myUid 要能重试：服务刚起来时网络/登录态可能还没就绪，
             // 取不到就一直是 0，那样会把所有消息当成「别人的」或者全跳过。
