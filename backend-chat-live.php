@@ -263,6 +263,11 @@ function chat_member(PDO $pdo, int $uid, int $conv): bool {
 }
 
 if ($action === 'chats') {
+    // 关键：这些 ALTER 不能只写在 action=setup 里。线上从不调用 setup，
+    // 一旦查询引用到不存在的列，整条 SQL 报错 → 会话/群/动态/论坛全部拉不到。
+    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN mute_all TINYINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
+    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''"); } catch (Throwable $e) { }
+    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN announcement VARCHAR(500) NOT NULL DEFAULT ''"); } catch (Throwable $e) { }
     try { $pdo->exec("ALTER TABLE chat_messages ADD COLUMN quote_id BIGINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
     // 客户端消息 ID：弱网重试时靠它去重，避免同一句发三遍
     try {
@@ -1101,6 +1106,7 @@ if ($action === 'send') {
     } catch (Throwable $e) {
     }
     // 全员禁言：只有群主和管理员还能发言
+    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN mute_all TINYINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
     try {
         $sm = $pdo->prepare('SELECT owner_id, COALESCE(mute_all,0) AS mute_all FROM chat_conversations WHERE id = ?');
         $sm->execute(array($conv));
