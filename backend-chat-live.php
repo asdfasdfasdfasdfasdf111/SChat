@@ -46,11 +46,11 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 43,
-        'versionName' => 'Beta 2.4',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.4.apk.bin',
-        'size'        => 7958324,
-        'notes'       => "· 顶部标签栏可以循环滑动了：滑到「我」继续滑会接上「最近」\n· 头像：个人资料页点一下头像就能换（含裁剪）\n· 修复：所有人 0 个会话｜会话预览显示 null\n· 设置 → 关于 →「诊断日志」可一键上传反馈\n· 官方主群「SChat反馈群」",
+        'versionCode' => 44,
+        'versionName' => 'Beta 2.5',
+        'url'         => 'backend/uploads/attachments/SChat-bate2.5.apk.bin',
+        'size'        => 7979736,
+        'notes'       => "· 官方论坛做成 App 内页面：帖子列表、正文、回复、发帖，不用再跳浏览器\n· 论坛页有刷新按钮，可切换 热门 / 最新\n· 顶部标签栏可循环滑动\n· 头像：个人资料页点一下头像就能换（含裁剪）\n· 修复：0 个会话｜名字显示 you｜会话预览 null",
     ]);
 }
 
