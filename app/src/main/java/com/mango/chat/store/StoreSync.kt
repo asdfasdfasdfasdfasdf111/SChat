@@ -223,7 +223,12 @@ class StoreSync(
         // 优先用本地存下来的 uid（auth.php 对 founder 返回 0，真实 id 早就问过一次了）；
         // 只有确实没有时才多花一个往返去问 me。
         val uid = if (fallbackUid > 0) fallbackUid else (ChatApi.me()?.first ?: 0)
-        if (uid <= 0) return
+        // 注意：这里**不能**因为 uid 拿不到就 return。
+        // 以前写成 if (uid <= 0) return，结果 me() 一失败（或 auth 对某些账号返回 0）
+        // 整个会话启动就中断了，chats() 根本没发出去 → 一直 remote=false →
+        // 「最近」空白、「联系人」被 ensureContacts 的 !remote 拦住也空白，
+        // 只有走独立接口的「公共频道」还有内容。这正是用户报的「两个 tab 全白」。
+        // chats 本身不需要 uid（服务端按 cookie 判断我是谁），继续往下走。
         s.myUid = uid
         // 1) 先本地：库里的消息立刻上屏（杀进程再进来不再是一屏空白），顺带把游标捞回来
         hydrateFromLocal()
