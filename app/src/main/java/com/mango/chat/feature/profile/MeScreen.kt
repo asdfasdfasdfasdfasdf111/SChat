@@ -110,8 +110,8 @@ fun MeScreen(
             Text(
                 when {
                     uploading -> "上传中…"
-                    avatarPath.isNotBlank() -> "点击更换头像"
-                    else -> "点击选择头像"
+                    avatarPath.isNotBlank() -> "点击头像更换图片"
+                    else -> "点击头像选择图片"
                 },
                 color = if (uploading) colors.accent else colors.dim,
                 fontFamily = MetroRegular,

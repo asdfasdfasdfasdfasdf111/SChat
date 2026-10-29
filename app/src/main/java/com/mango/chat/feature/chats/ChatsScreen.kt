@@ -112,11 +112,20 @@ fun ChatsScreen(
         )
         // 分类页的标题来自 ui/screens.json —— 和 Windows Phone 版读的是同一份清单，
         // 两边页面完全一样，不再有「只有 Android 有」的分页。
+        // 注：试过给 MetroPivot 传一个「页数无限」的 PagerState 来实现循环滑动，
+        // 但它的标题栏是按自己内部的 PagerState 算偏移的，传外部 state 会让整条
+        // 标题栏画不出来（只剩内容）。所以这里仍用组件默认行为，循环改由标题栏手势实现。
+        // 循环 Pivot：把标题列表**复制多份**填进去，页码按 % 真实页数 映射回同一页内容。
+        // 两份只够滑一圈，滑到「我」之后再动一点就又回到「我」，手感上像卡住；
+        // 这里放四份，前后余量足够，怎么滑都不会立刻撞到边。
+        val pivotTitles = UiSpec.pivots.map { it.title }
+        val pivotCount = pivotTitles.size.coerceAtLeast(1)
+        val loopTitles = List(4) { pivotTitles }.flatten()
         MetroPivot(
-            titles = UiSpec.pivots.map { it.title },
+            titles = loopTitles,
             modifier = Modifier.weight(1f)
         ) { page ->
-            when (page) {
+            when (page % pivotCount) {
                 0 -> RecentSection(store, continuum, onOpen)
                 1 -> PublicChannel(store)
                 2 -> PeopleSection(store, onOpen, onNewChat, onRequests)
