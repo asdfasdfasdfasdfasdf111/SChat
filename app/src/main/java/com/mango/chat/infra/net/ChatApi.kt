@@ -585,6 +585,104 @@ object ChatApi {
 
     /** Who you can start a conversation with: real accounts, never a local address book. */
     /** 真好友列表（chat_friends 双向表），不是全站用户目录。 */
+    // ---- 论坛（backend/api.php，REST 风格）-----------------------------------------------
+    // 以前「官方论坛」只是点一条就跳到系统浏览器，等于没做。这里直连论坛自己的 API，
+    // 用原生页面显示，和网页看到的内容一致。
+
+    data class ForumPost(
+        val id: Int,
+        val title: String,
+        val body: String,
+        val author: String,
+        val authorAvatar: String,
+        val authorRole: String,
+        val boardName: String,
+        val boardSlug: String,
+        val commentCount: Int,
+        val votes: Int,
+        val createdAt: Long,
+        val tags: List<String> = emptyList(),
+    )
+
+    data class ForumComment(
+        val id: Int,
+        val author: String,
+        val authorAvatar: String,
+        val body: String,
+        val createdAt: Long,
+    )
+
+    private fun forumPostOf(o: JSONObject) = ForumPost(
+        id = o.optInt("id"),
+        title = o.optString("title"),
+        body = o.optString("body"),
+        author = o.optString("author"),
+        authorAvatar = o.optString("author_avatar"),
+        authorRole = o.optString("author_role"),
+        boardName = o.optString("board_name"),
+        boardSlug = o.optString("board_slug"),
+        commentCount = o.optInt("comment_count"),
+        votes = o.optInt("votes"),
+        createdAt = o.optLong("created_at"),
+        tags = runCatching {
+            val a = o.optJSONArray("tags") ?: return@runCatching emptyList()
+            (0 until a.length()).map { a.optString(it) }
+        }.getOrDefault(emptyList()),
+    )
+
+    /** 帖子列表。sort = hot|top|new|all，board = all 或板块 slug。 */
+    suspend fun forumPosts(sort: String = "hot", board: String = "all", page: Int = 1): List<ForumPost>? {
+        val path = "/backend/api.php/posts?sort=" + sort + "&board=" + board + "&page=" + page
+        val root = json(HPlus.call("GET", path, null)) ?: return null
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("data") ?: return emptyList()
+        val out = mutableListOf<ForumPost>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(forumPostOf(o))
+        }
+        return out
+    }
+
+    /** 单个帖子（含完整正文）。 */
+    suspend fun forumPost(id: Int): ForumPost? {
+        if (id <= 0) return null
+        val root = json(HPlus.call("GET", "/backend/api.php/posts/" + id, null)) ?: return null
+        val o = root.optJSONObject("data") ?: root.optJSONObject("post") ?: root
+        if (o.has("error")) return null
+        return forumPostOf(o).takeIf { it.id > 0 }
+    }
+
+    /** 某帖的评论。 */
+    suspend fun forumComments(postId: Int): List<ForumComment>? {
+        if (postId <= 0) return null
+        val root = json(HPlus.call("GET", "/backend/api.php/posts/" + postId + "/comments", null)) ?: return null
+        val arr = root.optJSONArray("data") ?: root.optJSONArray("comments") ?: return emptyList()
+        val out = mutableListOf<ForumComment>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                ForumComment(
+                    id = o.optInt("id"),
+                    author = o.optString("author"),
+                    authorAvatar = o.optString("author_avatar"),
+                    body = o.optString("body"),
+                    createdAt = o.optLong("created_at"),
+                )
+            )
+        }
+        return out
+    }
+
+    /** 发帖。 */
+    suspend fun forumCreatePost(title: String, body: String, board: String = "all"): String {
+        if (title.isBlank() || body.isBlank()) return "标题和内容都不能为空"
+        val payload = JSONObject().put("title", title.trim()).put("body", body.trim()).put("board", board)
+        val root = json(HPlus.call("POST", "/backend/api.php/posts", payload.toString())) ?: return "网络不可用"
+        if (root.has("error")) return root.optString("error").ifBlank { "发帖失败" }
+        return ""
+    }
+
     /** 上传诊断日志，服务端存成 backend/uploads/logs/log_<uid>_<时间>.txt。 */
     suspend fun uploadLog(text: String, note: String = ""): Boolean {
         if (text.isBlank()) return false

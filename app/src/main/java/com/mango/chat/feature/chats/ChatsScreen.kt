@@ -69,6 +69,7 @@ import com.metrocompose.metroTilt
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlinx.coroutines.delay
+import com.mango.chat.feature.forum.ForumScreen
 import com.mango.chat.infra.net.ChatApi
 import com.mango.chat.ui.Avatar
 import com.mango.chat.ui.AvatarCropDialog
@@ -101,6 +102,8 @@ fun ChatsScreen(
     onPost: (Long) -> Unit,
 ) {
     val colors = MetroTheme.colors
+    // 论坛页是否展开（App 内原生页面，不走浏览器）
+    var forumOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(colors.bg)) {
         Text(
             "SChat",
@@ -121,13 +124,18 @@ fun ChatsScreen(
         val pivotTitles = UiSpec.pivots.map { it.title }
         val pivotCount = pivotTitles.size.coerceAtLeast(1)
         val loopTitles = List(4) { pivotTitles }.flatten()
+        if (forumOpen) {
+            ForumScreen(onBack = { forumOpen = false })
+            return@Column
+        }
+
         MetroPivot(
             titles = loopTitles,
             modifier = Modifier.weight(1f)
         ) { page ->
             when (page % pivotCount) {
                 0 -> RecentSection(store, continuum, onOpen)
-                1 -> PublicChannel(store)
+                1 -> PublicChannel(store) { forumOpen = true }
                 2 -> PeopleSection(store, onOpen, onNewChat, onRequests)
                 3 -> FeedSection(store, onPost)
                 else -> MeSection(store, onMe)
@@ -152,7 +160,7 @@ fun ChatsScreen(
 
 /** 公共频道：论坛的热门帖子，一列排下来，不做任何分类。 */
 @Composable
-private fun PublicChannel(store: ChatStore) {
+private fun PublicChannel(store: ChatStore, onOpenForum: () -> Unit) {
     val colors = MetroTheme.colors
     val context = LocalContext.current
     LaunchedEffect(Unit) { store.refreshHot() }
@@ -174,17 +182,9 @@ private fun PublicChannel(store: ChatStore) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        // 点开就去论坛看原帖
-                        runCatching {
-                            context.startActivity(
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("https://h-plus.gt.tc/#post-${p.id}")
-                                )
-                            )
-                        }
-                    }
+                    // 以前这里是 ACTION_VIEW 甩到系统浏览器，等于没有客户端。
+                    // 现在开 App 自己的论坛页（原生 WP 风格，内容与网页一致）。
+                    .clickable { onOpenForum() }
                     .padding(horizontal = 24.dp, vertical = 13.dp)
             ) {
                 Text(
