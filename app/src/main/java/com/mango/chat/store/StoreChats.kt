@@ -256,7 +256,7 @@ class StoreChats(
                     .put("id", c.id).put("uid", c.uid).put("name", c.name)
                     .put("initials", c.initials).put("color", c.color.value.toLong())
                     .put("status", c.status).put("online", c.online)
-                    .put("phone", c.phone).put("email", c.email)
+                    .put("phone", c.phone).put("email", c.email).put("isFriend", c.isFriend)
             )
         }
         arr.toString()
@@ -282,6 +282,7 @@ class StoreChats(
                         phone = o.optString("phone"),
                         email = o.optString("email"),
                         uid = o.optInt("uid"),
+                        isFriend = o.optBoolean("isFriend"),
                     )
                 )
             }

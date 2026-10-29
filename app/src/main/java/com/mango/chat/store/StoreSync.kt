@@ -293,7 +293,10 @@ class StoreSync(
         // 这里必须用「真好友列表」，不能用全站用户目录：
         // 以前调 ChatApi.users()（空查询返回所有注册用户），于是每个人一注册/登录，
         // 就会出现在所有人的联系人里 —— 用户看到的就是「所有人默认都是我好友、还删不掉」。
-        ChatApi.friends()?.let { people.applyContacts(it) }
+        // 好友 + 站内目录都要：只拉好友会让「还没互加好友的人」在联系人里彻底消失，
+        // 只拉目录又会把所有人都显示成好友。现在两者都进列表，用 isFriend 区分。
+        ChatApi.friends()?.let { people.applyFriends(it) }
+        ChatApi.users()?.let { people.applyDirectory(it) }
     }
 
     /**

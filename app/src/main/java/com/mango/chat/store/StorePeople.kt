@@ -57,7 +57,7 @@ class StorePeople(private val b: StoreBase) {
     }
 
     /** A person seen on the server is a contact even before the directory knows them. */
-    internal fun ensureContact(uid: Int, name: String, avatar: String = ""): Contact {
+    internal fun ensureContact(uid: Int, name: String, avatar: String = "", isFriend: Boolean = false): Contact {
         val id = b.contactIdFor(uid)
         val known = s.contacts.firstOrNull { it.id == id }
         if (known != null) {
@@ -67,18 +67,41 @@ class StorePeople(private val b: StoreBase) {
                 s.contacts[s.contacts.indexOf(known)] = updated
                 return updated
             }
+            // 已经是好友的话，这次拉目录也别把标记冲掉
+            if (isFriend && !known.isFriend) {
+                val updated = known.copy(isFriend = true)
+                s.contacts[s.contacts.indexOf(known)] = updated
+                return updated
+            }
             return known
         }
         val label = name.ifBlank { "用户 $uid" }
         val contact = Contact(
             id = id, name = label, initials = b.initialsOf(label), color = b.colorFor("u:$uid"),
             status = "", online = false, phone = "", email = "", uid = uid, avatar = avatar,
+            isFriend = isFriend,
         )
         s.contacts.add(contact)
         return contact
     }
 
     /** The people you can actually message: the server's directory, not the demo address book. */
+    /** 好友列表：标记 isFriend=true，并把已经不在好友里的标记清掉。 */
+    fun applyFriends(list: List<ChatApi.Member>) {
+        val ids = list.map { it.id }.toSet()
+        val updated = s.contacts.map { c ->
+            if (c.uid <= 0) c else c.copy(isFriend = c.uid in ids)
+        }
+        s.contacts.clear()
+        s.contacts.addAll(updated)
+        list.forEach { ensureContact(it.id, it.username, it.avatar, isFriend = true) }
+    }
+
+    /** 站内用户目录：全部加进来但 isFriend=false，可以发申请但不是好友。 */
+    fun applyDirectory(list: List<ChatApi.Member>) {
+        list.forEach { ensureContact(it.id, it.username, it.avatar, isFriend = false) }
+    }
+
     fun applyContacts(list: List<ChatApi.Member>) {
         val next = list.map { ensureContact(it.id, it.username, it.avatar) }
         val nextIds = next.map { it.id }.toSet()

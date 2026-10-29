@@ -20,6 +20,11 @@ data class Contact(
     val uid: Int = 0,
     /** 论坛那边的头像相对路径（backend/uploads/avatars/xxx.jpg），空就是没设置。 */
     val avatar: String = "",
+    /**
+     * 是不是真好友（chat_friends 双向表里存在）。
+     * false 只代表「站内有这个人」，可以发好友申请，但还不是好友。
+     */
+    val isFriend: Boolean = false,
 )
 
 enum class ChatKind { Direct, Group }

@@ -441,22 +441,54 @@ private fun PeopleSection(
             }
             Spacer(Modifier.height(22.dp))
         }
-        Text(
-            "全部联系人",
-            color = colors.subtle,
-            fontFamily = MetroSemilight,
-            fontSize = 12.sp,
-            letterSpacing = 2.sp
-        )
-        Spacer(Modifier.height(10.dp))
-        store.contacts.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { contact ->
-                    PersonTile(contact, 88.dp) { store.openDirect(contact.id, onOpen) }
+        // 好友和「站内其他用户」分开列：前者是真正互加过的，后者只是站内有这个人，
+        // 点开可以发好友申请。以前不区分，用户会以为「全站所有人都是我好友」。
+        val friendList = store.contacts.filter { it.isFriend }
+        val otherList = store.contacts.filter { !it.isFriend }
+
+        if (friendList.isNotEmpty()) {
+            Text(
+                "好友 · ${friendList.size}",
+                color = colors.subtle,
+                fontFamily = MetroSemilight,
+                fontSize = 12.sp,
+                letterSpacing = 2.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            friendList.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { contact ->
+                        PersonTile(contact, 88.dp) { store.openDirect(contact.id, onOpen) }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.width(88.dp)) }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.width(88.dp)) }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (otherList.isNotEmpty()) {
+            Text(
+                "站内其他用户 · ${otherList.size}",
+                color = colors.subtle,
+                fontFamily = MetroSemilight,
+                fontSize = 12.sp,
+                letterSpacing = 2.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            otherList.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { contact ->
+                        PersonTile(contact, 88.dp) { store.openDirect(contact.id, onOpen) }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.width(88.dp)) }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        if (friendList.isEmpty() && otherList.isEmpty()) {
+            Hint("还没有联系人，点下面的「新消息」搜索用户加好友。", Modifier.padding(vertical = 8.dp))
         }
 
         Spacer(Modifier.height(6.dp))
