@@ -46,11 +46,11 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 40,
-        'versionName' => 'Beta 2.1',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.1.apk.bin',
-        'size'        => 7955916,
-        'notes'       => "· 修复：联系人不再默认包含全站所有用户（只显示好友 + 聊过的人）\n· 修复：「最近」「联系人」两个标签页空白\n· 修复：装了新版还提示更新\n· 好友可添加可删除；官方主群「SChat反馈群」\n· 自动回复已移除；附件缓存上限 150MB",
+        'versionCode' => 41,
+        'versionName' => 'Beta 2.2',
+        'url'         => 'backend/uploads/attachments/SChat-bate2.2.apk.bin',
+        'size'        => 7957765,
+        'notes'       => "· 修复：所有人 0 个会话（服务端一处缺表导致会话列表接口整体失败）\n· 新增：设置 → 关于 →「诊断日志」，出问题点一下上传给我们\n· 联系人只显示好友和聊过的人，不再默认包含全站用户\n· 修复：装了新版还提示更新\n· 官方主群「SChat反馈群」；自动回复已移除",
     ]);
 }
 
