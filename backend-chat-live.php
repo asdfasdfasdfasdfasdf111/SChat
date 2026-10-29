@@ -46,11 +46,11 @@ if ($action === 'ping') {
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 37,
-        'versionName' => 'Beta 1.8',
-        'url'         => 'backend/uploads/attachments/SChat-bate1.8.apk.bin',
-        'size'        => 7955663,
-        'notes'       => "· 联系人不再消失：分「好友」和「站内其他用户」两段显示\n· 好友可以真正添加、真正删除\n· 自动回复/假消息已彻底移除\n· 官方主群「SChat反馈群」，所有人自动在里面\n· 修复：名字显示成 you｜群/动态/论坛加载不出来\n· 附件缓存上限 150MB，超了淘汰最旧的",
+        'versionCode' => 38,
+        'versionName' => 'Beta 1.9',
+        'url'         => 'backend/uploads/attachments/SChat-bate1.9.apk.bin',
+        'size'        => 7955803,
+        'notes'       => "· 修复：装到最新版还提示更新（版本号读取 + 「以后」记忆）\n· 联系人分「好友」和「站内其他用户」，不再消失\n· 自动回复/假消息已移除\n· 官方主群「SChat反馈群」\n· 附件缓存上限 150MB",
     ]);
 }
 
