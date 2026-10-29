@@ -40,7 +40,7 @@ $action = $_GET['action'] ?? '';
 
 // 匿名自检：部署后第一件事就是打开这个地址，看见 build 才知道换的是这一份。
 if ($action === 'ping') {
-    json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
+json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 }
 
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
@@ -263,6 +263,15 @@ function chat_member(PDO $pdo, int $uid, int $conv): bool {
 }
 
 if ($action === 'chats') {
+    // chat_admins 必须在每次请求时保证存在：成员查询里有 LEFT JOIN chat_admins，
+    // 表不存在会让整个 chats 报错 → 所有人的会话列表都是 0。
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_admins (
+          conv_id INT NOT NULL,
+          user_id INT NOT NULL,
+          PRIMARY KEY (conv_id, user_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } catch (Throwable $e) { }
     // 关键：这些 ALTER 不能只写在 action=setup 里。线上从不调用 setup，
     // 一旦查询引用到不存在的列，整条 SQL 报错 → 会话/群/动态/论坛全部拉不到。
     try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN mute_all TINYINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
