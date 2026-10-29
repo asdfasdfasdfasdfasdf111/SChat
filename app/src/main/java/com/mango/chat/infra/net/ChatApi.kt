@@ -583,6 +583,14 @@ object ChatApi {
 
     /** Who you can start a conversation with: real accounts, never a local address book. */
     /** 真好友列表（chat_friends 双向表），不是全站用户目录。 */
+    /** 上传诊断日志，服务端存成 backend/uploads/logs/log_<uid>_<时间>.txt。 */
+    suspend fun uploadLog(text: String, note: String = ""): Boolean {
+        if (text.isBlank()) return false
+        val payload = JSONObject().put("text", text.take(200_000)).put("note", note.take(200))
+        val root = json(HPlus.call("POST", action("uploadlog"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
     suspend fun friends(): List<Member>? {
         val root = json(HPlus.call("GET", action("friends"), null)) ?: return null
         if (root.has("error")) return null

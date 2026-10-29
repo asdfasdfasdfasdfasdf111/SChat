@@ -2,6 +2,7 @@ package com.mango.chat.store
 
 import androidx.compose.ui.graphics.Color
 import com.mango.chat.core.*
+import com.mango.chat.infra.Diag
 import com.mango.chat.infra.net.ChatApi
 import kotlinx.coroutines.launch
 
@@ -230,10 +231,16 @@ class StoreSync(
         // 只有走独立接口的「公共频道」还有内容。这正是用户报的「两个 tab 全白」。
         // chats 本身不需要 uid（服务端按 cookie 判断我是谁），继续往下走。
         s.myUid = uid
+        Diag.log("session", "startSession uid=" + uid + " fallback=" + fallbackUid)
         // 1) 先本地：库里的消息立刻上屏（杀进程再进来不再是一屏空白），顺带把游标捞回来
         hydrateFromLocal()
         // 首屏只要会话列表 + 一轮消息；联系人目录按需再拉（见 ensureContacts）。
-        val convs = ChatApi.chats() ?: return
+        val convs = ChatApi.chats()
+        if (convs == null) {
+            Diag.error("chats", "ChatApi.chats() 返回 null（登录态失效或服务端报错），会话列表将为空")
+            return
+        }
+        Diag.log("chats", "拉到 " + convs.size + " 个会话，uid=" + s.myUid)
         applyRemote(convs)
         // 2) 再增量：since 用持久化游标，而不是写死的 0
         ChatApi.sync(s.lastMsgId)?.let { applyMessages(it) }

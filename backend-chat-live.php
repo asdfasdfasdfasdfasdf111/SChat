@@ -967,6 +967,23 @@ if ($action === 'friends') {
     json_out(['friends' => $st->fetchAll(PDO::FETCH_ASSOC)]);
 }
 
+// 诊断日志上传：客户端把本地环形缓冲里的日志推上来，方便排查「我看不到会话」这类问题。
+// 只在 backend/uploads/logs/ 下按 uid+时间命名，不覆盖任何已有文件。
+if ($action === 'uploadlog') {
+    $d = get_input();
+    $text = (string) ($d['text'] ?? '');
+    $note = mb_substr(trim((string) ($d['note'] ?? '')), 0, 200);
+    if ($text === '') json_out(['error' => '空日志'], 400);
+    if (mb_strlen($text) > 200000) $text = mb_substr($text, 0, 200000);
+    $dir = __DIR__ . '/uploads/logs';
+    if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $name = 'log_' . $uid . '_' . date('Ymd_His') . '.txt';
+    $head = 'uid=' . $uid . "\nnote=" . $note . "\nua=SChat\ntime=" . date('Y-m-d H:i:s') . "\n---\n";
+    $ok = @file_put_contents($dir . '/' . $name, $head . $text);
+    if ($ok === false) json_out(['error' => '写日志失败'], 500);
+    json_out(['ok' => true, 'file' => $name, 'bytes' => (int) $ok]);
+}
+
 // 删除好友：双向解除。对方从我的列表消失，我也从他的消失。
 if ($action === 'unfriend') {
     $target = (int) (get_input()['user_id'] ?? 0);

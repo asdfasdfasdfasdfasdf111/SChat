@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -230,7 +231,20 @@ private fun AboutPage(userName: String, onReset: () -> Unit, onLogout: () -> Uni
             .verticalScroll(rememberScrollState())
     ) {
         Spacer(Modifier.height(6.dp))
-        ListRow("账号", userName.ifBlank { "演示账号" })
+        // 诊断日志：出现「看不到会话 / 名字不对」这类问题时，用户点这里把本地现场传上来
+    val diagScope = rememberCoroutineScope()
+    var diagMsg by remember { mutableStateOf("") }
+    ListRow("诊断日志", if (diagMsg.isBlank()) "点这里上传，帮我们定位问题" else diagMsg) {
+        diagScope.launch {
+            diagMsg = "上传中…"
+            val ok = com.mango.chat.infra.net.ChatApi.uploadLog(
+                com.mango.chat.infra.Diag.dump(),
+                "用户在设置页手动上传"
+            )
+            diagMsg = if (ok) "已上传，感谢反馈" else "上传失败，检查网络后重试"
+        }
+    }
+    ListRow("账号", userName.ifBlank { "演示账号" })
         ListRow("版本", "1.0 · 2026")
         ListRow("设计语言", "metro — windows phone 8")
         ListRow("技术栈", "MangoTile for Jetpack Compose")
