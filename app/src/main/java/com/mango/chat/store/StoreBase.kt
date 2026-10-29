@@ -130,7 +130,8 @@ open class StoreBase(val s: StoreState) {
         conv.lastKind == "photo" -> "📷 图片"
         conv.lastKind == "voice" -> "🎤 语音"
         conv.lastKind == "file" -> "📎 文件"
-        conv.lastText.isNotBlank() -> conv.lastText
+        conv.lastText.isNotBlank() && conv.lastText != "null" -> conv.lastText
+        conv.lastKind.isNotBlank() && conv.lastKind != "null" -> "[" + conv.lastKind + "]"
         else -> "还没有消息"
     }
 
