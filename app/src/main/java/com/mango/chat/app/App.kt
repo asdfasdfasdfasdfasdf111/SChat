@@ -276,7 +276,13 @@ fun MangoChat(deepLink: MutableState<String?>) {
                             }
                         }
                     },
-                    onLater = { if (!updateBusy) update = null },
+                    // 记住「已跳过的版本」：点了以后下次冷启动就不再弹同一个版本
+                    onLater = {
+                        if (!updateBusy) {
+                            local.putInt("skipped_version", pending.code)
+                            update = null
+                        }
+                    },
                 )
             }
         }
@@ -375,7 +381,10 @@ private fun LoginGate(
         }
         ChatService.start(context)
         val release = Updater.check() ?: return@LaunchedEffect
-        if (release.code > Updater.installedVersionCode(context)) onUpdate(release)
+        val installed = Updater.installedVersionCode(context)
+        // 用户点过「以后」的版本就别再弹了，否则每次冷启动都弹同一个版本。
+        val skipped = local.int("skipped_version", 0)
+        if (release.code > installed && release.code > skipped) onUpdate(release)
     }
 
     // Signing in opens the real conversation list; from then on the app polls for new messages

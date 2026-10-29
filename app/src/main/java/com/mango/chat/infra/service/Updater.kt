@@ -44,8 +44,15 @@ object Updater {
     private const val REPORT_BYTES = 64 * 1024
 
     fun installedVersionCode(context: Context): Int = runCatching {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        // longVersionCode 是 API 28 才有的。低版本上它抛 NoSuchMethodError，被 runCatching
+        // 吞掉后返回 0 —— 于是「服务端版本 > 0」永远成立，装到最新版还会一直提示更新。
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
     }.getOrDefault(0)
 
     /** 服务端没配 version 接口时返回 null —— 不是错误，就是没有更新。 */
