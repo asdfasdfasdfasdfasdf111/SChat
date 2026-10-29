@@ -12,8 +12,8 @@ android {
         applicationId = "com.mango.chat"
         minSdk = 21          // Android 5.0：Compose 和 AGP 能接受的最低值
         targetSdk = 36
-        versionCode = 38
-        versionName = "Beta 1.9"
+        versionCode = 39
+        versionName = "Beta 2.0"
     }
 
     buildTypes {
