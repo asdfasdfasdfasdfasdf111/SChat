@@ -137,6 +137,5 @@ class ChatStore(
     suspend fun removeFriend(userId: Int) = people.removeFriend(userId)
     suspend fun loadBlocks() = people.loadBlocks()
     suspend fun unblock(userId: Int) = people.unblock(userId)
-    fun ambient() = syncOps.ambient()
     fun reset() = syncOps.reset()
 }

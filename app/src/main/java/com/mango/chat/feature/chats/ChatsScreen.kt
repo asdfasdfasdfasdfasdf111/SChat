@@ -137,7 +137,6 @@ fun ChatsScreen(
     LaunchedEffect(store) {
         while (true) {
             delay(42_000)
-            store.ambient()
         }
     }
 }

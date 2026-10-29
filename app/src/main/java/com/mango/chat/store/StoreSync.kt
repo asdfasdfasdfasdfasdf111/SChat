@@ -369,18 +369,6 @@ class StoreSync(
     }
 
     // ---- ambient ---------------------------------------------------------------------------
-    fun ambient() {
-        if (s.remote) return
-        val candidates = s.chats.filter { !it.muted && it.id != s.activeChat }
-        val chat = candidates.randomOrNull() ?: return
-        val senderId = chat.memberIds.randomOrNull() ?: return
-        val text = Replies.ambient(s.seq.toInt())
-        val time = b.clock()
-        b.thread(chat.id).add(Message(s.nextId++, senderId, text, time))
-        val message = b.thread(chat.id).last()
-        b.bump(chat.id, message, unread = 1)
-        s.banner = Incoming(chat.id, chat.title, text, ++s.seq)
-    }
 
     // ---- reset -----------------------------------------------------------------------------
     fun reset() {

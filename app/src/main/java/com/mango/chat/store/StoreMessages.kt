@@ -22,7 +22,6 @@ class StoreMessages(private val b: StoreBase) {
         val message = Message(s.nextId++, "me", text, time, "today", Delivery.Sent)
         b.thread(chatId).add(message)
         b.bump(chatId, message)
-        scheduleReply(chatId, text)
     }
 
     fun sendPhoto(chatId: String) {
@@ -33,7 +32,6 @@ class StoreMessages(private val b: StoreBase) {
         )
         b.thread(chatId).add(message)
         b.bump(chatId, message)
-        scheduleReply(chatId, "photo")
     }
 
     fun sharePhoto(chatId: String, path: String, caption: String = "") {
@@ -43,7 +41,6 @@ class StoreMessages(private val b: StoreBase) {
         )
         b.thread(chatId).add(message)
         b.bump(chatId, message)
-        scheduleReply(chatId, "photo")
     }
 
     fun shareFile(chatId: String, path: String, name: String, size: Long) {
@@ -53,7 +50,6 @@ class StoreMessages(private val b: StoreBase) {
         )
         b.thread(chatId).add(message)
         b.bump(chatId, message)
-        scheduleReply(chatId, "file")
     }
 
     fun sendVoice(chatId: String) {
@@ -64,7 +60,6 @@ class StoreMessages(private val b: StoreBase) {
         )
         b.thread(chatId).add(message)
         b.bump(chatId, message)
-        scheduleReply(chatId, "voice")
     }
 
     /**
@@ -413,34 +408,4 @@ class StoreMessages(private val b: StoreBase) {
     }
 
     // ---- internals -------------------------------------------------------------------------
-    private fun scheduleReply(chatId: String, text: String) {
-        val chat = b.chat(chatId) ?: return
-        val responder = if (chat.isGroup) chat.memberIds.randomOrNull() ?: return else chat.memberIds.firstOrNull() ?: return
-        s.pending[chatId] = (s.pending[chatId] ?: 0) + 1
-        s.scope.launch {
-            try {
-                delay(560)
-                s.typing[chatId] = responder
-                delay(1250L + (0..850).random())
-                val index = s.replyIndex.getOrDefault(chatId, 0)
-                s.replyIndex[chatId] = index + 1
-                val reply = Replies.pick(text, index)
-                val time = b.clock()
-                val message = Message(s.nextId++, responder, reply, time)
-                b.thread(chatId).add(message)
-                // The receipt is the reply: until the other side answers, the message says sent.
-                val list = b.thread(chatId)
-                for (i in list.indices) {
-                    val m = list[i]
-                    if (m.fromMe && m.delivery == Delivery.Sent) list[i] = m.copy(delivery = Delivery.Read)
-                }
-                b.bump(chatId, message, unread = if (s.activeChat == chatId) 0 else 1)
-                if (s.activeChat != chatId) s.banner = Incoming(chatId, chat.title, reply, ++s.seq)
-            } finally {
-                val left = (s.pending[chatId] ?: 1) - 1
-                s.pending[chatId] = left
-                s.typing[chatId] = if (left > 0) responder else null
-            }
-        }
-    }
 }
