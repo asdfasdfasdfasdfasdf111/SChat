@@ -469,7 +469,7 @@ private fun PeopleSection(
 
         if (otherList.isNotEmpty()) {
             Text(
-                "站内其他用户 · ${otherList.size}",
+                "聊过但还没加好友 · ${otherList.size}",
                 color = colors.subtle,
                 fontFamily = MetroSemilight,
                 fontSize = 12.sp,
@@ -488,7 +488,7 @@ private fun PeopleSection(
         }
 
         if (friendList.isEmpty() && otherList.isEmpty()) {
-            Hint("还没有联系人，点下面的「新消息」搜索用户加好友。", Modifier.padding(vertical = 8.dp))
+            Hint("还没有联系人。点下面的「新消息」搜索用户，发好友申请。", Modifier.padding(vertical = 8.dp))
         }
 
         Spacer(Modifier.height(6.dp))
