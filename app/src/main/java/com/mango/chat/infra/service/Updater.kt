@@ -57,6 +57,13 @@ object Updater {
 
     /** 服务端没配 version 接口时返回 null —— 不是错误，就是没有更新。 */
     suspend fun check(): Release? {
+        // 优先用 boot 顺路带回来的版本信息：这台主机每个请求要 1 秒多，
+        // 启动时为了查个版本号再单独打一次请求是纯浪费。10 分钟内都算新鲜。
+        ChatApi.lastRelease?.let { r ->
+            if (System.currentTimeMillis() - r.at < 10 * 60 * 1000L) {
+                return Release(r.code, r.name, r.url, r.size, r.notes)
+            }
+        }
         val body = HPlus.call("GET", ChatApi.action("version"), null)
         if (body.isBlank()) return null
         val o = runCatching { JSONObject(body) }.getOrNull() ?: return null

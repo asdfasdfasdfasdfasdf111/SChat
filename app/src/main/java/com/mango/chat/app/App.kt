@@ -380,6 +380,12 @@ private fun LoginGate(
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         ChatService.start(context)
+        // 等 boot 落地（最多 8 秒）：版本信息会跟会话一起回来，省一次往返。
+        var waited = 0
+        while (!store.remote && waited < 8_000) {
+            delay(200)
+            waited += 200
+        }
         val release = Updater.check() ?: return@LaunchedEffect
         val installed = Updater.installedVersionCode(context)
         // 用户点过「以后」的版本就别再弹了，否则每次冷启动都弹同一个版本。

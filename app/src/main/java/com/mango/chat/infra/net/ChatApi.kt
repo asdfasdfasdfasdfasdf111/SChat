@@ -817,8 +817,25 @@ object ChatApi {
         val requests: List<FriendReq>,
         val remarks: Map<Int, String>,
         val blocks: List<Int>,
+        val friends: List<Member>,
+        val release: ReleaseInfo?,
         val errors: List<String>,
     )
+
+    /** 后端随 boot 一起带回来的版本信息。Updater 优先用它，省掉启动时的一次往返。 */
+    data class ReleaseInfo(
+        val code: Int,
+        val name: String,
+        val url: String,
+        val size: Long,
+        val notes: String,
+        val at: Long = System.currentTimeMillis(),
+    )
+
+    /** boot 拿到的版本信息放在这儿，Updater.check() 直接复用（超过 10 分钟才重新问）。 */
+    @Volatile
+    var lastRelease: ReleaseInfo? = null
+        private set
 
     suspend fun boot(since: Long): Boot? {
         val root = json(HPlus.call("GET", action("boot") + "&since=" + since, null))
@@ -847,10 +864,30 @@ object ChatApi {
             blocks = root.optJSONArray("blocks")?.let { arr ->
                 (0 until arr.length()).map { arr.optInt(it) }.filter { it > 0 }
             } ?: emptyList(),
+            friends = root.optJSONArray("friends")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val id = o.optInt("id")
+                    if (id <= 0) null
+                    else Member(id, o.optString("username"), o.optString("avatar"), false)
+                }
+            } ?: emptyList(),
+            release = root.optJSONObject("release")?.let { r ->
+                val code = r.optInt("versionCode", 0)
+                if (code <= 0) null
+                else ReleaseInfo(
+                    code = code,
+                    name = r.optString("versionName"),
+                    url = r.optString("url"),
+                    size = r.optLong("size"),
+                    notes = r.optString("notes"),
+                )
+            },
             errors = errors,
         ).also {
             lastSyncError = if (errors.isEmpty()) null else errors.joinToString("；")
             if (lastSyncError != null) Diag.error("boot", lastSyncError!!)
+            lastRelease = it.release
         }
     }
 

@@ -246,6 +246,10 @@ class StoreSync(
             applyMessages(boot.messages)
             people.applyRequests(boot.requests)
             people.applyRemarks(boot.remarks)
+            if (boot.friends.isNotEmpty()) {
+                people.applyFriends(boot.friends)
+                friendsLoaded = true
+            }
             s.loadError = if (boot.errors.isEmpty()) null else boot.errors.joinToString("；")
             if (s.loadError != null) Diag.error("boot", s.loadError!!)
             return
@@ -322,10 +326,15 @@ class StoreSync(
         }
     }
 
+    /** boot 已经把好友列表带回来了，就不用再为「联系人」标签单独发一个请求。 */
+    private var friendsLoaded = false
+
     /** 联系人目录按需加载：首屏不等它，进「联系人」页或需要选人的时候才拉。 */
     suspend fun ensureContacts(force: Boolean = false) {
         if (!s.remote) return
+        if (!force && friendsLoaded) return
         if (!force && s.contacts.isNotEmpty()) return
+        friendsLoaded = true
         // 这里必须用「真好友列表」，不能用全站用户目录：
         // 以前调 ChatApi.users()（空查询返回所有注册用户），于是每个人一注册/登录，
         // 就会出现在所有人的联系人里 —— 用户看到的就是「所有人默认都是我好友、还删不掉」。

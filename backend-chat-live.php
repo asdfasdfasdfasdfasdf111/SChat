@@ -46,11 +46,11 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 47,
-        'versionName' => 'Beta 2.8',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.8.apk.bin',
-        'size'        => 7999446,
-        'notes'       => "· 冷启动实测 12.1 秒 → 2.6 秒，少发了 4 个请求\n· 后端新增 boot / poll 聚合接口：一次拿全会话 + 消息 + 好友申请 + 备注 + 拉黑\n· 轮询改成自适应间隔（按实测耗时的 2 倍，3–20 秒），不再死等 3 秒排队\n· 修：remark / report 两张表只在对应接口里建，别处引用会 500（和上次 chat_blocks 同类）\n· 新增 tools/ui-vocab.py：量出界面 65% 的调用点可机械转译，为跨端生成做准备",
+        'versionCode' => 48,
+        'versionName' => 'Beta 2.9',
+        'url'         => 'backend/uploads/attachments/SChat-bate2.9.apk.bin',
+        'size'        => 8001219,
+        'notes'       => "· 冷启动再省一个往返：好友列表和版本信息并进 boot（原来还要单独发 friends 和 version）\n· Windows Phone 端：启动从 3 个请求降到 1 个；修掉轮询每轮发两次 sync 的浪费\n· 联系人标签打开不再触发额外请求（boot 已带回好友）",
     ]);
 }
 
@@ -1236,9 +1236,26 @@ if ($action === 'boot') {
         $st = $pdo->prepare('SELECT blocked_id FROM chat_blocks WHERE user_id = ?');
         $st->execute([$uid]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $out['blocks'][] = (int) $r['blocked_id'];
+
+        // 好友列表：客户端「联系人」标签一打开就要它，以前是另发一个请求。
+        $st = $pdo->prepare(
+            "SELECT u.id, u.username, u.avatar
+             FROM chat_friends f JOIN users u ON u.id = f.friend_id
+             WHERE f.user_id = ? ORDER BY u.username ASC LIMIT 500");
+        $st->execute([$uid]);
+        $out['friends'] = $st->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable $e) {
         $out['extra_error'] = $e->getMessage();
     }
+    // 版本信息一起带回去：客户端启动时本来要单独打一次 action=version。
+    // 这段不查库，跟在上面的数据库工作后面几乎不增加成本。
+    $out['release'] = [
+        'versionCode' => 48,
+        'versionName' => 'Beta 2.9',
+        'url'         => 'backend/uploads/attachments/SChat-bate2.9.apk.bin',
+        'size'        => 8001219,
+        'notes'       => '',
+    ];
     json_out($out);
 }
 
