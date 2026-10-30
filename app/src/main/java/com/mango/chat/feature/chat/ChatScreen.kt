@@ -2,6 +2,7 @@ package com.mango.chat.feature.chat
 
 import com.mango.chat.store.ChatStore
 import com.mango.chat.UiSpec
+import com.mango.chat.ui.AvatarLoader
 
 import java.io.File
 import androidx.core.content.FileProvider
@@ -945,16 +946,20 @@ private fun PhotoBody(message: Message, ink: Color, onFetch: () -> Unit) {
     var bitmap by remember(message.path) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var loading by remember(message.path) { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
 
     LaunchedEffect(message.path) {
         if (message.path.isBlank()) return@LaunchedEffect
         loading = true
+        // 按显示尺寸（210dp）降采样：以前按原图 1600px 整张解，一张就要 7.7 MB
+        val targetPx = (210f * density.density).toInt().coerceAtLeast(160)
         bitmap = withContext(kotlinx.coroutines.Dispatchers.IO) {
             if (message.path.startsWith("/")) {
-                runCatching { BitmapFactory.decodeFile(message.path)?.asImageBitmap() }.getOrNull()
+                val bytes = runCatching { java.io.File(message.path).readBytes() }.getOrNull()
+                bytes?.let { AvatarLoader.decodeTo(it, targetPx)?.asImageBitmap() }
             } else {
                 val bytes = HPlus.fetchBytes(message.path) ?: return@withContext null
-                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                AvatarLoader.decodeTo(bytes, targetPx)?.asImageBitmap()
             }
         }
         loading = false

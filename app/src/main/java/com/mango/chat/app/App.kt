@@ -421,6 +421,9 @@ private fun LoginGate(
                 onSignOut()
                 return@LaunchedEffect
             }
+            // 把游标落盘：前台服务（后台收消息）重启时接着这个位置拉，
+            // 不然它每次都要 sync(0) 把历史重拉一遍 —— 那是一次完整的往返。
+            local.putString("sync_cursor", store.lastMsgId.toString())
             val spent = (System.nanoTime() - t0) / 1_000_000
             delay((spent * 2).coerceIn(3_000L, 20_000L))
         }

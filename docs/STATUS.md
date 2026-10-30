@@ -1,7 +1,7 @@
 # 当前状态卡（一页看完）
 
 > 给新对话 / 新 agent 的唯一入口。读完这页 + `~/.dsh/skills/schat-project/SKILL.md` 就能接手。
-> 最后更新：Beta 2.9（versionCode 48）
+> 最后更新：Beta 3.0（versionCode 49）
 
 ## 一句话
 
@@ -12,10 +12,10 @@ Windows Phone 端（WinUI 3）是独立的第二实现，功能是 Android 的�
 
 | 项 | 值 |
 |---|---|
-| 线上版本 | versionCode **48** / `Beta 2.9`，APK **8,001,219 B** |
-| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate2.9.apk.bin` |
+| 线上版本 | versionCode **49** / `Beta 3.0`，APK **8,007,759 B** |
+| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate3.0.apk.bin` |
 | 工程 | `/Users/apple/Downloads/111/mangochat` |
-| 服务端权威副本 | `<工程>/backend-chat-live.php`（**65,919 B**）→ 部署为 `touch.php` |
+| 服务端权威副本 | `<工程>/backend-chat-live.php`（**66,028 B**）→ 部署为 `touch.php` |
 | 编译 | `JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home ./gradlew :app:assembleRelease` |
 | 部署 | `python3 /tmp/deploy.py`（FTP `ftpupload.net` → `/h-plus.gt.tc/htdocs/`，自动回读比对） |
 | 调接口 | `python3 /tmp/api.py "<url>"`（自动解慢速 AES 挑战，**别用裸 curl**） |
@@ -70,6 +70,19 @@ Android 六层：`core / store / infra / ui / feature / app`（靠包分层，�
 抖动最大见过 19 秒。所以：**SQL 和 DDL 优化在这台免费主机上量不出来**，
 端点里的工作量完全淹没在每请求固定开销（TLS + PHP 进程 + MySQL 连接）里。
 唯一有意义的优化是**减少请求数**和**减少感知等待**。
+
+已做（Beta 3.0）：继续攻「少发请求」和「少占内存」，全部实测：
+
+| 改动 | 前后 | 怎么量的 |
+|---|---|---|
+| 前台不再双轮询（界面和服务各拉一遍） | 60 秒 **29 → 8** 次请求（-72%） | 临时计数日志 + 服务的「已跳过 N 次」 |
+| 服务重启接着界面游标（不再 `sync(0)`） | 每次启动省 1 次往返 | 代码路径 |
+| 头像：IO 解码 + 按显示尺寸降采样 + 内存 LRU + 磁盘缓存 | Native 堆 **18.7 → 14.5 MB**（-22%） | 旧/新 APK 各 3 次采样的中位数 |
+| 聊天图片按显示尺寸降采样 | 单张 7.7 MB → 约 1.2 MB | 尺寸推算 + 同上 |
+
+> PSS 中位数 51.4 → 47.2 MB，但两组区间有重叠，**不当作结论**；
+> `gfxinfo` 的 janky 比例波动太大（模拟器软渲染），也不当作结论。
+> 只把 3/3 一致、成因明确的 Native 堆记成有效收益。
 
 已做（Beta 2.9）：把还能省的两处也并进 boot —— 好友列表（「联系人」标签一打开本来要单独拉）
 和版本信息（启动时本来要单独查一次）。**Android 冷启动请求数 5 → 3 → 1**。

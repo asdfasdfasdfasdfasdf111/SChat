@@ -46,11 +46,11 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 48,
-        'versionName' => 'Beta 2.9',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.9.apk.bin',
-        'size'        => 8001219,
-        'notes'       => "· 冷启动再省一个往返：好友列表和版本信息并进 boot（原来还要单独发 friends 和 version）\n· Windows Phone 端：启动从 3 个请求降到 1 个；修掉轮询每轮发两次 sync 的浪费\n· 联系人标签打开不再触发额外请求（boot 已带回好友）",
+        'versionCode' => 49,
+        'versionName' => 'Beta 3.0',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.0.apk.bin',
+        'size'        => 8007759,
+        'notes'       => "· 前台不再双轮询：界面和服务各拉一遍导致请求翻倍，实测 60 秒 29 → 8 次（-72%）\n· 服务重启接着界面的游标，不再 sync(0) 重拉历史（省一次完整往返）\n· 头像：IO 线程解码 + 按显示尺寸降采样 + 内存 LRU + 磁盘缓存；Native 堆 18.7MB → 14.5MB（-22%）\n· 聊天图片按显示尺寸降采样，一张从 7.7MB 降到约 1.2MB",
     ]);
 }
 
@@ -1250,10 +1250,10 @@ if ($action === 'boot') {
     // 版本信息一起带回去：客户端启动时本来要单独打一次 action=version。
     // 这段不查库，跟在上面的数据库工作后面几乎不增加成本。
     $out['release'] = [
-        'versionCode' => 48,
-        'versionName' => 'Beta 2.9',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.9.apk.bin',
-        'size'        => 8001219,
+        'versionCode' => 49,
+        'versionName' => 'Beta 3.0',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.0.apk.bin',
+        'size'        => 8007759,
         'notes'       => '',
     ];
     json_out($out);

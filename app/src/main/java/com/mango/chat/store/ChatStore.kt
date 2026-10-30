@@ -44,6 +44,9 @@ class ChatStore(
         set(value) { state.myName = value }
     val remote: Boolean get() = state.remote
 
+    /** 当前同步游标。前台服务用它续上进度，避免每次重启都从 0 重拉一遍。 */
+    val lastMsgId: Long get() = state.lastMsgId
+
     /** 消息没拉到的原因（null = 正常）。空态用它区分「真没有」和「没拉到」。 */
     val loadError: String? get() = state.loadError
 

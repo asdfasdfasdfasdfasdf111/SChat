@@ -141,9 +141,18 @@ class ChatService : Service() {
     private suspend fun poll() {
         var last = 0L
         var me = 0
-        ChatApi.sync(0)?.forEach { last = maxOf(last, it.id) }
-        android.util.Log.d("ChatService", "开始轮询，历史游标 last=$last")
+        // 游标优先用界面临走前落盘的那个：以前一律 sync(0)，等于每次服务启动
+        // 都把最古早的 500 条重拉一遍 —— 在这台服务器上就是白白多一次往返（1 秒多）。
+        last = local.string("sync_cursor", "0").toLongOrNull() ?: 0L
+        if (last <= 0L) {
+            ChatApi.sync(0)?.forEach { last = maxOf(last, it.id) }
+            android.util.Log.d("ChatService", "服务先起：从 0 摸一次历史，last=$last")
+        } else {
+            android.util.Log.d("ChatService", "接着界面的游标 last=$last")
+        }
         var tick = 0
+        var interval = 3_000L
+        var skipped = 0
         while (true) {
             // 每 30 秒确认一次自己还在做种（端口可能被系统回收），后台也不停
             if (tick++ % 10 == 0) keepSeeding()
@@ -158,17 +167,29 @@ class ChatService : Service() {
             // myUid 要能重试：服务刚起来时网络/登录态可能还没就绪，
             // 取不到就一直是 0，那样会把所有消息当成「别人的」或者全跳过。
             if (me <= 0) me = ChatApi.me()?.first ?: 0
-            if (!appVisible) drainPrefetch(java.io.File(getFilesDir(), "media"))
+            // 前台时**界面自己**每 3–20 秒拉一次，服务不要再拉一遍。
+            // 以前两个轮询器各发一次 sync，请求数直接翻倍 —— 这台服务器一次要 1 秒多，
+            // 而且前台本来也不弹通知（见下面的 appVisible continue），这次拉纯属白费。
+            if (appVisible) {
+                skipped++
+                if (skipped % 20 == 1) {
+                    android.util.Log.d("ChatService", "前台不轮询（界面自己拉），已跳过 $skipped 次")
+                }
+                delay(interval)
+                continue
+            }
+
+            drainPrefetch(java.io.File(getFilesDir(), "media"))
             // 自适应间隔：单请求实测 1.1–6 秒，固定 3 秒只会一直排队（还会耗电）。
-            // 前台按耗时 2 倍、最少 3 秒；后台再放宽一倍。
             val t0 = System.nanoTime()
             val msgs = ChatApi.sync(last) ?: run {
                 delay(15_000)
                 null
             } ?: continue
             val spent = (System.nanoTime() - t0) / 1_000_000
-            val base = (spent * 2).coerceIn(3_000L, 20_000L)
-            delay(if (appVisible) base else base * 2)
+            interval = (spent * 2).coerceIn(3_000L, 20_000L)
+            // 后台本来就该慢一点，省电
+            delay(interval * 2)
             if (msgs.isNotEmpty()) {
                 android.util.Log.d("ChatService", "拉回 ${msgs.size} 条，me=$me appVisible=$appVisible")
             }
