@@ -44,6 +44,9 @@ class ChatStore(
         set(value) { state.myName = value }
     val remote: Boolean get() = state.remote
 
+    /** 消息没拉到的原因（null = 正常）。空态用它区分「真没有」和「没拉到」。 */
+    val loadError: String? get() = state.loadError
+
     // ---- 记忆 / 查找（原样转发给 StoreBase） ----------------------------------------------
     fun contact(id: String): Contact = base.contact(id)
     fun chat(id: String): Chat? = base.chat(id)
@@ -123,6 +126,7 @@ class ChatStore(
     suspend fun startSession(fallbackUid: Int) = syncOps.startSession(fallbackUid)
     suspend fun ensureContacts(force: Boolean = false) = syncOps.ensureContacts(force)
     suspend fun pollOnce(full: Boolean = false) = syncOps.pollOnce(full)
+    suspend fun reload() = syncOps.reload()
     fun openDirect(contactId: String, onOpen: (String) -> Unit) = syncOps.openDirect(contactId, onOpen)
     /**
      * 聊天界面上翻：往会话头部再插一页更早的消息（每页 50 条）。

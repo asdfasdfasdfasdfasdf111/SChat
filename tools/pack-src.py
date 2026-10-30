@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+打源码包（Android / Windows Phone 各一份）。
+
+用 Python 的 zipfile 而不是命令行 zip，是因为 macOS 自带的 `zip` 和 `ditto`
+都不会给中文文件名打 UTF-8 标志位（general purpose bit 11），
+在 Windows 上解压会变成 µ║ÉτáüΦ»┤µÿÄ.md 这种乱码。
+Python 遇到非 ASCII 名字会自动写 UTF-8 并置位，Windows 10+ 能正确识别。
+
+用法：
+    python3 tools/pack-src.py            # 打两个包到 ~/Downloads
+    python3 tools/pack-src.py --android  # 只打 Android
+"""
+import os
+import sys
+import time
+import pathlib
+import zipfile
+
+HOME = pathlib.Path.home()
+DOWNLOADS = HOME / "Downloads"
+
+ANDROID_ROOT = DOWNLOADS / "111" / "mangochat"
+ANDROID_OUT = DOWNLOADS / "SChat-Android-src.zip"
+ANDROID_EXCLUDE_DIRS = {".git", "build", ".gradle", ".idea", ".kotlin", "captures"}
+ANDROID_EXCLUDE_DIR_NAMES = {"build"}  # 任意层级的 build/（app/build、顶层 build）
+ANDROID_EXCLUDE_FILES = {".DS_Store", "local.properties.bak"}
+ANDROID_EXCLUDE_SUFFIX = (".log", ".hprof", ".iml")
+
+WP_ROOT = DOWNLOADS / "SChat-WP"
+WP_OUT = DOWNLOADS / "SChat-WP-src.zip"
+WP_EXCLUDE_DIRS = {"bin", "obj", "publish", ".vs"}
+WP_EXCLUDE_FILES = {".DS_Store", "build.log"}
+
+
+def add_file(zf: zipfile.ZipFile, path: pathlib.Path, arcname: str) -> None:
+    # 固定时间戳，同一份源码打两次得到同样的包（可复现）
+    zi = zipfile.ZipInfo(arcname, date_time=time.localtime(path.stat().st_mtime)[:6])
+    zi.compress_type = zipfile.ZIP_DEFLATED
+    zi.external_attr = (0o644 & 0xFFFF) << 16
+    with open(path, "rb") as f:
+        zf.writestr(zi, f.read())
+
+
+def walk(root: pathlib.Path, skip_dirs, skip_files, skip_suffix, prefix: str):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in skip_dirs and not d.endswith(".xcodeproj")
+        )
+        for name in sorted(filenames):
+            if name in skip_files or name.endswith(skip_suffix):
+                continue
+            full = pathlib.Path(dirpath) / name
+            rel = full.relative_to(root)
+            yield full, f"{prefix}/{rel.as_posix()}"
+
+
+def pack_android() -> pathlib.Path:
+    if ANDROID_OUT.exists():
+        ANDROID_OUT.unlink()
+    n = 0
+    with zipfile.ZipFile(ANDROID_OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for full, arc in walk(ANDROID_ROOT, ANDROID_EXCLUDE_DIRS, ANDROID_EXCLUDE_FILES,
+                              ANDROID_EXCLUDE_SUFFIX, "mangochat"):
+            add_file(zf, full, arc)
+            n += 1
+    print(f"  {ANDROID_OUT}  {ANDROID_OUT.stat().st_size/1e6:.2f} MB  {n} 个文件")
+    return ANDROID_OUT
+
+
+def pack_wp() -> pathlib.Path:
+    if WP_OUT.exists():
+        WP_OUT.unlink()
+    n = 0
+    with zipfile.ZipFile(WP_OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        # SChat/ 子目录用前缀 SChat-WP/ 保持和 Android 包同构
+        for full, arc in walk(WP_ROOT / "SChat", WP_EXCLUDE_DIRS, WP_EXCLUDE_FILES,
+                              (".log",), "SChat-WP/SChat"):
+            add_file(zf, full, arc)
+            n += 1
+        for name in ("build.cmd", "agent.ps1", "README.md", "SOURCE-NOTES.md"):
+            p = WP_ROOT / name
+            if p.exists():
+                add_file(zf, p, f"SChat-WP/{name}")
+                n += 1
+    print(f"  {WP_OUT}  {WP_OUT.stat().st_size/1e6:.3f} MB  {n} 个文件")
+    return WP_OUT
+
+
+def verify(path: pathlib.Path) -> bool:
+    """确认每个非 ASCII 文件名都置了 UTF-8 标志位。"""
+    ok = True
+    with zipfile.ZipFile(path) as zf:
+        for info in zf.infolist():
+            if any(ord(c) > 127 for c in info.filename) and not (info.flag_bits & 0x800):
+                print(f"  !! 未置 UTF-8 位：{info.filename}")
+                ok = False
+        bad = zf.testzip()
+        if bad:
+            print(f"  !! 坏条目：{bad}")
+            ok = False
+    return ok
+
+
+def main() -> int:
+    only = "--android" in sys.argv
+    print("打包源码：")
+    targets = [pack_android] if only else [pack_android, pack_wp]
+    for fn in targets:
+        out = fn()
+        print("   校验:", "OK" if verify(out) else "FAIL")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

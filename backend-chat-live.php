@@ -46,25 +46,32 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 44,
-        'versionName' => 'Beta 2.5',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.5.apk.bin',
-        'size'        => 7979736,
-        'notes'       => "· 官方论坛做成 App 内页面：帖子列表、正文、回复、发帖，不用再跳浏览器\n· 论坛页有刷新按钮，可切换 热门 / 最新\n· 顶部标签栏可循环滑动\n· 头像：个人资料页点一下头像就能换（含裁剪）\n· 修复：0 个会话｜名字显示 you｜会话预览 null",
+        'versionCode' => 46,
+        'versionName' => 'Beta 2.7',
+        'url'         => 'backend/uploads/attachments/SChat-bate2.7.apk.bin',
+        'size'        => 7995123,
+        'notes'       => "· 修复：所有会话点进去都显示「还没有消息」——服务端 sync 接口整条 500\n· 原因：chat_blocks 表只在 action=setup 里建，老库里从来没有它，而 sync 的 SQL 里有 NOT IN (SELECT blocked_id FROM chat_blocks …)，表不存在就整条查询抛错\n· 现在改成缺表自愈；拉取失败时界面显示「载入失败＋原因＋重试」，不再假装没有消息\n· 顺带修好黑名单、好友等引用同一批表的接口",
     ]);
 }
 
 $pdo = db();
 if (!$pdo) { json_out(['error' => '数据库不可用'], 500); }
 
+// 缺表自愈：老库里只有 setup 跑过的那几张表，后来加的表从没被创建，
+// 引用它们的接口会整条 500（「列表有预览、点进去没消息」就是这个）。
+chat_boot($pdo);
+
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-// 一次性建表（IF NOT EXISTS，重复跑无害）。主机会挡新上传的 .php，所以表也在这里建，
-// 免得为了一个 CREATE TABLE 再去开 phpMyAdmin。
-if ($action === 'setup') {
-    if (($_GET['key'] ?? '') !== 'schat-setup-2026-10-21') {
-        json_out(['error' => '无效的 key'], 403);
-    }
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
+/**
+ * 保证所有 chat_* 表和列都在。
+ *
+ * 原来这些 CREATE TABLE 只写在 `action=setup` 里，跑过一次 setup 就再没人执行。
+ * 后来加的表（chat_blocks / chat_admins …）在老库里从来没有被创建，引用它们的接口直接 500 ——
+ * 「会话列表有预览、点进去一条消息都没有」就是这么来的。
+ * 所以改成幂等函数：既能被 setup 调用，也能在查询失败时自愈重试一次。
+ */
+function chat_ensure_schema(PDO $pdo): void {
+$pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
       id INT AUTO_INCREMENT PRIMARY KEY,
       kind ENUM('direct','group') NOT NULL DEFAULT 'direct',
       title VARCHAR(64) NOT NULL DEFAULT '',
@@ -191,7 +198,33 @@ if ($action === 'setup') {
       created_at DATETIME NOT NULL,
       KEY conv_id_id (conv_id, id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'setup' => 'done']);
+}
+
+/**
+ * 每个请求开头调一次：用一个最便宜的哨兵查询判断 schema 齐不齐，缺就补。
+ * chat_blocks 是最晚加进 setup 的表之一，正好当哨兵 —— 它在，别的也基本都在。
+ */
+function chat_boot(PDO $pdo): void {
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+    try {
+        $pdo->query('SELECT 1 FROM chat_blocks LIMIT 1');
+        return;
+    } catch (Throwable $e) {
+        // 缺表，往下补
+    }
+    chat_ensure_schema($pdo);
+}
+
+// 一次性建表（IF NOT EXISTS，重复跑无害）。主机会挡新上传的 .php，所以表也在这里建，
+// 免得为了一个 CREATE TABLE 再去开 phpMyAdmin。
+if ($action === 'setup') {
+    if (($_GET['key'] ?? '') !== 'schat-setup-2026-10-21') {
+        json_out(['error' => '无效的 key'], 403);
+    }
+    chat_ensure_schema($pdo);
+    json_out(['ok' => true, 'build' => 'chat-2026-10-22', 'setup' => 'done']);
 }
 
 // 自测：存一块 → 读回比对 → 删掉
@@ -1135,9 +1168,15 @@ if ($action === 'sync') {
         $sql .= ' AND m.id > ? ORDER BY m.id ASC LIMIT 500';
         $args[] = $since;
     }
-    $st = $pdo->prepare($sql);
-    $st->execute($args);
-    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    try {
+        $st = $pdo->prepare($sql);
+        $st->execute($args);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        // 别再让客户端只能干显示「没有任何消息」——把原因带回去，
+        // 客户端会把它记进诊断日志，用户一键就能发给我们。
+        json_out(['error' => '读取消息失败', 'db' => $e->getMessage(), 'sql' => $sql], 500);
+    }
     if ($before > 0) {
         $rows = array_reverse($rows);
     }

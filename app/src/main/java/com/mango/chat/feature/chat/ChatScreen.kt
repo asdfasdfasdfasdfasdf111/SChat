@@ -91,6 +91,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.sp
@@ -323,7 +324,11 @@ fun ChatScreen(
 
         Box(Modifier.weight(1f)) {
             if (rows.isEmpty() && !typing) {
-                EmptyConversation(chat)
+                EmptyConversation(
+                    chat = chat,
+                    error = store.loadError,
+                    onRetry = { scope.launch { store.reload() } },
+                )
             }
             LazyColumn(
                 state = listState,
@@ -650,23 +655,51 @@ private fun AnnouncementStrip(chat: Chat, onOpenInfo: (String) -> Unit) {
 }
 
 @Composable
-private fun EmptyConversation(chat: Chat) {
+private fun EmptyConversation(
+    chat: Chat,
+    error: String? = null,
+    onRetry: () -> Unit = {},
+) {
     val colors = MetroTheme.colors
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                "还没有消息",
-                color = colors.subtle,
-                fontFamily = MetroSemilight,
-                fontSize = 23.sp
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (chat.isGroup) "跟大家打个招呼" else "跟 ${chat.title.substringBefore(' ')} 打个招呼",
-                color = colors.dim,
-                fontFamily = MetroRegular,
-                fontSize = 14.sp
-            )
+            if (error == null) {
+                Text(
+                    "还没有消息",
+                    color = colors.subtle,
+                    fontFamily = MetroSemilight,
+                    fontSize = 23.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (chat.isGroup) "跟大家打个招呼" else "跟 ${chat.title.substringBefore(' ')} 打个招呼",
+                    color = colors.dim,
+                    fontFamily = MetroRegular,
+                    fontSize = 14.sp
+                )
+            } else {
+                // 关键区别：拉取失败 ≠ 没有消息。以前两者都是「还没有消息」，
+                // 结果服务端整条查询 500 了好几个小时，从界面上完全看不出来。
+                Text(
+                    "载入失败",
+                    color = colors.subtle,
+                    fontFamily = MetroSemilight,
+                    fontSize = 23.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    error,
+                    color = colors.dim,
+                    fontFamily = MetroRegular,
+                    fontSize = 13.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                )
+                Spacer(Modifier.height(14.dp))
+                MetroButton("重试") { onRetry() }
+            }
         }
     }
 }

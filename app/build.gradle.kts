@@ -12,14 +12,25 @@ android {
         applicationId = "com.mango.chat"
         minSdk = 21          // Android 5.0：Compose 和 AGP 能接受的最低值
         targetSdk = 36
-        versionCode = 44
-        versionName = "Beta 2.5"
+        versionCode = 46
+        versionName = "Beta 2.7"
+    }
+
+    // 签名密钥随项目一起分发（keystore/debug.keystore），
+    // 这样解开源码包编出来的 APK 签名与已发布版本一致，可以直接覆盖升级。
+    signingConfigs {
+        create("bundled") {
+            storeFile = file("../keystore/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         release {
             // Beta builds are signed with the debug key so they can be sideloaded directly.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("bundled")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

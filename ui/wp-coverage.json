@@ -1,0 +1,50 @@
+{
+  "_comment": "Windows Phone 端「我实现了哪些」。由人维护（因为实现程度没法自动判断），tools/gen-wp.py 拿它和 Android 源码对差，差集写进 SChat/GAPS.md 并以退出码报出来。加了 Android 页面/接口，就在这里补一行，否则一条命令会红。",
+  "routes": {
+    "chats": "MainPage（最近 pivot）",
+    "new": "MainPage（联系人 pivot 里点人）",
+    "create": "MainPage（新建群按钮）",
+    "search": null,
+    "requests": null,
+    "me": "ProfilePage",
+    "settings": "SettingsPage",
+    "thread": "ChatPage",
+    "info": "ChatPage（群信息覆盖层）",
+    "post": null,
+    "login": "LoginPage",
+    "people": "MainPage（联系人 pivot）",
+    "feed": "MainPage（动态 pivot）",
+    "hot": "MainPage（公共频道 pivot）"
+  },
+  "actions": [
+    "chats",
+    "me",
+    "sync",
+    "send",
+    "start",
+    "friends",
+    "requests",
+    "accept",
+    "decline",
+    "find",
+    "request",
+    "hot",
+    "posts",
+    "post",
+    "like",
+    "comment",
+    "group",
+    "recall",
+    "setbg",
+    "upload",
+    "version"
+  ],
+  "known_unsupported": [
+    "图片裁切（Android ui/CropDialog.kt）—— Windows 端发图不裁剪",
+    "本地消息持久化（Android infra/store/MessageStore.kt 手写 SQLite）—— Windows 端只有 Storage 里的游标",
+    "系统通知（Android infra/service/ChatService.kt 前台服务）",
+    "自动更新（Android infra/service/Updater.kt）—— Windows 端只做到「查版本」，不下载安装",
+    "诊断日志（Android infra/Diag.kt）",
+    "分块传输 / 做种（Android infra/transfer/*）"
+  ]
+}

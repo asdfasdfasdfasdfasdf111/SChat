@@ -1,50 +1,98 @@
 # 当前状态卡（一页看完）
 
-> 给新对话/新 agent 的唯一入口。读完这页 + `~/.dsh/skills/schat-project/SKILL.md` 就能接手。
+> 给新对话 / 新 agent 的唯一入口。读完这页 + `~/.dsh/skills/schat-project/SKILL.md` 就能接手。
+> 最后更新：Beta 2.7（versionCode 46）
 
 ## 一句话
 
-SChat（H+ 论坛的聊天客户端）已在线上运行，Android v30，服务端 `touch.php`。
-代码 9,780 行平铺在一个包里，**正在准备模块化重构**。
+SChat（H+ 论坛的聊天客户端）在线上运行。Android 端已完成六层重构并持续加功能；
+Windows Phone 端（WinUI 3）是独立的第二实现，功能是 Android 的子集。
 
 ## 关键事实
 
 | 项 | 值 |
 |---|---|
-| 线上版本 | versionCode **30**（`/Users/apple/Desktop/SChat-Beta1.0.apk`，7,903,088 B） |
+| 线上版本 | versionCode **46** / `Beta 2.7`，APK **7,995,123 B** |
+| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate2.7.apk.bin` |
 | 工程 | `/Users/apple/Downloads/111/mangochat` |
-| 服务端权威副本 | `<工程>/backend-chat-live.php`（43,860 B）→ 部署为 `touch.php` |
+| 服务端权威副本 | `<工程>/backend-chat-live.php`（**61,726 B**）→ 部署为 `touch.php` |
 | 编译 | `JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home ./gradlew :app:assembleRelease` |
-| 部署 | FTP `ftpupload.net` → `/h-plus.gt.tc/htdocs/`，**必须回读比对** |
+| 部署 | `python3 /tmp/deploy.py`（FTP `ftpupload.net` → `/h-plus.gt.tc/htdocs/`，自动回读比对） |
+| 调接口 | `python3 /tmp/api.py "<url>"`（自动解慢速 AES 挑战，**别用裸 curl**） |
 | 凭据 | `~/.schat_ftp` |
-| 测试账号 | `swim111` / `asd123` |
+| 测试账号 | `swim111` / `asd123`（uid=1，服务端 7 个会话） |
+| 源码交付 | `python3 tools/pack-src.py` → `~/Downloads/SChat-Android-src.zip` + `SChat-WP-src.zip` |
 
-## 已上线功能（25 项）
+## 代码规模
 
-登录 · 会话 · 收发 · 后台服务+锁屏通知 · 自动更新（分块下载）· 好友申请/号码/搜索 ·
-动态（发/赞/评/配图裁剪）· 语音 · 群管理（改名/公告/踢人/转让/退群）· 撤回 ·
-聊天背景 · 公共频道 · 图片压缩(1600px/85) + 内联 + 全屏预览 · 文件分块中转（服务器不长期存）·
-上传进度 · 草稿 · 原图/压缩二选一 · 引用回复 · @提及 · 拉黑 · 消息幂等 · 失败重试 · 无网络横幅 · 做种
+| 端 | 语言 / UI 栈 | 文件 | 行数 |
+|---|---|---|---|
+| Android | Kotlin + Jetpack Compose | 50 个 `.kt` | 12,571 |
+| Windows | C# + XAML（WinUI 3） | 5 个 Page | 2,476 |
 
-## 进行中
+Android 六层：`core / store / infra / ui / feature / app`（靠包分层，没有 Gradle 多模块，没有 DI 容器）。
+`MainActivity.kt` 故意留在包根 —— `infra/service/ChatService.kt` 硬编码了 `import com.mango.chat.MainActivity`。
 
-- **功能子代理**（后台，id `fa7d72f4`）：备注名 / 群文件列表 / 群管理员界面 / 服务端搜索
-- **只读侦察子代理**（后台，id `dcdec098`）：产出 `Data.kt` 的拆分地图（带行号）
+## 已上线功能（Android）
 
-## 下一步（顺序不能变）
+登录注册 · 会话列表 + 搜索 · 收发文字/图片/文件 · 语音消息 · 长按撤回 · 聊天背景 ·
+群管理（改名/公告/加人/踢人/转让/解散/全员禁言）· 建群 · 好友申请 · 拉黑 · 举报 · 备注名 ·
+动态（发/赞/评/配图裁剪）· **公共频道** · **官方论坛 App 内页面**（列表/热门最新/发帖/详情/评论/刷新）·
+**Pivot 循环滑动** · 后台服务 + 锁屏通知 · 自动更新（分块下载 + 跳过版本记忆）·
+本地消息持久化（手写 SQLite）· 诊断日志 · 缓存淘汰（150 MB 上限 LRU）· 分块中转 + 做种
 
-1. 功能子代理报完 → 主代理看 diff、亲跑编译 + ping、统一 commit
-2. **P0**：`git init` + 基线提交 + tag `pre-refactor-v30`（没有它不许动代码）
-3. 侦察报告回来 → 逐条打开行号核实 → 细化拆分地图
-4. 派重构子代理走 P1→P2→P3→P4（见 `REFACTOR_PLAN.md`），每阶段验收+提交
+## Windows Phone 端现状
 
-## 明确不做
+**已做**：登录 · 最近 · 公共频道 · 联系人 · 动态 · 我 · 聊天页（文字/图片/文件/语音/撤回/背景）·
+群管理 · 建群 · 官方论坛内页 · 循环 Pivot。
 
-多人分块上传调度、跨网络手机互传（需 TURN 中继，免费主机做不到）、
-DI 容器、Gradle 多模块、UI 代码生成器。
+**没做**：搜索页 · 好友请求 · 图片裁切 · 系统通知 · 本地持久化 · 自动更新 · 黑名单/举报/备注 ·
+诊断日志 · 动态详情页（`UiSpec.cs` 里留了 `PostPage` 路由名，页面还没建）。
 
-## 三份必读文档
+**跨平台是一条命令**：`./tools/sync-all.sh` 会把能机械翻的四层（样式数字、路由清单、接口清单、界面文案）
+从 Android 源码同步到 WP，并把翻不了的写进 `SChat-WP/SChat/GAPS.md` 点名。
+现在 WP 缺 3 个页面（search / requests / post）、16 个接口。
 
-- `~/.dsh/skills/schat-project/SKILL.md` —— 环境、部署、**8 个坑**、委派契约模板
-- `docs/REFACTOR_PLAN.md` —— 五阶段重构计划与验收标准
-- `docs/NEXT-SESSION.md` —— 详细的交接说明
+两端共享的**只有** `ui/screens.json` 经 `tools/gen-ui.py` 生成的常量文件（45 行）：
+强调色、底色、五个 Pivot 标题、字号、行高、头像尺寸、气泡配色、版本号。
+**布局代码是各写各的**，不存在「同一份 UI 代码两端通用」。
+
+## 这一版（Beta 2.7）改了什么
+
+**修「所有会话点进去都显示还没有消息」**（这是线上真实的阻塞级 bug）。
+
+根因：`chat_blocks` 这张表只写在 `action=setup` 里，而 setup 只在最初跑过一次。
+后来加的这张表在老库里从来不存在，可 `action=sync` 的 SQL 里有一个
+`NOT IN (SELECT blocked_id FROM chat_blocks WHERE user_id = ?)` —— 表不存在，整条查询抛错，
+接口返回 **500**，客户端 `ChatApi.sync()` 返回 null，界面上就是「还没有消息」。
+会话列表看不出来问题，因为它只对 `chat_messages` 取子查询，不碰这张表。
+
+修法：
+- 后端把 setup 里的全部建表语句抽成幂等的 `chat_ensure_schema()`，请求开头用 `chat_boot()`
+  拿 `chat_blocks` 当哨兵探一下，缺就补。**以后再加表不会再出现同一类事故。**
+- `sync` 失败时把 PDO 的真实原因带回 JSON（`error` + `db`），不再空白。
+- 客户端 `ChatApi.lastSyncError` → `StoreState.loadError` → 聊天页空态区分
+  「真的没有消息」和「载入失败」，后者显示原因 + 重试按钮。
+
+验证：服务端 8 个会话逐个调 `sync` 全部 200 且有消息；模拟器装 Beta 2.7 点开会话，
+历史消息正常上屏（Everest. 会话看到 Hi / 这个真的能用? / ? / 哈喽 / Njh 已读）。
+
+## Beta 2.6 改了什么
+
+只修一个 bug：**Android 7（API 24/25）不显示应用图标**。
+根因是 `res/` 里只有 `mipmap-anydpi-v26/ic_launcher.xml`（自适应图标，`-v26` 只对 API 26+ 生效），
+API 24/25 解析 `@mipmap/ic_launcher` 找不到任何候选。
+修法：`tools/gen-launcher-icons.py` 从矢量 `drawable/ic_launcher_foreground.xml` 渲染五套传统位图
+（48/72/96/144/192 px），另加 `ic_launcher_round` 一套和 `mipmap-anydpi-v26/ic_launcher_round.xml`，
+Manifest 补 `android:roundIcon`。
+
+## 下一步
+
+1. 补齐 Windows 端上面列的 ❌（按文件逐个写，不是改开关）
+2. 服务端搜索 / 单成员禁言 / @提及 的收尾
+3. 消息持久化的端到端复验（配方见 `docs/PROGRESS.md`；上次卡在测试账号服务端无消息）
+
+## 铁律
+
+**做完自己发版，不要问。** 版本号要同时改 `app/build.gradle.kts` 和后端 `action=version`，
+APK 以 `SChat-bate<版本>.apk.bin` 上传，改完必须验证 `action=version` 和 APK 下载 SHA256。

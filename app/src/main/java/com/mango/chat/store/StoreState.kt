@@ -71,6 +71,14 @@ class StoreState(
     /** True once the server has actually answered: sending goes over the wire from then on. */
     var remote by mutableStateOf(false)
 
+    /**
+     * 消息/会话**没拉到**的原因（null = 没出错）。
+     *
+     * 存在的理由：sync 失败和「这个会话确实没有消息」以前在界面上都是同一句「还没有消息」，
+     * 结果服务端 500 了好几个小时没人看得出来。空态必须能区分这两件事。
+     */
+    var loadError by mutableStateOf<String?>(null)
+
     var lastMsgId = 0L
     var nextTemp = -1L
     val hidden = mutableSetOf<String>()

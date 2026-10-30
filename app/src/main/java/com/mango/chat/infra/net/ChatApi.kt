@@ -10,6 +10,7 @@ import java.net.URLEncoder
 import com.mango.chat.core.HitKind
 import com.mango.chat.core.Message
 import com.mango.chat.core.SearchHit
+import com.mango.chat.infra.Diag
 
 /**
  * The client half of backend/chat.php: one conversation id space, one message id space.
@@ -738,15 +739,35 @@ object ChatApi {
      * [before] > 0 时改问「比它更早的最近 50 条」（服务端按 id DESC 返回，这里翻回升序），
      * 也就是聊天界面往上翻历史要的那一页。不传就是原来的行为 —— 既有调用点零改动。
      */
+    /**
+     * 最近一次 sync 失败的原因；成功即清空。
+     * 聊天页靠它区分「真的没有消息」和「根本没拉到」——这两件事在界面上必须长得不一样。
+     */
+    @Volatile
+    var lastSyncError: String? = null
+        private set
+
     suspend fun sync(since: Long, before: Long = 0): List<Msg>? {
         val url = buildString {
             append(action("sync"))
             append("&since=").append(since)
             if (before > 0L) append("&before=").append(before)
         }
-        val root = json(HPlus.call("GET", url, null)) ?: return null
-        if (root.has("error")) return null
+        val root = json(HPlus.call("GET", url, null))
+        if (root == null) {
+            lastSyncError = "sync 响应不是 JSON"
+            Diag.error("sync", lastSyncError!!)
+            return null
+        }
+        if (root.has("error")) {
+            // 服务端 500 时这里会带上 error/db 两个字段。以前一律 return null，
+            // 界面上就只剩「还没有消息」——看起来像对方没发过消息，实际是整条查询炸了。
+            lastSyncError = root.optString("error") + " " + root.optString("db")
+            Diag.error("sync", lastSyncError!!)
+            return null
+        }
         val array = root.optJSONArray("messages") ?: return null
+        lastSyncError = null
         val out = mutableListOf<Msg>()
         for (i in 0 until array.length()) {
             val o = array.optJSONObject(i) ?: continue

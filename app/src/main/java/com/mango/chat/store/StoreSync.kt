@@ -243,7 +243,13 @@ class StoreSync(
         Diag.log("chats", "拉到 " + convs.size + " 个会话，uid=" + s.myUid)
         applyRemote(convs)
         // 2) 再增量：since 用持久化游标，而不是写死的 0
-        ChatApi.sync(s.lastMsgId)?.let { applyMessages(it) }
+        val pulled = ChatApi.sync(s.lastMsgId)
+        if (pulled == null) {
+            s.loadError = ChatApi.lastSyncError ?: "消息拉取失败"
+        } else {
+            s.loadError = null
+            applyMessages(pulled)
+        }
         people.refreshRequests()
         people.loadRemarks()
     }
@@ -313,13 +319,42 @@ class StoreSync(
     }
 
     /**
+     * 用户手动重试：把会话列表和历史重新拉一遍。
+     * 失败的原因写进 [StoreState.loadError]，聊天页据此显示「载入失败」+ 重试按钮，
+     * 而不是一句假的「还没有消息」。
+     */
+    suspend fun reload() {
+        val convs = ChatApi.chats()
+        if (convs == null) {
+            s.loadError = "会话列表拉取失败（登录态失效或服务端报错）"
+            Diag.error("reload", s.loadError!!)
+            return
+        }
+        applyRemote(convs)
+        val msgs = ChatApi.sync(s.lastMsgId)
+        if (msgs == null) {
+            s.loadError = ChatApi.lastSyncError ?: "消息拉取失败"
+            Diag.error("reload", s.loadError!!)
+            return
+        }
+        s.loadError = null
+        applyMessages(msgs)
+    }
+
+    /**
      * One poll. Messages are cheap and go every tick; the conversation list (titles, members, last
      * line) is heavier and only every few ticks.
      */
     suspend fun pollOnce(full: Boolean = false) {
         if (!s.remote) return
         if (full) ChatApi.chats()?.let { applyRemote(it) }
-        val unknown = ChatApi.sync(s.lastMsgId)?.let { applyMessages(it) } ?: 0
+        val pulled = ChatApi.sync(s.lastMsgId)
+        if (pulled == null) {
+            s.loadError = ChatApi.lastSyncError ?: "消息拉取失败"
+        } else {
+            s.loadError = null
+        }
+        val unknown = pulled?.let { applyMessages(it) } ?: 0
         // 撤回是「已存在消息的状态变化」，sync 只会返回新消息，所以单独拉一次清单
         s.activeChat?.let { runCatching { syncRecalls(it) } }
         // Something arrived for a conversation we did not know about: list them now, and the next

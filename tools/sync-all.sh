@@ -1,39 +1,96 @@
 #!/bin/zsh
-# 一条命令：从 ui/screens.json 重新生成两端界面常量 → 编 Android → 打包 WP 源码。
-# 用法：./tools/sync-all.sh          （只生成，不编译）
-#       ./tools/sync-all.sh --build  （生成 + 编 APK）
+# 一条命令出 Windows Phone 版。
+#
+#   ./tools/sync-all.sh            翻译 + 校验 + 打包
+#   ./tools/sync-all.sh --build    再把 Android APK 编出来
+#   ./tools/sync-all.sh --check    只校验，不打包（CI / 提交前用）
+#
+# 「翻译」翻的是能机械翻的四层契约：样式数字、路由清单、接口清单、界面文案。
+# 翻不了的（Compose → XAML 的逐条对应）不硬翻，而是由 gen-wp.py 列进 SChat/GAPS.md 点名，
+# 所以 Windows 端不会静默落后于 Android。
 set -e
 cd "$(dirname "$0")/.."
+WP="$HOME/Downloads/SChat-WP"
+MODE="${1:-}"
 
-echo "① 生成两端界面常量"
-python3 tools/gen-ui.py
+echo "① Android → 两端共享的样式/页面常量（ui/screens.json）"
+python3 tools/gen-ui.py | sed 's/^/   /'
 
-echo "② 校验两端是否一致"
+echo "② Android → Windows：路由 / 接口 / 文案（gen-wp.py）"
+if ! python3 tools/gen-wp.py | sed 's/^/   /'; then
+  echo "   ✗ 翻译校验没通过：上面带 !! 的行是不一致的地方。修完再跑。"
+  exit 1
+fi
+
+echo "③ 两端一致性断言"
 python3 - <<'PY'
-import re, pathlib
-kt = pathlib.Path("app/src/main/java/com/mango/chat/UiSpec.kt").read_text(encoding="utf-8")
-cs = pathlib.Path.home() / "Downloads/SChat-WP/SChat/UiSpec.cs"
-if not cs.exists():
-    print("   （WP 目录不在，跳过）"); raise SystemExit
-cs = cs.read_text(encoding="utf-8")
-def grab(t, pat):
-    m = re.search(pat, t); return m.group(1) if m else None
-for name, pat in [("ACCENT", r'ACCENT = "([^"]+)"|Accent = "([^"]+)"')]:
-    pass
-a_kt = grab(kt, r'ACCENT = "([^"]+)"'); a_cs = grab(cs, r'Accent = "([^"]+)"')
-t_kt = grab(kt, r'TITLE_SIZE = (\d+)');  t_cs = grab(cs, r'TitleSize = (\d+)')
-ok = (a_kt == a_cs) and (t_kt == t_cs)
-print(f"   强调色 {a_kt} / {a_cs} · 标题字号 {t_kt} / {t_cs} →", "一致" if ok else "不一致！")
-raise SystemExit(0 if ok else 1)
+import json, pathlib, re, sys
+
+root = pathlib.Path(".")
+wp = pathlib.Path.home() / "Downloads/SChat-WP/SChat"
+kt = (root / "app/src/main/java/com/mango/chat/UiSpec.kt").read_text(encoding="utf-8")
+cs = (wp / "UiSpec.cs").read_text(encoding="utf-8")
+spec = (wp / "Spec.g.cs").read_text(encoding="utf-8")
+screens = json.loads((root / "ui/screens.json").read_text(encoding="utf-8"))
+
+def grab(text, pat):
+    m = re.search(pat, text)
+    return m.group(1) if m else None
+
+checks = []
+def same(name, a, b):
+    checks.append((name, a, b, a == b))
+
+same("强调色", grab(kt, r'ACCENT = "([^"]+)"'), grab(cs, r'Accent = "([^"]+)"'))
+same("底色", grab(kt, r'BACKGROUND = "([^"]+)"'), grab(cs, r'Background = "([^"]+)"'))
+same("标题字号", grab(kt, r'TITLE_SIZE = (\d+)'), grab(cs, r'TitleSize = (\d+)'))
+same("Pivot 字号", grab(kt, r'PIVOT_SIZE = (\d+)'), grab(cs, r'PivotSize = (\d+)'))
+same("行高", grab(kt, r'ROW_HEIGHT = (\d+)'), grab(cs, r'RowHeight = (\d+)'))
+same("头像", grab(kt, r'AVATAR = (\d+)'), grab(cs, r'Avatar = (\d+)'))
+same("版本号", grab(kt, r'VERSION_CODE = (\d+)'), grab(cs, r'VersionCode = (\d+)'))
+same("版本名", grab(kt, r'VERSION_NAME = "([^"]+)"'), grab(cs, r'VersionName = "([^"]+)"'))
+
+kt_pivots = re.findall(r'Pivot\("([a-z]+)", "([^"]+)"', kt)
+cs_pivots = re.findall(r'new Pivot\("([a-z]+)", "([^"]+)"', cs)
+same("Pivot 列表", kt_pivots, cs_pivots)
+
+routes_block = re.search(r'string\[\] Routes\s*=\s*\{(.*?)\};', spec, re.S)
+spec_routes = set(re.findall(r'"([a-z]+)"', routes_block.group(1))) if routes_block else set()
+cov = json.loads((root / "ui/wp-coverage.json").read_text(encoding="utf-8"))
+covered = spec_routes | set(cov.get("routes", {}).keys())
+want = {s["id"] for s in screens["screens"]} | {p["id"] for p in screens["pivots"]}
+missing = sorted(want - covered)
+checks.append(("screens.json 的每个 id 都有落点", sorted(want), sorted(want - set(missing)), not missing))
+if missing:
+    print("   缺落点的 id：" + "、".join(missing))
+
+bad = 0
+for name, a, b, ok in checks:
+    if ok:
+        print(f"   ✓ {name}: {a}")
+    else:
+        bad += 1
+        print(f"   ✗ {name}: Android={a}  WP={b}")
+if bad:
+    print(f"   {bad} 处不一致")
+    sys.exit(1)
+print(f"   {len(checks)} 项全部一致")
 PY
 
-echo "③ 打包 WP 源码"
-cd "$HOME/Downloads/SChat-WP" && rm -f ../SChat-WP.zip && zip -qr ../SChat-WP.zip SChat -x "*.DS_Store" && cd - >/dev/null
-echo "   ~/Downloads/SChat-WP.zip"
+if [[ "$MODE" == "--check" ]]; then
+  echo "④ 只校验，结束"
+  exit 0
+fi
 
-if [[ "${1:-}" == "--build" ]]; then
-  echo "④ 编译 APK"
-  JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home ./gradlew :app:assembleRelease --offline -q
+echo "④ 打包源码（~/Downloads）"
+python3 tools/pack-src.py | sed 's/^/   /'
+
+if [[ "$MODE" == "--build" ]]; then
+  echo "⑤ 编 Android APK"
+  JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home \
+    ./gradlew :app:assembleRelease -q
   echo "   app/build/outputs/apk/release/app-release.apk"
 fi
-echo "完成"
+
+echo ""
+echo "完成。Windows 端差异清单：$WP/SChat/GAPS.md"
