@@ -37,7 +37,8 @@
     "recall",
     "setbg",
     "upload",
-    "version"
+    "version",
+    "boot"
   ],
   "known_unsupported": [
     "图片裁切（Android ui/CropDialog.kt）—— Windows 端发图不裁剪",

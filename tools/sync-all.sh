@@ -8,7 +8,9 @@
 # 「翻译」翻的是能机械翻的四层契约：样式数字、路由清单、接口清单、界面文案。
 # 翻不了的（Compose → XAML 的逐条对应）不硬翻，而是由 gen-wp.py 列进 SChat/GAPS.md 点名，
 # 所以 Windows 端不会静默落后于 Android。
-set -e
+# pipefail 必须开：`python3 gen-wp.py | sed ...` 这种写法里，$? 是 sed 的退出码，
+# 翻译校验的失败会被静默吞掉（这次就吞了一条「boot 没登记」）。
+set -euo pipefail
 cd "$(dirname "$0")/.."
 WP="$HOME/Downloads/SChat-WP"
 MODE="${1:-}"
