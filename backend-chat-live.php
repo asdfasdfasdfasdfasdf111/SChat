@@ -46,11 +46,11 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 50,
-        'versionName' => 'Beta 3.1',
-        'url'         => 'backend/uploads/attachments/SChat-bate3.1.apk.bin',
-        'size'        => 2246193,
-        'notes'       => "· 开启 R8 代码压缩 + 资源压缩：安装包 8.0 MB → 2.1 MB（-72%），更新下载时间少四分之三\n· 已验证登录 / 会话列表 / 聊天收发 / 公共频道 / 设置 在 R8 下全部正常\n· 上一版：前台请求数 29 → 8/分钟、头像与聊天图内存 -22%",
+        'versionCode' => 51,
+        'versionName' => 'Beta 3.2',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.2.apk.bin',
+        'size'        => 2246909,
+        'notes'       => "· 修：冷启动可能卡住 45 秒 —— 端点探测会去试已下线的 backend/chat.php，握手超时 15s×3\n· 探测改成 6 秒单次，首选不通就直接用首选，不再挨个试死路径\n· 去掉重复请求：启动时 ping 2→1、me 2→0、sync 1→0（uid 和游标都从本地续）\n· 有缓存的冷启动实测 6 个请求（1 ping + 1 boot + 4 轮询）",
     ]);
 }
 
@@ -1250,10 +1250,10 @@ if ($action === 'boot') {
     // 版本信息一起带回去：客户端启动时本来要单独打一次 action=version。
     // 这段不查库，跟在上面的数据库工作后面几乎不增加成本。
     $out['release'] = [
-        'versionCode' => 50,
-        'versionName' => 'Beta 3.1',
-        'url'         => 'backend/uploads/attachments/SChat-bate3.1.apk.bin',
-        'size'        => 2246193,
+        'versionCode' => 51,
+        'versionName' => 'Beta 3.2',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.2.apk.bin',
+        'size'        => 2246909,
         'notes'       => '',
     ];
     json_out($out);

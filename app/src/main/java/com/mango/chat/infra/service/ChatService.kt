@@ -140,15 +140,23 @@ class ChatService : Service() {
 
     private suspend fun poll() {
         var last = 0L
-        var me = 0
-        // 游标优先用界面临走前落盘的那个：以前一律 sync(0)，等于每次服务启动
-        // 都把最古早的 500 条重拉一遍 —— 在这台服务器上就是白白多一次往返（1 秒多）。
+        // uid 也从 prefs 拿：界面登录后总会写一份，不用再问一次 me()
+        var me = local.int("uid", 0)
+        // 游标优先用界面落盘的那个。服务和界面是两条协程，这里等最多 5 秒让界面先落盘，
+        // 真等不到再从 0 摸历史 —— 以前一律 sync(0)，等于每次服务启动都重拉一遍。
         last = local.string("sync_cursor", "0").toLongOrNull() ?: 0L
+        var waited = 0
+        while (last <= 0L && waited < 5_000) {
+            delay(500)
+            waited += 500
+            last = local.string("sync_cursor", "0").toLongOrNull() ?: 0L
+            if (me <= 0) me = local.int("uid", 0)
+        }
         if (last <= 0L) {
             ChatApi.sync(0)?.forEach { last = maxOf(last, it.id) }
             android.util.Log.d("ChatService", "服务先起：从 0 摸一次历史，last=$last")
         } else {
-            android.util.Log.d("ChatService", "接着界面的游标 last=$last")
+            android.util.Log.d("ChatService", "接着界面的游标 last=$last me=$me")
         }
         var tick = 0
         var interval = 3_000L
@@ -166,7 +174,10 @@ class ChatService : Service() {
             }
             // myUid 要能重试：服务刚起来时网络/登录态可能还没就绪，
             // 取不到就一直是 0，那样会把所有消息当成「别人的」或者全跳过。
-            if (me <= 0) me = ChatApi.me()?.first ?: 0
+            if (me <= 0) {
+                me = local.int("uid", 0)
+                if (me <= 0) me = ChatApi.me()?.first ?: 0
+            }
             // 前台时**界面自己**每 3–20 秒拉一次，服务不要再拉一遍。
             // 以前两个轮询器各发一次 sync，请求数直接翻倍 —— 这台服务器一次要 1 秒多，
             // 而且前台本来也不弹通知（见下面的 appVisible continue），这次拉纯属白费。

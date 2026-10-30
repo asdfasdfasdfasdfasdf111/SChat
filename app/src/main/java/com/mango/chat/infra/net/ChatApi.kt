@@ -12,6 +12,8 @@ import com.mango.chat.core.HitKind
 import com.mango.chat.core.Message
 import com.mango.chat.core.SearchHit
 import com.mango.chat.infra.Diag
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The client half of backend/chat.php: one conversation id space, one message id space.
@@ -85,18 +87,36 @@ object ChatApi {
     @Volatile
     private var resolved: String? = null
 
+    /**
+     * 串行化探测。
+     *
+     * 启动时 ChatService 和界面协程几乎同时第一次调用 endpoint()，
+     * 两边都看到 resolved == null 就各 ping 了一次 —— 这台主机一次 ping 一秒多，
+     * 白白多一个往返。用 Mutex 做双检，只探一次。
+     */
+    private val endpointLock = Mutex()
+
     suspend fun endpoint(): String {
         resolved?.let { return it }
-        for (base in candidates) {
-            val body = HPlus.call("GET", "$base?action=ping", null)
-            if (body.contains("\"build\"")) {
-                resolved = base
-                return base
+        return endpointLock.withLock {
+            resolved?.let { return@withLock it }   // 双检：等锁期间别人可能已经探好了
+            // 用短超时探测：正式请求是 15s×3，候选里已经下线的路径（backend/chat.php 之类）
+            // 会一直握手超时，按正式超时等就是 45 秒 —— 冷启动卡在这儿，界面只在放本地缓存。
+            for (base in candidates) {
+                val body = runCatching {
+                    HPlus.call("GET", "$base?action=ping", null, timeoutMs = 6_000)
+                }.getOrDefault("")
+                if (body.contains("\"build\"")) {
+                    resolved = base
+                    return@withLock base
+                }
+                // 首选都没答上来就别再挨个试死路径了，直接用首选发正式请求
+                if (body.isBlank()) break
             }
+            val fallback = candidates.first()
+            resolved = fallback
+            fallback
         }
-        val fallback = candidates.first()
-        resolved = fallback
-        return fallback
     }
 
     internal suspend fun action(name: String): String = endpoint() + "?action=" + name

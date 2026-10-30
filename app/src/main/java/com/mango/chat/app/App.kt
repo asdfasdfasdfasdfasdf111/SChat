@@ -399,6 +399,10 @@ private fun LoginGate(
         if (!loggedIn) return@LaunchedEffect
         store.myName = displayName.ifBlank { userName }
         store.startSession(myUid)
+        // boot 一落地就把游标和 uid 落盘：前台服务（后台收消息）起来时直接续上，
+        // 不必再从 sync(0) 摸一次历史、也不必再问一次 me()。
+        local.putString("sync_cursor", store.lastMsgId.toString())
+        if (store.myUid > 0) local.putInt("uid", store.myUid)
         // 第一轮就可能撞上过期：立刻判一次，别等到下一个轮询周期
         if (HPlus.consumeUnauthorized()) {
             onSignOut()

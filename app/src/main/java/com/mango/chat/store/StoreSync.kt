@@ -221,9 +221,8 @@ class StoreSync(
 
     /** The first breath after sign-in: directory, conversations, history. On failure: do nothing. */
     suspend fun startSession(fallbackUid: Int) {
-        // 优先用本地存下来的 uid（auth.php 对 founder 返回 0，真实 id 早就问过一次了）；
-        // 只有确实没有时才多花一个往返去问 me。
-        val uid = if (fallbackUid > 0) fallbackUid else (ChatApi.me()?.first ?: 0)
+        // uid 先不定：boot 会把「我是谁」一起带回来，不用为了 uid 单独打一次 me()。
+        var uid = fallbackUid
         // 注意：这里**不能**因为 uid 拿不到就 return。
         // 以前写成 if (uid <= 0) return，结果 me() 一失败（或 auth 对某些账号返回 0）
         // 整个会话启动就中断了，chats() 根本没发出去 → 一直 remote=false →
@@ -238,6 +237,8 @@ class StoreSync(
         //    所以「少发请求」是这里唯一有意义的优化。
         val boot = ChatApi.boot(s.lastMsgId)
         if (boot != null) {
+            if (boot.uid > 0) uid = boot.uid
+            s.myUid = uid
             if (boot.uid > 0) s.myUid = boot.uid
             if (boot.name.isNotBlank()) s.myName = boot.name
             Diag.log("boot", "会话 " + boot.chats.size + " 个，消息 " + boot.messages.size +
@@ -257,6 +258,11 @@ class StoreSync(
 
         // 3) boot 整个失败（老后端 / 极端网络）：退回逐请求的旧路径，功能不退化
         Diag.error("boot", "boot 失败，退回逐请求加载：" + (ChatApi.lastSyncError ?: "原因未知"))
+        // 只有走到这里、并且本地也没有 uid 时，才值得花一个往返去问 me
+        if (uid <= 0) {
+            uid = ChatApi.me()?.first ?: 0
+            s.myUid = uid
+        }
         val convs = ChatApi.chats()
         if (convs == null) {
             s.loadError = ChatApi.lastSyncError ?: "会话列表拉取失败"

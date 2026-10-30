@@ -1,7 +1,7 @@
 # 当前状态卡（一页看完）
 
 > 给新对话 / 新 agent 的唯一入口。读完这页 + `~/.dsh/skills/schat-project/SKILL.md` 就能接手。
-> 最后更新：Beta 3.1（versionCode 50）
+> 最后更新：Beta 3.2（versionCode 51）
 
 ## 一句话
 
@@ -12,10 +12,10 @@ Windows Phone 端（WinUI 3）是独立的第二实现，功能是 Android 的�
 
 | 项 | 值 |
 |---|---|
-| 线上版本 | versionCode **50** / `Beta 3.1`，APK **2,246,193 B** |
-| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate3.1.apk.bin` |
+| 线上版本 | versionCode **51** / `Beta 3.2`，APK **2,246,909 B** |
+| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate3.2.apk.bin` |
 | 工程 | `/Users/apple/Downloads/111/mangochat` |
-| 服务端权威副本 | `<工程>/backend-chat-live.php`（**65,915 B**）→ 部署为 `touch.php` |
+| 服务端权威副本 | `<工程>/backend-chat-live.php`（**66,008 B**）→ 部署为 `touch.php` |
 | 编译 | `JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home ./gradlew :app:assembleRelease` |
 | 部署 | `python3 /tmp/deploy.py`（FTP `ftpupload.net` → `/h-plus.gt.tc/htdocs/`，自动回读比对） |
 | 调接口 | `python3 /tmp/api.py "<url>"`（自动解慢速 AES 挑战，**别用裸 curl**） |
@@ -70,6 +70,19 @@ Android 六层：`core / store / infra / ui / feature / app`（靠包分层，�
 抖动最大见过 19 秒。所以：**SQL 和 DDL 优化在这台免费主机上量不出来**，
 端点里的工作量完全淹没在每请求固定开销（TLS + PHP 进程 + MySQL 连接）里。
 唯一有意义的优化是**减少请求数**和**减少感知等待**。
+
+已做（Beta 3.2）：修一个会让冷启动卡 45 秒的问题，并清掉启动期的重复请求。
+
+| 项 | 前 | 后 |
+|---|---|---|
+| 端点探测（`action=ping`） | 2 次，且会去试已下线的 `backend/chat.php`（握手超时 15s×3 ≈ 45s） | **1 次，6 秒单次超时，不通就直接用首选** |
+| 启动期 `action=me` | 2 次 | **0 次**（uid 由 boot 带回 / 从 prefs 读） |
+| 启动期 `action=sync(0)` | 1 次 | **0 次**（服务等界面把游标落盘） |
+| 有缓存的冷启动总请求（20 秒） | 卡住，只在放本地缓存 | **6 个：1 ping + 1 boot + 4 轮询** |
+
+顺带修了 Windows 工程的 `MSB4041`：两个 `.csproj` 的 `<Project>` 都补上了
+`xmlns="http://schemas.microsoft.com/developer/msbuild/2003"`，
+并新增 `tools/check-csproj.py` 做静态体检（缺命名空间会直接报出来，已反向验证）。
 
 已做（Beta 3.1）：**打开 R8 + 资源压缩**（之前 `isMinifyEnabled = false`）。
 

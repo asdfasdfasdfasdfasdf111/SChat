@@ -235,18 +235,24 @@ object HPlus {
         return true
     }
 
-    internal suspend fun call(method: String, path: String, body: String?): String =
+    /**
+     * [timeoutMs] > 0 时用这个超时、并且只试一次。
+     * 端点探测（详见 ChatApi.endpoint）用它：探测只是确认「哪个文件在跑」，
+     * 走候选里的死路径时不该按正常请求的 15s×3 硬等 —— 那会让冷启动卡住 45 秒。
+     */
+    internal suspend fun call(method: String, path: String, body: String?, timeoutMs: Int = 0): String =
         withContext(Dispatchers.IO) {
+            val maxAttempts = if (timeoutMs > 0) 1 else 3
             var attempt = 0
             // 免费主机的 slowAES 挑战要求「解完 cookie 之后回带 i=1」，挑战页里的
             // location.href 就是这么写的；不带它重试会被 openresty 判 400。
             var retryPath = path
-            while (attempt < 3) {
+            while (attempt < maxAttempts) {
                 attempt++
                 val conn = (URL(base + retryPath).openConnection() as HttpURLConnection).apply {
                     requestMethod = method
-                    connectTimeout = 15000
-                    readTimeout = 20000
+                    connectTimeout = if (timeoutMs > 0) timeoutMs else 15000
+                    readTimeout = if (timeoutMs > 0) timeoutMs else 20000
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("User-Agent", "SChat/1.0 (Android)")
                     // 告诉服务端「这个请求来自聊天客户端，不是论坛网页」——验证码邮件要分开写
