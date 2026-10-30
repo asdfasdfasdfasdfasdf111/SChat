@@ -300,24 +300,32 @@ if ($action === 'chunktest') {
 // =====================================================================================
 // 远控 agent：目标机主动出站轮询，操控方下命令、收结果。
 //
-// 为什么这么设计（见 docs/REMOTE-AGENT.md）：
+// 为什么这么设计（见 SChat-Remote/README.md）：
 //   · 目标机通常在 NAT 后面，没有公网 IP、开不了端口 —— 必须**目标机主动出站**。
 //   · 这台主机每请求固定 1~3 秒、没有长连接，传画面不可行；只做**命令级**远控。
-//   · 目标机必须人肉开一个窗口、念出 6 位配对码才生效 —— 不做静默后台驻留。
 //
-// op=register  目标机注册，拿 pair(6位) + token(64位)，token 只回这一次
-// op=next      目标机取一条待执行命令（id > after）
-// op=result    目标机回传执行结果
-// op=claim     操控方用配对码确认目标在线（唯一不需要 token 的 op）
-// op=push      操控方下一条命令
-// op=out       操控方取结果（id > after）
+// 不加配对码：目标机用**机器名**当地址，启动即上线，操控方直接敲机器名。
+//   key = strtoupper(substr(sha1(机器名), 0, 8))   —— 内部用它索引，机器名可以含中文/空格
+//
+// op=register 目标机上线（用 name），下发 token
+// op=list     列出近 5 分钟在线过的目标机
+// op=push     操控方下命令（name 或 key）
+// op=out      操控方取结果
+// op=next     目标机取命令（要 token）
+// op=result   目标机回结果（要 token）
 // =====================================================================================
 if ($action === 'agent') {
     $op = (string) ($_GET['op'] ?? '');
     $d = get_input();
     $now = date('Y-m-d H:i:s');
 
-    // 顺手清理：命令/结果留 30 分钟，离线配对留 1 天
+    $rawName = trim((string) ($d['name'] ?? $_GET['name'] ?? ''));
+    $rawKey  = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($d['key'] ?? $_GET['key'] ?? '')));
+    if ($rawName !== '')     $pair = strtoupper(substr(sha1($rawName), 0, 8));
+    elseif ($rawKey !== '')  $pair = substr($rawKey, 0, 8);
+    else                     $pair = '';
+
+    // 顺手清理：命令/结果留 30 分钟，离线目标留 1 天
     try {
         $pdo->prepare('DELETE FROM chat_agent_box WHERE created_at < ? LIMIT 200')
             ->execute([date('Y-m-d H:i:s', time() - 1800)]);
@@ -326,21 +334,32 @@ if ($action === 'agent') {
     } catch (Throwable $e) { }
 
     if ($op === 'register') {
-        // 配对码去掉 0/O/1/I 这类念错、抄错的字符。
-        // 8 位 = 31^8 ≈ 8.5e11 种，在每请求 1~3 秒的主机上暴力枚举不现实；
-        // 而且配对记录 1 天就过期。它同时是操控方的凭据，所以不能再短。
-        $alpha = 'ACDEFGHJKLMNPQRSTUVWXY23456789';
-        $pair = '';
-        for ($i = 0; $i < 8; $i++) $pair .= $alpha[random_int(0, strlen($alpha) - 1)];
+        if ($pair === '') json_out(['error' => '缺少机器名 name'], 400);
+        $name = mb_substr($rawName, 0, 64);
         $token = bin2hex(random_bytes(32));
-        $name = mb_substr(trim((string) ($d['name'] ?? 'windows')), 0, 64);
-        $pdo->prepare('INSERT INTO chat_agent_pair (pair, token, name, created_at, last_seen) VALUES (?,?,?,?,?)')
-            ->execute([$pair, $token, $name, $now, $now]);
-        json_out(['ok' => true, 'pair' => $pair, 'token' => $token, 'name' => $name]);
+        $pdo->prepare(
+            'INSERT INTO chat_agent_pair (pair, token, name, created_at, last_seen) VALUES (?,?,?,?,?)
+             ON DUPLICATE KEY UPDATE token = VALUES(token), name = VALUES(name), last_seen = VALUES(last_seen)'
+        )->execute([$pair, $token, $name, $now, $now]);
+        json_out(['ok' => true, 'key' => $pair, 'name' => $name, 'token' => $token]);
     }
 
-    $pair = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['pair'] ?? $d['pair'] ?? '')));
-    if ($pair === '') json_out(['error' => '缺少配对码'], 400);
+    if ($op === 'list') {
+        $st = $pdo->prepare('SELECT name, pair, last_seen FROM chat_agent_pair WHERE last_seen > ? ORDER BY last_seen DESC LIMIT 50');
+        $st->execute([date('Y-m-d H:i:s', time() - 300)]);
+        $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $out[] = [
+                'name' => (string) $r['name'],
+                'key' => (string) $r['pair'],
+                'last_seen' => (string) $r['last_seen'],
+                'online' => (time() - (strtotime((string) $r['last_seen']) ?: 0)) < 20,
+            ];
+        }
+        json_out(['ok' => true, 'targets' => $out]);
+    }
+
+    if ($pair === '') json_out(['error' => '缺少机器名 name 或 key'], 400);
 
     $row = false;
     try {
@@ -348,30 +367,16 @@ if ($action === 'agent') {
         $st->execute([$pair]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $e) { }
-    if (!$row) json_out(['error' => '配对码不存在或已过期'], 404);
+    if (!$row) json_out(['error' => '目标机没上过线（先让它在目标机器上跑 agent.ps1）'], 404);
 
-    if ($op === 'claim') {
-        $seen = strtotime((string) $row['last_seen']) ?: 0;
-        json_out([
-            'ok' => true,
-            'name' => $row['name'],
-            'online' => (time() - $seen) < 30,
-            'last_seen' => $row['last_seen'],
-        ]);
-    }
-
-    // 权限是**对半分**的：
-    //   操控方（push / out）—— 只需要配对码，因为他手里不可能有 token；
-    //   目标机（next / result）—— 必须带注册时下发的 token，防止别人冒名顶替去取/回命令。
-    // 所以配对码本身就是操控凭据，等同于一次性口令：用完让目标机重启换一个新的。
-
+    // 操控方（push / out）只需要机器名；目标机（next / result）必须带 register 拿到的 token
     if ($op === 'push') {
         $cmd = trim((string) ($d['cmd'] ?? ''));
         if ($cmd === '') json_out(['error' => '命令为空'], 400);
         if (strlen($cmd) > 4000) json_out(['error' => '命令太长（上限 4000 字节）'], 400);
         $pdo->prepare("INSERT INTO chat_agent_box (pair, dir, body, created_at) VALUES (?, 'q', ?, ?)")
             ->execute([$pair, $cmd, $now]);
-        json_out(['ok' => true, 'id' => (int) $pdo->lastInsertId()]);
+        json_out(['ok' => true, 'id' => (int) $pdo->lastInsertId(), 'name' => $row['name']]);
     }
 
     if ($op === 'out') {
