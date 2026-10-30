@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 import com.metrocompose.AppBar
 import com.metrocompose.AppBarButton
 import com.metrocompose.MetroBottomInset
@@ -246,10 +247,15 @@ private fun RecentSection(
     onOpen: (String) -> Unit,
 ) {
     val colors = MetroTheme.colors
+    val scope = rememberCoroutineScope()
     val unread = store.chats.sumOf { it.unread }
     // 置顶的排前面。sortedByDescending 是稳定排序，同一个桶里仍按 store 原本的顺序
     // （服务端按最后消息时间给的顺序），所以置顶之间也不会互相跳。
     val ordered = store.chats.sortedByDescending { if (it.pinned) 1 else 0 }
+    // 首屏还没拿到服务端数据时，不要显示「全部已读 / 0 个会话」——
+    // 那看起来像「你没有任何会话」，而其实只是 boot 还没回来（这台主机一次要一秒多）。
+    // 首次登录尤其明显：登录成功后立刻是一片空白加「0 个会话」。
+    val loading = !store.remote && ordered.isEmpty()
     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
         Row(
             Modifier
@@ -258,18 +264,38 @@ private fun RecentSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (unread > 0) "$unread 条未读" else "全部已读",
-                color = if (unread > 0) colors.accent else colors.subtle,
+                when {
+                    loading -> "正在加载…"
+                    unread > 0 -> "$unread 条未读"
+                    else -> "全部已读"
+                },
+                color = if (unread > 0 && !loading) colors.accent else colors.subtle,
                 fontFamily = MetroRegular,
                 fontSize = 13.sp
             )
             Spacer(Modifier.weight(1f))
-            Text(
-                "${store.chats.size} 个会话",
-                color = colors.dim,
-                fontFamily = MetroRegular,
-                fontSize = 13.sp
-            )
+            if (!loading) {
+                Text(
+                    "${store.chats.size} 个会话",
+                    color = colors.dim,
+                    fontFamily = MetroRegular,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        if (loading) {
+            // 骨架行：形状和真实会话行一致（44dp 方块 + 两行文字位），
+            // 数据回来时直接原地替换，不会有布局跳动。
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                items(5) { SkeletonRow() }
+            }
+            return@Column
+        }
+
+        if (store.chats.isEmpty() && store.loadError != null) {
+            LoadFailed(store.loadError!!) { scope.launch { store.reload() } }
+            return@Column
         }
 
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
@@ -281,6 +307,51 @@ private fun RecentSection(
                 }
             }
             item { MetroBottomInset(extra = 8.dp) }
+        }
+    }
+}
+
+/** 骨架行：只是一个占位形状，让用户知道「在加载」而不是「没有」。 */
+@Composable
+private fun SkeletonRow() {
+    val colors = MetroTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(44.dp).background(colors.subtle.copy(alpha = 0.18f)))
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth(0.45f).height(15.dp).background(colors.subtle.copy(alpha = 0.18f)))
+            Spacer(Modifier.height(7.dp))
+            Box(Modifier.fillMaxWidth(0.7f).height(11.dp).background(colors.subtle.copy(alpha = 0.10f)))
+        }
+    }
+}
+
+/** 列表级错误态：和聊天页同一个语气（载入失败 + 原因 + 重试）。 */
+@Composable
+private fun LoadFailed(error: String, onRetry: () -> Unit) {
+    val colors = MetroTheme.colors
+    Box(Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("载入失败", color = colors.subtle, fontFamily = MetroSemilight, fontSize = 23.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                error,
+                color = colors.dim,
+                fontFamily = MetroRegular,
+                fontSize = 13.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 32.dp)
+            )
+            Spacer(Modifier.height(14.dp))
+            MetroButton("重试") { onRetry() }
         }
     }
 }

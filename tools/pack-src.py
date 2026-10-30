@@ -85,7 +85,7 @@ def pack_wp() -> pathlib.Path:
                               (".log",), "SChat-WP/SChat"):
             add_file(zf, full, arc)
             n += 1
-        for name in ("build.cmd", "agent.ps1", "README.md", "SOURCE-NOTES.md"):
+        for name in ("build.cmd", "agent.ps1", "README.md", "HANDOFF.md", "SOURCE-NOTES.md"):
             p = WP_ROOT / name
             if p.exists():
                 add_file(zf, p, f"SChat-WP/{name}")
