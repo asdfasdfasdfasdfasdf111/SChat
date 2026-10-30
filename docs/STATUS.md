@@ -1,7 +1,7 @@
 # 当前状态卡（一页看完）
 
 > 给新对话 / 新 agent 的唯一入口。读完这页 + `~/.dsh/skills/schat-project/SKILL.md` 就能接手。
-> 最后更新：Beta 3.0（versionCode 49）
+> 最后更新：Beta 3.1（versionCode 50）
 
 ## 一句话
 
@@ -12,10 +12,10 @@ Windows Phone 端（WinUI 3）是独立的第二实现，功能是 Android 的�
 
 | 项 | 值 |
 |---|---|
-| 线上版本 | versionCode **49** / `Beta 3.0`，APK **8,007,759 B** |
-| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate3.0.apk.bin` |
+| 线上版本 | versionCode **50** / `Beta 3.1`，APK **2,246,193 B** |
+| 下载地址 | `https://h-plus.gt.tc/backend/uploads/attachments/SChat-bate3.1.apk.bin` |
 | 工程 | `/Users/apple/Downloads/111/mangochat` |
-| 服务端权威副本 | `<工程>/backend-chat-live.php`（**66,028 B**）→ 部署为 `touch.php` |
+| 服务端权威副本 | `<工程>/backend-chat-live.php`（**65,915 B**）→ 部署为 `touch.php` |
 | 编译 | `JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home ./gradlew :app:assembleRelease` |
 | 部署 | `python3 /tmp/deploy.py`（FTP `ftpupload.net` → `/h-plus.gt.tc/htdocs/`，自动回读比对） |
 | 调接口 | `python3 /tmp/api.py "<url>"`（自动解慢速 AES 挑战，**别用裸 curl**） |
@@ -70,6 +70,19 @@ Android 六层：`core / store / infra / ui / feature / app`（靠包分层，�
 抖动最大见过 19 秒。所以：**SQL 和 DDL 优化在这台免费主机上量不出来**，
 端点里的工作量完全淹没在每请求固定开销（TLS + PHP 进程 + MySQL 连接）里。
 唯一有意义的优化是**减少请求数**和**减少感知等待**。
+
+已做（Beta 3.1）：**打开 R8 + 资源压缩**（之前 `isMinifyEnabled = false`）。
+
+| 指标 | 前 | 后 |
+|---|---|---|
+| 安装包 | 8,007,759 B | **2,246,193 B（-72%）** |
+| dex（未压缩） | 19.22 MB | **3.05 MB（-84%）** |
+| 更新包下载耗时（同一路径实测） | 91.5 s | **36.8 s（-60%）** |
+
+R8 的坑在这类工程上主要是「本地 AAR 没有 consumer rules」，所以
+`app/proguard-rules.pro` 里显式保了 `com.metrocompose.**`、`MainActivity`、`ChatService`。
+验证做了全套：登录、会话列表、聊天收发（真发了一条 `r8test` 并已读）、
+公共频道、设置页、`aapt2` 确认 FileProvider / ChatService / 五套密度图标 / `xml/file_paths` 都还在。
 
 已做（Beta 3.0）：继续攻「少发请求」和「少占内存」，全部实测：
 
