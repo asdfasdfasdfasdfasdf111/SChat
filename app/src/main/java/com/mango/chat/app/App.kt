@@ -398,17 +398,25 @@ private fun LoginGate(
             onSignOut()
             return@LaunchedEffect
         }
-        var tick = 0
+        var lastFullAt = 0L
         while (true) {
-            delay(3_000)
+            // 自适应间隔：这台主机单请求实测 1.1–6 秒（抖动见过 19 秒），
+            // 死写 3 秒只会让请求排队排到天荒地老。按上一轮实测耗时定下一次：
+            // 至少 3 秒，至少是耗时的 2 倍，最多 20 秒。
+            val t0 = System.nanoTime()
+            // 会话列表比消息重，按时间而不是按轮数拉：30 秒一次
+            val now = System.currentTimeMillis()
+            val wantFull = now - lastFullAt > 30_000
+            if (wantFull) lastFullAt = now
+            store.pollOnce(full = wantFull)
             // 服务器说「请先登录」= cookie 过期。带着一屏缓存假装在线是错的，
             // 立刻退回登录页并清掉本地账号数据。
             if (HPlus.consumeUnauthorized()) {
                 onSignOut()
                 return@LaunchedEffect
             }
-            tick++
-            store.pollOnce(full = tick % 5 == 0)
+            val spent = (System.nanoTime() - t0) / 1_000_000
+            delay((spent * 2).coerceIn(3_000L, 20_000L))
         }
     }
 }

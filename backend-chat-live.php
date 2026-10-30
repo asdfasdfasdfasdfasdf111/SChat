@@ -46,11 +46,11 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     json_out([
-        'versionCode' => 46,
-        'versionName' => 'Beta 2.7',
-        'url'         => 'backend/uploads/attachments/SChat-bate2.7.apk.bin',
-        'size'        => 7995123,
-        'notes'       => "· 修复：所有会话点进去都显示「还没有消息」——服务端 sync 接口整条 500\n· 原因：chat_blocks 表只在 action=setup 里建，老库里从来没有它，而 sync 的 SQL 里有 NOT IN (SELECT blocked_id FROM chat_blocks …)，表不存在就整条查询抛错\n· 现在改成缺表自愈；拉取失败时界面显示「载入失败＋原因＋重试」，不再假装没有消息\n· 顺带修好黑名单、好友等引用同一批表的接口",
+        'versionCode' => 47,
+        'versionName' => 'Beta 2.8',
+        'url'         => 'backend/uploads/attachments/SChat-bate2.8.apk.bin',
+        'size'        => 7999446,
+        'notes'       => "· 冷启动实测 12.1 秒 → 2.6 秒，少发了 4 个请求\n· 后端新增 boot / poll 聚合接口：一次拿全会话 + 消息 + 好友申请 + 备注 + 拉黑\n· 轮询改成自适应间隔（按实测耗时的 2 倍，3–20 秒），不再死等 3 秒排队\n· 修：remark / report 两张表只在对应接口里建，别处引用会 500（和上次 chat_blocks 同类）\n· 新增 tools/ui-vocab.py：量出界面 65% 的调用点可机械转译，为跨端生成做准备",
     ]);
 }
 
@@ -185,6 +185,21 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
       first_seen DATETIME NOT NULL,
       last_seen DATETIME NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_remarks (
+      owner_uid INT NOT NULL,
+      target_uid INT NOT NULL,
+      remark VARCHAR(64) NOT NULL DEFAULT '',
+      PRIMARY KEY (owner_uid, target_uid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_reports (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      reporter_uid INT NOT NULL,
+      kind VARCHAR(16) NOT NULL,
+      target VARCHAR(64) NOT NULL,
+      reason VARCHAR(500) NOT NULL DEFAULT '',
+      created_at DATETIME NOT NULL,
+      KEY reporter (reporter_uid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $pdo->exec("CREATE TABLE IF NOT EXISTS chat_messages (
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
       conv_id INT NOT NULL,
@@ -201,20 +216,32 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
 }
 
 /**
- * 每个请求开头调一次：用一个最便宜的哨兵查询判断 schema 齐不齐，缺就补。
- * chat_blocks 是最晚加进 setup 的表之一，正好当哨兵 —— 它在，别的也基本都在。
+ * 每个请求开头调一次：一条 SHOW TABLES 就能判断 schema 齐不齐，缺就补。
+ *
+ * 以前只拿 chat_blocks 当哨兵，结果新加进 chat_ensure_schema 的表
+ * （chat_remarks 等）永远不会被创建 —— 哨兵在，就以为全都在。
+ * 现在按清单逐个核对，代价仍然是**一条**查询。
  */
 function chat_boot(PDO $pdo): void {
     static $checked = false;
     if ($checked) return;
     $checked = true;
+
+    static $need = [
+        'chat_conversations', 'chat_members', 'chat_messages', 'chat_blocks', 'chat_admins',
+        'chat_users', 'chat_peers', 'chat_seeds', 'chat_blobs', 'chat_chunks',
+        'chat_posts', 'chat_post_likes', 'chat_post_comments',
+        'chat_friends', 'chat_friend_requests', 'chat_remarks', 'chat_reports',
+    ];
     try {
-        $pdo->query('SELECT 1 FROM chat_blocks LIMIT 1');
-        return;
+        $rows = $pdo->query("SHOW TABLES LIKE 'chat\\_%'")->fetchAll(PDO::FETCH_COLUMN);
+        $have = array_flip(array_map('strtolower', $rows));
+        foreach ($need as $t2) {
+            if (!isset($have[strtolower($t2)])) { chat_ensure_schema($pdo); return; }
+        }
     } catch (Throwable $e) {
-        // 缺表，往下补
+        chat_ensure_schema($pdo);
     }
-    chat_ensure_schema($pdo);
 }
 
 // 一次性建表（IF NOT EXISTS，重复跑无害）。主机会挡新上传的 .php，所以表也在这里建，
@@ -295,22 +322,14 @@ function chat_member(PDO $pdo, int $uid, int $conv): bool {
     return (bool) $st->fetchColumn();
 }
 
-if ($action === 'chats') {
-    // chat_admins 必须在每次请求时保证存在：成员查询里有 LEFT JOIN chat_admins，
-    // 表不存在会让整个 chats 报错 → 所有人的会话列表都是 0。
-    try {
-        $pdo->exec("CREATE TABLE IF NOT EXISTS chat_admins (
-          conv_id INT NOT NULL,
-          user_id INT NOT NULL,
-          PRIMARY KEY (conv_id, user_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    } catch (Throwable $e) { }
-    // 关键：这些 ALTER 不能只写在 action=setup 里。线上从不调用 setup，
-    // 一旦查询引用到不存在的列，整条 SQL 报错 → 会话/群/动态/论坛全部拉不到。
-    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN mute_all TINYINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
-    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''"); } catch (Throwable $e) { }
-    try { $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN announcement VARCHAR(500) NOT NULL DEFAULT ''"); } catch (Throwable $e) { }
-    try { $pdo->exec("ALTER TABLE chat_messages ADD COLUMN quote_id BIGINT NOT NULL DEFAULT 0"); } catch (Throwable $e) { }
+/**
+ * 会话列表的完整载荷（含官方群自动加入、成员、对端信息）。
+ * 抽成函数是为了让 action=chats 和 action=boot 共用同一份逻辑 ——
+ * 客户端冷启动只要一次往返，而不是 chats+sync+requests+remarks+me 五次。
+ */
+function chat_chats_payload(PDO $pdo, int $uid): array {
+    // 表与列由请求开头的 chat_boot() → chat_ensure_schema() 统一保证。
+    // 这里以前每请求重跑 11 条 CREATE/ALTER，免费主机上光这些 DDL 就要一秒多。
 
     // ---- 官方反馈群：每个用户自动在里面，用来发公告 / 收集反馈 --------------------------
     // owner_id = 0 表示「官方无主群」：没有任何人能在客户端改名/踢人/解散它，
@@ -330,22 +349,6 @@ if ($action === 'chats') {
             ->execute(array($official, $uid, date('Y-m-d H:i:s')));
     } catch (Throwable $e) {
     }
-    // 客户端消息 ID：弱网重试时靠它去重，避免同一句发三遍
-    try {
-        $pdo->exec("ALTER TABLE chat_messages ADD COLUMN client_id VARCHAR(64) NOT NULL DEFAULT ''");
-    } catch (Throwable $e) { }
-    try {
-        $pdo->exec("ALTER TABLE chat_messages ADD UNIQUE KEY uniq_client (user_id, client_id)");
-    } catch (Throwable $e) { }
-
-    // P2P 直连地址列（老库没有就补）
-    try {
-        $pdo->exec("ALTER TABLE chat_messages ADD COLUMN p2p VARCHAR(120) NOT NULL DEFAULT ''");
-    } catch (Throwable $e) { }
-    // 背景列可能还没加（setup 没跑过），这里兜一次，别让整条查询炸掉
-    try {
-        $pdo->exec("ALTER TABLE chat_conversations ADD COLUMN bg VARCHAR(255) NOT NULL DEFAULT ''");
-    } catch (Throwable $e) { }
     $st = $pdo->prepare(
         "SELECT c.id, c.kind, c.title, c.owner_id, c.announcement, c.bg,
             COALESCE(c.mute_all, 0) AS mute_all, c.updated_at,
@@ -398,7 +401,11 @@ if ($action === 'chats') {
         $r['peer_avatar'] = $peer ? (string) $peer['avatar'] : '';
         $out[] = $r;
     }
-    json_out(['chats' => $out]);
+    return $out;
+}
+
+if ($action === 'chats') {
+    json_out(['chats' => chat_chats_payload($pdo, $uid)]);
 }
 
 
@@ -1140,10 +1147,11 @@ if ($action === 'users') {
     json_out(['users' => $st->fetchAll(PDO::FETCH_ASSOC)]);
 }
 
-if ($action === 'sync') {
-    $since = (int) ($_GET['since'] ?? 0);
-    $before = (int) ($_GET['before'] ?? 0);
-    $conv = (int) ($_GET['conv'] ?? 0);
+/**
+ * 消息载荷。$before>0 是上翻一页，否则是按 $since 增量拉。
+ * 失败时抛异常，由调用方决定怎么报（单端点回 500，boot/poll 里降级成空列表）。
+ */
+function chat_messages_payload(PDO $pdo, int $uid, int $conv, int $since, int $before): array {
     $sql = "SELECT m.id, m.conv_id, m.user_id, u.username, m.kind, m.text,
                 m.file_name, m.file_size, m.file_path, m.p2p, m.quote_id,
                 (SELECT LEFT(q.text, 60) FROM chat_messages q WHERE q.id = m.quote_id) AS quote_text,
@@ -1168,19 +1176,97 @@ if ($action === 'sync') {
         $sql .= ' AND m.id > ? ORDER BY m.id ASC LIMIT 500';
         $args[] = $since;
     }
-    try {
-        $st = $pdo->prepare($sql);
-        $st->execute($args);
-        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
-    } catch (Throwable $e) {
-        // 别再让客户端只能干显示「没有任何消息」——把原因带回去，
-        // 客户端会把它记进诊断日志，用户一键就能发给我们。
-        json_out(['error' => '读取消息失败', 'db' => $e->getMessage(), 'sql' => $sql], 500);
-    }
+    $st = $pdo->prepare($sql);
+    $st->execute($args);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
     if ($before > 0) {
         $rows = array_reverse($rows);
     }
+    return $rows;
+}
+
+if ($action === 'sync') {
+    try {
+        $rows = chat_messages_payload($pdo, $uid, (int) ($_GET['conv'] ?? 0),
+            (int) ($_GET['since'] ?? 0), (int) ($_GET['before'] ?? 0));
+    } catch (Throwable $e) {
+        // 别再让客户端只能干显示「没有任何消息」——把原因带回去，
+        // 客户端会把它记进诊断日志，用户一键就能发给我们。
+        json_out(['error' => '读取消息失败', 'db' => $e->getMessage()], 500);
+    }
     json_out(['messages' => $rows]);
+}
+
+/**
+ * 冷启动一次拿全：我 + 会话列表 + 历史消息 + 好友申请 + 备注 + 拉黑。
+ *
+ * 为什么要有它：这台免费主机每个请求的固定开销就有 1.1–1.3 秒（TLS + PHP 进程 + MySQL 连接），
+ * 端点里查几张表完全淹没在噪声里（实测 chats 甚至比不查库的 version 还快）。
+ * 客户端原来冷启动要发 me→chats→sync→requests→remarks 五个请求，光往返就五秒起。
+ * 合成一个请求后只剩一次往返 —— 这是这台主机上唯一有意义的优化。
+ *
+ * 每个子块独立 try/catch：任何一块坏了都不至于让整次启动白屏。
+ */
+if ($action === 'boot') {
+    $since = (int) ($_GET['since'] ?? 0);
+    $out = [
+        'schema' => 'chat-2026-10-23',
+        'me' => ['id' => $uid, 'username' => $myName],
+        'chats' => [], 'messages' => [], 'requests' => [], 'remarks' => [], 'blocks' => [],
+    ];
+    try { $out['chats'] = chat_chats_payload($pdo, $uid); }
+    catch (Throwable $e) { $out['chats_error'] = $e->getMessage(); }
+    try { $out['messages'] = chat_messages_payload($pdo, $uid, 0, $since, 0); }
+    catch (Throwable $e) { $out['messages_error'] = $e->getMessage(); }
+    try {
+        $st = $pdo->prepare(
+            "SELECT r.id, r.from_id, r.note, r.created_at, u.username, u.avatar
+             FROM chat_friend_requests r JOIN users u ON u.id = r.from_id
+             WHERE r.to_id = ? AND r.status = 'pending'
+             ORDER BY r.id DESC LIMIT 100");
+        $st->execute([$uid]);
+        $out['requests'] = $st->fetchAll(PDO::FETCH_ASSOC);
+
+        $st = $pdo->prepare('SELECT target_uid, remark FROM chat_remarks WHERE owner_uid = ?');
+        $st->execute([$uid]);
+        $rm = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $rm[(string) $r['target_uid']] = $r['remark'];
+        $out['remarks'] = $rm;
+
+        $st = $pdo->prepare('SELECT blocked_id FROM chat_blocks WHERE user_id = ?');
+        $st->execute([$uid]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $out['blocks'][] = (int) $r['blocked_id'];
+    } catch (Throwable $e) {
+        $out['extra_error'] = $e->getMessage();
+    }
+    json_out($out);
+}
+
+/**
+ * 一次轮询拿全：新消息 + 当前会话的撤回清单（+ 需要时带上会话列表）。
+ * 原来聊着天每轮要发 sync 和 recalls 两个请求，等于把每轮延迟翻倍。
+ */
+if ($action === 'poll') {
+    $since = (int) ($_GET['since'] ?? 0);
+    $conv = (int) ($_GET['conv'] ?? 0);
+    $full = (int) ($_GET['full'] ?? 0);
+    $out = ['messages' => [], 'recalled' => []];
+    try { $out['messages'] = chat_messages_payload($pdo, $uid, 0, $since, 0); }
+    catch (Throwable $e) { $out['error'] = '读取消息失败'; $out['db'] = $e->getMessage(); }
+    if ($conv > 0) {
+        try {
+            if (chat_member($pdo, $uid, $conv)) {
+                $st = $pdo->prepare('SELECT id FROM chat_messages WHERE conv_id = ? AND deleted = 1 ORDER BY id DESC LIMIT 200');
+                $st->execute([$conv]);
+                foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $out['recalled'][] = (int) $r['id'];
+            }
+        } catch (Throwable $e) { }
+    }
+    if ($full) {
+        try { $out['chats'] = chat_chats_payload($pdo, $uid); }
+        catch (Throwable $e) { $out['chats_error'] = $e->getMessage(); }
+    }
+    json_out($out);
 }
 
 if ($action === 'send') {

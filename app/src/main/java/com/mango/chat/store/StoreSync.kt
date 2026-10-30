@@ -230,19 +230,37 @@ class StoreSync(
         // 「最近」空白、「联系人」被 ensureContacts 的 !remote 拦住也空白，
         // 只有走独立接口的「公共频道」还有内容。这正是用户报的「两个 tab 全白」。
         // chats 本身不需要 uid（服务端按 cookie 判断我是谁），继续往下走。
-        s.myUid = uid
-        Diag.log("session", "startSession uid=" + uid + " fallback=" + fallbackUid)
         // 1) 先本地：库里的消息立刻上屏（杀进程再进来不再是一屏空白），顺带把游标捞回来
         hydrateFromLocal()
-        // 首屏只要会话列表 + 一轮消息；联系人目录按需再拉（见 ensureContacts）。
+
+        // 2) 一次往返拿全：我 + 会话 + 消息 + 好友申请 + 备注 + 拉黑。
+        //    这台主机每个请求固定要 1 秒多，五个请求串起来就是五秒起步，
+        //    所以「少发请求」是这里唯一有意义的优化。
+        val boot = ChatApi.boot(s.lastMsgId)
+        if (boot != null) {
+            if (boot.uid > 0) s.myUid = boot.uid
+            if (boot.name.isNotBlank()) s.myName = boot.name
+            Diag.log("boot", "会话 " + boot.chats.size + " 个，消息 " + boot.messages.size +
+                " 条，申请 " + boot.requests.size + " 条，uid=" + s.myUid)
+            applyRemote(boot.chats)
+            applyMessages(boot.messages)
+            people.applyRequests(boot.requests)
+            people.applyRemarks(boot.remarks)
+            s.loadError = if (boot.errors.isEmpty()) null else boot.errors.joinToString("；")
+            if (s.loadError != null) Diag.error("boot", s.loadError!!)
+            return
+        }
+
+        // 3) boot 整个失败（老后端 / 极端网络）：退回逐请求的旧路径，功能不退化
+        Diag.error("boot", "boot 失败，退回逐请求加载：" + (ChatApi.lastSyncError ?: "原因未知"))
         val convs = ChatApi.chats()
         if (convs == null) {
-            Diag.error("chats", "ChatApi.chats() 返回 null（登录态失效或服务端报错），会话列表将为空")
+            s.loadError = ChatApi.lastSyncError ?: "会话列表拉取失败"
+            Diag.error("chats", "ChatApi.chats() 返回 null（登录态失效或服务端报错）")
             return
         }
         Diag.log("chats", "拉到 " + convs.size + " 个会话，uid=" + s.myUid)
         applyRemote(convs)
-        // 2) 再增量：since 用持久化游标，而不是写死的 0
         val pulled = ChatApi.sync(s.lastMsgId)
         if (pulled == null) {
             s.loadError = ChatApi.lastSyncError ?: "消息拉取失败"
@@ -347,19 +365,23 @@ class StoreSync(
      */
     suspend fun pollOnce(full: Boolean = false) {
         if (!s.remote) return
-        if (full) ChatApi.chats()?.let { applyRemote(it) }
-        val pulled = ChatApi.sync(s.lastMsgId)
-        if (pulled == null) {
+        // 一次往返拿全：新消息 + 当前会话的撤回清单（+ 需要时带会话列表）。
+        // 原来是 sync + recalls 两个请求，聊着天等于每轮多等一秒多。
+        val activeConv = s.activeChat?.let { b.convIdOf(it) } ?: 0
+        val r = ChatApi.poll(s.lastMsgId, activeConv, full)
+        if (r == null) {
             s.loadError = ChatApi.lastSyncError ?: "消息拉取失败"
-        } else {
-            s.loadError = null
+            return
         }
-        val unknown = pulled?.let { applyMessages(it) } ?: 0
-        // 撤回是「已存在消息的状态变化」，sync 只会返回新消息，所以单独拉一次清单
-        s.activeChat?.let { runCatching { syncRecalls(it) } }
-        // Something arrived for a conversation we did not know about: list them now, and the next
-        // poll (still behind the cursor) will pick the message up.
-        if (unknown > 0) ChatApi.chats()?.let { applyRemote(it) }
+        val unknown = applyMessages(r.messages)
+        s.loadError = if (r.error == null) null else r.error
+        // 撤回是「已存在消息的状态变化」，sync 只会返回新消息，所以服务端单独给了清单
+        if (activeConv > 0 && r.recalled.isNotEmpty()) {
+            s.activeChat?.let { applyRecalls(it, r.recalled) }
+        }
+        r.chats?.let { applyRemote(it) }
+        // 有新会话的消息进来、但我们手上没有这个会话时，下一轮（游标还在后面）会补上
+        if (unknown > 0 && r.chats == null) ChatApi.chats()?.let { applyRemote(it) }
     }
 
     /**
@@ -372,6 +394,11 @@ class StoreSync(
         val conv = b.convIdOf(chatId)
         if (conv <= 0) return
         val ids = ChatApi.recalls(conv) ?: return
+        applyRecalls(chatId, ids)
+    }
+
+    /** 把服务端给的撤回 id 落到本地消息上。轮询把清单合并在 poll 响应里，直接走这里，省一个往返。 */
+    fun applyRecalls(chatId: String, ids: List<Long>) {
         if (ids.isEmpty()) return
         val set = ids.toHashSet()
         val list = b.thread(chatId)

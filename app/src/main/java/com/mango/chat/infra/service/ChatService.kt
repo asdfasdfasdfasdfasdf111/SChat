@@ -155,12 +155,20 @@ class ChatService : Service() {
                     android.util.Log.d("SChatCache", "淘汰 ${r.removed} 个缓存，释放 ${r.freed / 1024 / 1024} MB，现 ${r.after / 1024 / 1024} MB")
                 }
             }
-            delay(if (appVisible) 3_000 else 6_000)   // 后台把轮询也放慢一半，省电
             // myUid 要能重试：服务刚起来时网络/登录态可能还没就绪，
             // 取不到就一直是 0，那样会把所有消息当成「别人的」或者全跳过。
             if (me <= 0) me = ChatApi.me()?.first ?: 0
             if (!appVisible) drainPrefetch(java.io.File(getFilesDir(), "media"))
-            val msgs = ChatApi.sync(last) ?: continue
+            // 自适应间隔：单请求实测 1.1–6 秒，固定 3 秒只会一直排队（还会耗电）。
+            // 前台按耗时 2 倍、最少 3 秒；后台再放宽一倍。
+            val t0 = System.nanoTime()
+            val msgs = ChatApi.sync(last) ?: run {
+                delay(15_000)
+                null
+            } ?: continue
+            val spent = (System.nanoTime() - t0) / 1_000_000
+            val base = (spent * 2).coerceIn(3_000L, 20_000L)
+            delay(if (appVisible) base else base * 2)
             if (msgs.isNotEmpty()) {
                 android.util.Log.d("ChatService", "拉回 ${msgs.size} 条，me=$me appVisible=$appVisible")
             }

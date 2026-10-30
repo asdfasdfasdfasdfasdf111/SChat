@@ -2,6 +2,7 @@ package com.mango.chat.infra.net
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -768,6 +769,10 @@ object ChatApi {
         }
         val array = root.optJSONArray("messages") ?: return null
         lastSyncError = null
+        return parseMessages(array)
+    }
+
+    private fun parseMessages(array: JSONArray): List<Msg> {
         val out = mutableListOf<Msg>()
         for (i in 0 until array.length()) {
             val o = array.optJSONObject(i) ?: continue
@@ -792,6 +797,135 @@ object ChatApi {
                     createdAt = o.optString("created_at"),
                 )
             )
+        }
+        return out
+    }
+
+    /**
+     * 冷启动一次拿全。
+     *
+     * 这台主机每个请求的固定开销就有 1.1–1.3 秒（TLS + PHP 进程 + MySQL 连接），
+     * 端点里查几张表完全淹没在噪声里 —— 实测连「一行库都不查」的 version 都不比 chats 快。
+     * 所以冷启动真正的优化不是让查询更快，而是**少发请求**：
+     * 原来是 me→chats→sync→requests→remarks 五个往返，现在一个。
+     */
+    data class Boot(
+        val uid: Int,
+        val name: String,
+        val chats: List<Conv>,
+        val messages: List<Msg>,
+        val requests: List<FriendReq>,
+        val remarks: Map<Int, String>,
+        val blocks: List<Int>,
+        val errors: List<String>,
+    )
+
+    suspend fun boot(since: Long): Boot? {
+        val root = json(HPlus.call("GET", action("boot") + "&since=" + since, null))
+        if (root == null) {
+            lastSyncError = "boot 响应不是 JSON"
+            Diag.error("boot", lastSyncError!!)
+            return null
+        }
+        if (root.has("error")) {
+            lastSyncError = root.optString("error") + " " + root.optString("db")
+            Diag.error("boot", lastSyncError!!)
+            return null
+        }
+        val errors = mutableListOf<String>()
+        root.optString("chats_error").takeIf { it.isNotBlank() }?.let { errors.add("chats: " + it) }
+        root.optString("messages_error").takeIf { it.isNotBlank() }?.let { errors.add("messages: " + it) }
+        root.optString("extra_error").takeIf { it.isNotBlank() }?.let { errors.add("extra: " + it) }
+        val me = root.optJSONObject("me")
+        return Boot(
+            uid = me?.optInt("id", 0) ?: 0,
+            name = me?.optString("username").orEmpty(),
+            chats = parseConvs(root),
+            messages = root.optJSONArray("messages")?.let { parseMessages(it) } ?: emptyList(),
+            requests = parseRequests(root),
+            remarks = parseRemarks(root),
+            blocks = root.optJSONArray("blocks")?.let { arr ->
+                (0 until arr.length()).map { arr.optInt(it) }.filter { it > 0 }
+            } ?: emptyList(),
+            errors = errors,
+        ).also {
+            lastSyncError = if (errors.isEmpty()) null else errors.joinToString("；")
+            if (lastSyncError != null) Diag.error("boot", lastSyncError!!)
+        }
+    }
+
+    /** 一轮轮询：新消息 + 当前会话撤回清单（+ 需要时带会话列表）。原来这是两个往返。 */
+    data class PollResult(
+        val messages: List<Msg>,
+        val recalled: List<Long>,
+        val chats: List<Conv>?,
+        val error: String?,
+    )
+
+    suspend fun poll(since: Long, conv: Int = 0, full: Boolean = false): PollResult? {
+        val url = buildString {
+            append(action("poll")).append("&since=").append(since)
+            if (conv > 0) append("&conv=").append(conv)
+            if (full) append("&full=1")
+        }
+        val root = json(HPlus.call("GET", url, null))
+        if (root == null) {
+            lastSyncError = "poll 响应不是 JSON"
+            Diag.error("poll", lastSyncError!!)
+            return null
+        }
+        val err = root.optString("error").takeIf { it.isNotBlank() }
+        if (root.has("error")) {
+            lastSyncError = err + " " + root.optString("db")
+            Diag.error("poll", lastSyncError!!)
+        } else {
+            lastSyncError = null
+        }
+        return PollResult(
+            messages = root.optJSONArray("messages")?.let { parseMessages(it) } ?: emptyList(),
+            recalled = root.optJSONArray("recalled")?.let { arr ->
+                (0 until arr.length()).map { arr.optLong(it) }.filter { it > 0 }
+            } ?: emptyList(),
+            chats = if (root.has("chats")) parseConvs(root) else null,
+            error = err,
+        )
+    }
+
+    private fun parseConvs(root: JSONObject): List<Conv> {
+        val array = root.optJSONArray("chats") ?: return emptyList()
+        val out = mutableListOf<Conv>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            if (o.optInt("id") <= 0) continue
+            out.add(conv(o))
+        }
+        return out
+    }
+
+    private fun parseRequests(root: JSONObject): List<FriendReq> {
+        val arr = root.optJSONArray("requests") ?: return emptyList()
+        val out = mutableListOf<FriendReq>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                FriendReq(
+                    id = o.optInt("id"),
+                    fromId = o.optInt("from_id"),
+                    username = o.optString("username"),
+                    avatar = o.optString("avatar"),
+                    note = o.optString("note"),
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseRemarks(root: JSONObject): Map<Int, String> {
+        val obj = root.optJSONObject("remarks") ?: return emptyMap()
+        val out = mutableMapOf<Int, String>()
+        obj.keys().forEach { key ->
+            val uid = key.toIntOrNull() ?: return@forEach
+            if (uid > 0) out[uid] = obj.optString(key)
         }
         return out
     }

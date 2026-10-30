@@ -37,6 +37,6 @@ object UiSpec {
     val backgrounds = listOf("", "#1A1A1A", "#101C2B", "#10241C", "#1E1428", "#0E1A26")
 
     /** 和 Windows 版同源：都从 app/build.gradle.kts 读。 */
-    const val VERSION_CODE = 46
-    const val VERSION_NAME = "Beta 2.7"
+    const val VERSION_CODE = 47
+    const val VERSION_NAME = "Beta 2.8"
 }

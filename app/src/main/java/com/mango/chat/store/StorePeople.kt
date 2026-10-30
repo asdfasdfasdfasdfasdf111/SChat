@@ -33,6 +33,11 @@ class StorePeople(private val b: StoreBase) {
     suspend fun refreshRequests() {
         if (!s.remote) return
         val list = ChatApi.requests() ?: return
+        applyRequests(list)
+    }
+
+    /** 把一批好友申请灌进状态。单独抽出来，是为了让 boot 的合并响应能直接复用，不再多发一个请求。 */
+    fun applyRequests(list: List<ChatApi.FriendReq>) {
         s.requests.clear()
         list.forEach { r ->
             val c = ensureContact(r.fromId, r.username, r.avatar)
@@ -146,6 +151,11 @@ class StorePeople(private val b: StoreBase) {
     suspend fun loadRemarks() {
         if (!s.remote) return
         val map = ChatApi.remarks() ?: return
+        applyRemarks(map)
+    }
+
+    /** 同 applyRequests：让 boot 的合并响应能直接灌进来。 */
+    fun applyRemarks(map: Map<Int, String>) {
         s.remarks.clear()
         map.forEach { (uid, text) -> if (uid > 0 && text.isNotBlank()) s.remarks[uid] = text }
     }
