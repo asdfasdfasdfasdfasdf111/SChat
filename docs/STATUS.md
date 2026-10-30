@@ -159,6 +159,17 @@ Manifest 补 `android:roundIcon`。
 2. 服务端搜索 / 单成员禁言 / @提及 的收尾
 3. 消息持久化的端到端复验（配方见 `docs/PROGRESS.md`；上次卡在测试账号服务端无消息）
 
+## 远控 agent（命令级）
+
+目标机（Windows）跑 `SChat-Remote/agent.ps1`，它主动出站轮询 `touch.php?action=agent`；
+操控方用 `tools/remote.py` 下命令、取结果。
+
+- **做不到**：看桌面 / 动鼠标。免费 PHP 主机每请求 1~3 秒、没有长连接，传画面不可行。
+- **能做**：命令级远控。目标机不需要公网 IP、不开端口，只要保持那个 PowerShell 窗口开着。
+- 后端 `action=agent` 用两张表 `chat_agent_pair` / `chat_agent_box`，行 30 分钟自动清。
+- 已验证：register → claim → push → next → result → out 全链路（用 Mac 上的替身 agent 跑通，
+  下 `uname -s; echo hello-from-remote` 回 `Darwin` / `hello-from-remote`，exit=0）。
+
 ## 铁律
 
 **做完自己发版，不要问。** 版本号要同时改 `app/build.gradle.kts` 和后端 `action=version`，

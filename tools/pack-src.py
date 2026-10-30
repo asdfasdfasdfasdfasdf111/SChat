@@ -32,6 +32,10 @@ WP_ROOT = DOWNLOADS / "SChat-WP"
 WP_OUT = DOWNLOADS / "SChat-WP-src.zip"
 
 # Windows 7 那条线是另一个工程（WPF + net48），WinUI 3 跑不了 Win7，见它的 README-WIN7.md
+# 远控 agent：目标机跑 agent.ps1，操控方用 tools/remote.py 下命令
+REMOTE_ROOT = DOWNLOADS / "SChat-Remote"
+REMOTE_OUT = DOWNLOADS / "SChat-Remote-src.zip"
+
 WIN7_ROOT = DOWNLOADS / "SChat-Win7"
 WIN7_OUT = DOWNLOADS / "SChat-Win7-src.zip"
 WIN7_EXCLUDE_DIRS = {"bin", "obj", ".vs"}
@@ -110,6 +114,21 @@ def pack_win7() -> pathlib.Path:
     return WIN7_OUT
 
 
+def pack_remote() -> pathlib.Path:
+    if not REMOTE_ROOT.exists():
+        print(f"  （{REMOTE_ROOT} 不存在，跳过）")
+        return REMOTE_OUT
+    if REMOTE_OUT.exists():
+        REMOTE_OUT.unlink()
+    n = 0
+    with zipfile.ZipFile(REMOTE_OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for full, arc in walk(REMOTE_ROOT, set(), {".DS_Store"}, (".log",), "SChat-Remote"):
+            add_file(zf, full, arc)
+            n += 1
+    print(f"  {REMOTE_OUT}  {REMOTE_OUT.stat().st_size/1e6:.3f} MB  {n} 个文件")
+    return REMOTE_OUT
+
+
 def verify(path: pathlib.Path) -> bool:
     """确认每个非 ASCII 文件名都置了 UTF-8 标志位。"""
     ok = True
@@ -128,7 +147,7 @@ def verify(path: pathlib.Path) -> bool:
 def main() -> int:
     only = "--android" in sys.argv
     print("打包源码：")
-    targets = [pack_android] if only else [pack_android, pack_wp, pack_win7]
+    targets = [pack_android] if only else [pack_android, pack_wp, pack_win7, pack_remote]
     for fn in targets:
         out = fn()
         print("   校验:", "OK" if verify(out) else "FAIL")
