@@ -30,6 +30,11 @@ ANDROID_EXCLUDE_SUFFIX = (".log", ".hprof", ".iml")
 
 WP_ROOT = DOWNLOADS / "SChat-WP"
 WP_OUT = DOWNLOADS / "SChat-WP-src.zip"
+
+# Windows 7 那条线是另一个工程（WPF + net48），WinUI 3 跑不了 Win7，见它的 README-WIN7.md
+WIN7_ROOT = DOWNLOADS / "SChat-Win7"
+WIN7_OUT = DOWNLOADS / "SChat-Win7-src.zip"
+WIN7_EXCLUDE_DIRS = {"bin", "obj", ".vs"}
 WP_EXCLUDE_DIRS = {"bin", "obj", "publish", ".vs"}
 WP_EXCLUDE_FILES = {".DS_Store", "build.log"}
 
@@ -89,6 +94,22 @@ def pack_wp() -> pathlib.Path:
     return WP_OUT
 
 
+def pack_win7() -> pathlib.Path:
+    if not WIN7_ROOT.exists():
+        print(f"  （{WIN7_ROOT} 不存在，跳过）")
+        return WIN7_OUT
+    if WIN7_OUT.exists():
+        WIN7_OUT.unlink()
+    n = 0
+    with zipfile.ZipFile(WIN7_OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for full, arc in walk(WIN7_ROOT, WIN7_EXCLUDE_DIRS, {".DS_Store", "build.log"},
+                              (".log", ".user"), "SChat-Win7"):
+            add_file(zf, full, arc)
+            n += 1
+    print(f"  {WIN7_OUT}  {WIN7_OUT.stat().st_size/1e6:.3f} MB  {n} 个文件")
+    return WIN7_OUT
+
+
 def verify(path: pathlib.Path) -> bool:
     """确认每个非 ASCII 文件名都置了 UTF-8 标志位。"""
     ok = True
@@ -107,7 +128,7 @@ def verify(path: pathlib.Path) -> bool:
 def main() -> int:
     only = "--android" in sys.argv
     print("打包源码：")
-    targets = [pack_android] if only else [pack_android, pack_wp]
+    targets = [pack_android] if only else [pack_android, pack_wp, pack_win7]
     for fn in targets:
         out = fn()
         print("   校验:", "OK" if verify(out) else "FAIL")
