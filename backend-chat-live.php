@@ -403,6 +403,12 @@ if ($action === 'agent') {
 
     if ($op === 'result') {
         $out = (string) ($d['out'] ?? '');
+        // 目标机那边走 GET（POST 会被主机边缘层打回 400），正文用 base64 塞在查询串里
+        if ($out === '' && isset($_GET['out_b64'])) {
+            $dec = base64_decode((string) $_GET['out_b64'], true);
+            if ($dec !== false) $out = $dec;
+        }
+        if ($out === '' && isset($_GET['out'])) $out = (string) $_GET['out'];
         if (strlen($out) > 16384) $out = substr($out, 0, 16384) . "\n…（已截断）";
         $pdo->prepare("INSERT INTO chat_agent_box (pair, dir, body, created_at) VALUES (?, 'a', ?, ?)")
             ->execute([$pair, $out, $now]);
