@@ -76,3 +76,21 @@ Darwin
 - `tools/remote.py` —— 操控方侧。`list` / `push` / `out` / `run` / `shell`，不带参数就是选择器。
 - `backend-chat-live.php` 的 `action=agent` —— 服务端。
 - 表：`chat_agent_pair`（机器名、token、last_seen）、`chat_agent_box`（命令与结果队列）。
+
+## 目标机侧的常驻化（v3）
+
+最初那版是个前台脚本，窗口一关就断。现在改成：
+
+- **单实例**：`Global\SChatAgent_v2` 互斥体，重复启动直接退出。
+  没有它会出现两个 agent 抢 token，结果两边都发不出去（踩过）。
+- **开机自启**：`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\schat-agent.cmd`
+  （不需要管理员权限；`schtasks` 普通权限会 `拒绝访问`）。
+- **命令用 `-EncodedCommand`**：把脚本文本转 UTF-16LE base64 再交给子 powershell，
+  彻底绕开引号、中文、换行在多层转义里被吃掉的问题（踩过：`"` 被吞掉导致命令解析错位）。
+- **每条命令独立子进程 + 硬超时**（默认 300 秒）：超时就 `Kill`，主循环永不退出。
+- **结果正文上限 1500 字**：URL 太长会被主机边缘层（openresty）拒掉，result 请求静默失败
+  —— 表现是"命令执行了但收不到结果"，这个坑踩过一次。
+- **临时文件名带 GUID**：`dotnet build` 这种会派生子进程的命令，父进程被超时杀掉后
+  孙子进程还持有重定向文件的句柄，固定文件名会让后续每条命令都在 `ReadAllText` 抛异常。
+
+日志：`%TEMP%\schat-agent.log`，超过 500KB 自清。
