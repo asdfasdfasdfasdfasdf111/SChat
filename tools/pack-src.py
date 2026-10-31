@@ -38,8 +38,8 @@ REMOTE_OUT = DOWNLOADS / "SChat-Remote-src.zip"
 
 WIN7_ROOT = DOWNLOADS / "SChat-Win7"
 WIN7_OUT = DOWNLOADS / "SChat-Win7-src.zip"
-WIN7_EXCLUDE_DIRS = {"bin", "obj", ".vs"}
-WP_EXCLUDE_DIRS = {"bin", "obj", "publish", ".vs"}
+WIN7_EXCLUDE_DIRS = {"bin", "obj", ".vs", ".git"}
+WP_EXCLUDE_DIRS = {"bin", "obj", "publish", ".vs", ".git"}
 WP_EXCLUDE_FILES = {".DS_Store", "build.log"}
 
 
@@ -122,7 +122,7 @@ def pack_remote() -> pathlib.Path:
         REMOTE_OUT.unlink()
     n = 0
     with zipfile.ZipFile(REMOTE_OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for full, arc in walk(REMOTE_ROOT, set(), {".DS_Store"}, (".log",), "SChat-Remote"):
+        for full, arc in walk(REMOTE_ROOT, {".git"}, {".DS_Store"}, (".log",), "SChat-Remote"):
             add_file(zf, full, arc)
             n += 1
     print(f"  {REMOTE_OUT}  {REMOTE_OUT.stat().st_size/1e6:.3f} MB  {n} 个文件")
