@@ -45,11 +45,26 @@ json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
+    // wp* 是 Windows 端（WinUI 3）的包。它和安卓端共用一个 versionCode，
+    // 但包不是同一个东西，所以分开给地址/大小/哈希。
+    // 客户端只认 wpCode 比自己大就提示更新；wpUrl 为空表示这一版没发 Windows 包。
+    $wp = ['code' => 0, 'name' => '', 'url' => '', 'size' => 0, 'sha256' => ''];
+    $wpFile = __DIR__ . '/backend/uploads/attachments/SChat-WP.json';
+    if (is_file($wpFile)) {
+        $j = json_decode((string) file_get_contents($wpFile), true);
+        if (is_array($j)) $wp = array_merge($wp, $j);
+    }
     json_out([
         'versionCode' => 52,
         'versionName' => 'Beta 3.3',
         'url'         => 'backend/uploads/attachments/SChat-bate3.3.apk.bin',
         'size'        => 2248665,
+        'wpCode'      => (int) $wp['code'],
+        'wpName'      => (string) $wp['name'],
+        'wpUrl'       => (string) $wp['url'],
+        'wpSize'      => (int) $wp['size'],
+        'wpSha256'    => (string) $wp['sha256'],
+        'wpParts'     => isset($wp['parts']) && is_array($wp['parts']) ? $wp['parts'] : [],
         'notes'       => "· 首次登录/冷启动不再先显示「0 个会话」：改成「正在加载…」+ 5 行骨架，数据回来原地替换\n· 列表级错误态：会话列表拉不到时显示「载入失败 + 原因 + 重试」，和聊天页同一个语气\n· 后端响应本来就开了 gzip（boot 压缩后仅 2 KB），无需再动",
     ]);
 }
@@ -694,6 +709,30 @@ if ($action === 'search') {
     $st = $pdo->prepare($sql);
     $st->execute($args);
     json_out(array('ok' => true, 'hits' => $st->fetchAll(PDO::FETCH_ASSOC)));
+}
+
+// ---- 发布 Windows 端更新：把清单写成固定文件名（upload 会按哈希改名，所以单独走这里）----
+if ($action === 'setwpman') {
+    $d = get_input();
+    $need = ['code', 'name', 'size', 'sha256'];
+    foreach ($need as $k) {
+        if (!isset($d[$k])) json_out(['error' => '缺字段 ' . $k], 400);
+    }
+    $dir = __DIR__ . '/backend/uploads/attachments';
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) json_out(['error' => '目录建不了'], 500);
+    $man = [
+        'code'   => (int) $d['code'],
+        'name'   => (string) $d['name'],
+        'url'    => (string) ($d['url'] ?? ''),
+        'size'   => (int) $d['size'],
+        'sha256' => (string) $d['sha256'],
+        'parts'  => isset($d['parts']) && is_array($d['parts']) ? array_values($d['parts']) : [],
+        'notes'  => (string) ($d['notes'] ?? ''),
+        'at'     => date('Y-m-d H:i:s'),
+    ];
+    $ok = @file_put_contents($dir . '/SChat-WP.json', json_encode($man, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+    if ($ok === false) json_out(['error' => '写清单失败'], 500);
+    json_out(['ok' => true, 'path' => 'backend/uploads/attachments/SChat-WP.json', 'code' => $man['code']]);
 }
 
 // ---- 撤回清单：让「对方撤回了一条消息」能真正传到对端 --------------------------------

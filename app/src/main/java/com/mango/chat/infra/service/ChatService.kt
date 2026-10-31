@@ -198,7 +198,7 @@ class ChatService : Service() {
                 null
             } ?: continue
             val spent = (System.nanoTime() - t0) / 1_000_000
-            interval = (spent * 2).coerceIn(3_000L, 20_000L)
+            interval = (spent * 2).coerceIn(5_000L, 30_000L)   // 免费主机每日 hits 有限，别轮询太密
             // 后台本来就该慢一点，省电
             delay(interval * 2)
             if (msgs.isNotEmpty()) {
