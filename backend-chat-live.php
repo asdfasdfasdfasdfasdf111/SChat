@@ -381,9 +381,13 @@ if ($action === 'agent') {
 
     if ($op === 'out') {
         $after = (int) ($_GET['after'] ?? 0);
-        $st = $pdo->prepare("SELECT id, body, created_at FROM chat_agent_box WHERE pair = ? AND dir = 'a' AND id > ? ORDER BY id ASC LIMIT 20");
+        // 默认取「最新的 20 条」而不是「最早的 20 条」：
+        // 结果行会累积（留 30 分钟），按 id ASC 取的话，超过 20 条以后
+        // 新结果永远落在窗口外，操控方就会一直看不到回执 —— 这个坑踩过一次。
+        $st = $pdo->prepare("SELECT id, body, created_at FROM chat_agent_box WHERE pair = ? AND dir = 'a' AND id > ? ORDER BY id DESC LIMIT 20");
         $st->execute([$pair, $after]);
-        json_out(['ok' => true, 'items' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        json_out(['ok' => true, 'items' => array_reverse($rows)]);
     }
 
     $token = (string) ($_GET['token'] ?? $d['token'] ?? '');
