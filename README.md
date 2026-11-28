@@ -56,3 +56,21 @@ MIT，见 [LICENSE](LICENSE)。三端源码与服务端 `touch.php` 都可自由
 
 分发说明：安装包不随仓库提交（体积大），一律通过 GitHub Releases 发布；
 安卓装 `SChat.apk`，Windows 双击 `SChat-Setup.exe`（它自己会补运行库）。
+
+## 发版与分发
+
+包放 GitHub Releases（CI 出包 → `gh release create`），用户端**从不直连 GitHub**：
+
+```
+CI/本地 → GitHub Release 资产
+            ↓ 主机自己去拉（action=publish，服务端拉，国内用户无感）
+         h-plus.gt.tc/backend/uploads/attachments/*.bin
+            ↓
+   扫码 → touch.php?action=dl → 落地页
+            ├─ 安卓版      → touch.php?action=apk      （SChat.apk）
+            └─ WP/Windows → touch.php?action=winsetup  （SChat-Setup.exe）
+```
+
+- 主机上由 PHP 写入的大文件不会被清；用 FTP 传超过约 10MB 的文件会被主机删掉，所以大包一律走 `publish` 拉。
+- `publish` 会按资产类型自检：`.apk` 查 `AndroidManifest.xml`，Windows 包查 `SChat.exe`；不合格就拒发、保留旧包。
+- 二维码永远只指向 `action=dl`，换版本不用改二维码、不用重渲片子。

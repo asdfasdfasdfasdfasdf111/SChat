@@ -151,9 +151,28 @@ Accept: application/octet-stream
     if (@file_put_contents($tmp, $bytes, LOCK_EX) === false) json_out(['ok' => false, 'error' => '写盘失败'], 500);
     if (!@rename($tmp, $out)) json_out(['ok' => false, 'error' => '改名失败'], 500);
 
-    // 发布前自检（安装协议 §4）：包里必须能找到 SChat.exe（根或唯一顶层目录）。
-    // 没有就删掉、拒绝发布、保留旧包 —— 免得把一个装不出来的包推给用户。
-    if (class_exists('ZipArchive')) {
+    // 发布前自检：按资产类型分别校验，别拿 Windows 的规则卡安卓包。
+    //   SChat-Setup.exe / *.zip -> 必须能解出 SChat.exe（安装协议 §4）
+    //   *.apk                   -> 必须是 zip 且含 AndroidManifest.xml
+    $isApk = (bool) preg_match('/\.apk$/i', $asset);
+    if ($isApk) {
+        if (class_exists('ZipArchive')) {
+            $z = new ZipArchive();
+            if ($z->open($out) !== true) {
+                @unlink($out);
+                json_out(['ok' => false, 'error' => 'APK 不是有效 zip，拒绝发布（旧包保留）'], 400);
+            }
+            $hasManifest = false;
+            for ($i = 0; $i < $z->numFiles; $i++) {
+                if ($z->getNameIndex($i) === 'AndroidManifest.xml') { $hasManifest = true; break; }
+            }
+            $z->close();
+            if (!$hasManifest) {
+                @unlink($out);
+                json_out(['ok' => false, 'error' => 'APK 里没有 AndroidManifest.xml，拒绝发布'], 400);
+            }
+        }
+    } elseif (class_exists('ZipArchive')) {
         $z = new ZipArchive();
         if ($z->open($out) === true) {
             $found = false;
@@ -186,8 +205,8 @@ Accept: application/octet-stream
 
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 // 线上 APK 的文件名（放 backend/uploads/attachments/）。发版时只改这一行。
-$APK_FILE = 'SChat-bate3.7.apk.bin';
-$WIN_FILE = 'SChat-Win-Setup.bin';   // Windows 安装程序（Win10/11）；文件名里不能带 .exe，主机侧会被清掉
+$APK_FILE = 'SChat.apk.bin';
+$WIN_FILE = 'SChat-Setup.exe.bin';   // Windows 安装程序（Win10/11）；文件名里不能带 .exe，主机侧会被清掉
 
 // 扫码落地页：一码两用。手机给安卓包，电脑给 Windows 安装程序。
 // 设备判断只影响"推荐哪个"，两个按钮都在，点错了也能下。
@@ -223,13 +242,13 @@ h1{font-size:44px;font-weight:800;letter-spacing:-.02em;margin:0 0 6px}
 <h1>SChat</h1>
 <p class="tag">聊天，本该这么轻。</p>
 
-<a class="card" id="c-android" href="https://github.com/asdfasdfasdfasdfasdf111/SChat/releases/latest/download/SChat.apk">
+<a class="card" id="c-android" href="touch.php?action=apk">
   <span class="ico">🤖</span>
   <span><span class="t">安卓版</span><br><span class="s">Android 5.0 及以上 · 2 MB</span></span>
   <span class="pill" id="p-android" style="display:none">推荐</span>
 </a>
 
-<a class="card" id="c-win" href="https://github.com/asdfasdfasdfasdfasdf111/SChat/releases/latest/download/SChat-Setup.exe">
+<a class="card" id="c-win" href="touch.php?action=winsetup">
   <span class="ico">🖥</span>
   <span><span class="t">WP / Windows 版</span><br><span class="s">Windows 10 / 11 · 双击就装，框架它自己补</span></span>
   <span class="pill" id="p-win" style="display:none">推荐</span>
