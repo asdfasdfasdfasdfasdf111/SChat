@@ -343,8 +343,15 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive tmp/wp.zip -DestinationPath tmp/x -Force
+          New-Item -ItemType Directory -Force layout | Out-Null
+          # 包里可能多套一层目录（wp/），也可能直接在根上
           $src = Get-ChildItem tmp/x -Directory | Select-Object -First 1
-          Copy-Item (Join-Path $src.FullName '*') layout -Recurse -Force
+          if ($src -and (Test-Path (Join-Path $src.FullName 'SChat.exe'))) {
+            Copy-Item -Path (Join-Path $src.FullName '*') -Destination 'layout' -Recurse -Force
+          } else {
+            Copy-Item -Path (Join-Path 'tmp/x' '*') -Destination 'layout' -Recurse -Force
+          }
+          if (-not (Test-Path 'layout/SChat.exe')) { throw 'layout 里没有 SChat.exe' }
           # 只留 win-x64 的原生库，mac / wasm / arm 的全删掉（体积能砍掉一半）
           if (Test-Path layout/runtimes) {
             Get-ChildItem layout/runtimes -Directory |
