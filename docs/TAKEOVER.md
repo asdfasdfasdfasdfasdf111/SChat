@@ -143,7 +143,7 @@ ProfilePage / SettingsPage / GroupInfoPage / NewChatPage`（+ `App`）。
 | job | runner | 做什么 |
 |---|---|---|
 | `android` | ubuntu-latest | JDK 21 + 自带 Android SDK → `./gradlew :app:assembleRelease` |
-| `windows-wp` | windows-latest | `dotnet build -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -t:CopyFilesToOutputDirectory` → 拷 `.xbf` → `makepri` 生成 `resources.pri` → `csc` 编启动器 → zip |
+| `windows-wp` | windows-latest | `dotnet build -c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -p:AppxPackageSigningEnabled=false -p:WindowsPackageType=None` → 收 `bin`+`obj` → `makepri` 生成 `resources.pri` → `csc` 编启动器 → zip |
 | `windows-win7` | windows-latest | `dotnet build` → zip |
 | `bundle` | ubuntu-latest | 拼成 `SChat整合包.zip`（`Android/`、`Windows/10-11/`、`Windows/7-8.1/`、`先看我.txt`）；打 `v*` tag 时发 Release |
 
@@ -152,14 +152,28 @@ ProfilePage / SettingsPage / GroupInfoPage / NewChatPage`（+ `App`）。
 - **job 级的 `if:` 里不能用 `hashFiles`** → 会报 `workflow file issue`，整个 run 直接失败且没有 job。只能放 step 级。
 - **不要用 `android-actions/setup-android`** —— 它默认装 `tools` 包，新版 SDK 已下线该包，报
   `Failed to find package 'tools'`。runner 自带 Android SDK，直接用。
-- **WinUI 3 完整 `dotnet build` 在没装 VS 打包组件的机器上会死在
-  `MSB4062 Microsoft.Build.Packaging.Pri.Tasks.dll` / `Microsoft.Build.AppxPackage.dll`**。
-  绕法：`-p:AppxGeneratePriEnabled=false -t:CopyFilesToOutputDirectory` 拿到 exe+dll+全部运行时，
-  再把 `obj\x64\Release\<tfm>` 下的 11 个 `.xbf` 拷进输出目录，
-  然后在**干净目录**里用 `makepri createconfig /cf ... /dq en-US /o /pv 10.0` +
-  `makepri new /pr <stage> /cf ... /of ... /in SChat /o` 生成 `resources.pri`。
-  注意：`/pv` 只接受 `10.0` 这种两段式；直接对整个输出目录做 index 会和框架自带 pri 冲突
+- **WinUI 3 在干净 runner 上编不过，有两个各自独立的坑，别混为一谈（2026-11-29 全部实测）**：
+  1. 完整 `dotnet build` 会去调 VS 打包组件里的 `Microsoft.Build.Packaging.Pri.Tasks.dll` /
+     `AppxPackage.dll`，runner 上没装 → `MSB4062`。
+  2. `-t:CopyFilesToOutputDirectory` / `-t:Compile` 是**替换**默认 Build 目标，不是在 Build 之后
+     再加一步。XAML 编译器因此不跑，`.g.cs`（`InitializeComponent`）和 `.xbf` 都不存在 →
+     `CS0103 InitializeComponent 不存在`、`CS5001 没有 static Main`、`MSB3030 找不到 xx.xbf`。
+  **能编过的组合**（第一组就成功，日志「组合 1 成功」）：
+  `-c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false
+   -p:AppxGeneratePriEnabled=false -p:AppxPackageSigningEnabled=false -p:WindowsPackageType=None`
+  （`WindowsPackageType=None` = 非打包应用，绕开 Appx/PRI 那套 MSBuild 任务，XAML 编译器照常跑）
+- **`csc` / `makepri` 这类 Windows 工具不能喂相对路径**（正斜杠会被丢掉）：
+  传 `clients/SChat-WP/Launcher/Setup.cs` 会报 `error CS1504: Source file 'd:\a\SChat\SChat\Setup.cs'`。
+  一律先 `Resolve-Path` 拿绝对路径。
+- **`resources.pri` 还是得自己做**：非打包应用也需要它躺在 exe 旁边。
+  在**干净目录**里 `makepri createconfig /cf ... /dq en-US /o /pv 10.0` +
+  `makepri new /pr <stage> /cf ... /of ... /in SChat /o`。
+  `/pv` 只接受 `10.0` 这种两段式；直接对整个输出目录做 index 会和框架自带 pri 冲突
   （`Conflicting values for resource 'Files/Microsoft.UI.Xaml/...'`）。
+- **`MessageStore.cs` 要 `Microsoft.Data.Sqlite` 包**：原工程这条是 `dotnet add package` 加的，
+  不在源码里，少了就是 `CS0234/CS0246`。csproj 里已补 8.0.10。
+- **整合包必须用 `tools/make-bundle.py` 打，不许用命令行 `zip`**：`zip` 不给中文名置 UTF-8
+  标志位（bit 11），Windows 解压出来是乱码。脚本会自己校验标志位。
 - **PowerShell 脚本必须存成 UTF-8 带 BOM**。Windows PowerShell 5.1 按 GBK 读无 BOM 的 UTF-8，
   中文变乱码、引号被吞、整份脚本语法错乱。这个坑踩过两次。
 - WP 的 `SelfContained=false` + `WindowsAppSDKSelfContained=false` → **1.68MB**，

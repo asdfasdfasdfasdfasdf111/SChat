@@ -94,18 +94,23 @@ jobs:
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
         shell: pwsh
         run: |
+          # makepri 是 Windows 工具，同样不能喂正斜杠相对路径，一律先解析成绝对路径。
           $obj = "clients/SChat-WP/SChat/obj/x64/Release/net8.0-windows10.0.19041.0"
           Copy-Item "$obj/*.xbf" out/wp -Force
-          $stage = "out/pri-stage"
+          $stage = Join-Path (Get-Location) "out/pri-stage"
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item "out/wp/*.xbf" $stage -Force
           if (Test-Path "out/wp/Assets") { Copy-Item "out/wp/Assets" $stage -Recurse -Force }
           $mk = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter makepri.exe |
                 Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
           if (-not $mk) { throw "找不到 makepri.exe" }
-          & $mk.FullName createconfig /cf "$stage/priconfig.xml" /dq en-US /o /pv 10.0
-          & $mk.FullName new /pr $stage /cf "$stage/priconfig.xml" /of "$stage/resources.pri" /in SChat /o
-          Copy-Item "$stage/resources.pri" out/wp -Force
+          $cf = Join-Path $stage "priconfig.xml"
+          $of = Join-Path $stage "resources.pri"
+          Write-Host "makepri: $($mk.FullName) stage=$stage"
+          & $mk.FullName createconfig /cf $cf /dq en-US /o /pv 10.0
+          & $mk.FullName new /pr $stage /cf $cf /of $of /in SChat /o
+          if (-not (Test-Path $of)) { throw "resources.pri 没生成" }
+          Copy-Item $of (Join-Path (Get-Location) "out/wp/resources.pri") -Force
 
       - name: Build launcher
         if: hashFiles('clients/SChat-WP/Launcher/Setup.cs') != ''
@@ -171,15 +176,10 @@ jobs:
           if [ -d arts/android ]; then cp arts/android/*.apk "box/SChat整合包/Android/SChat.apk"; else echo "no android"; fi
           if [ -d arts/windows-wp ]; then (cd arts/windows-wp && unzip -q *.zip -d "../../box/SChat整合包/Windows/10-11"); else echo "no wp"; fi
           if [ -d arts/windows-win7 ]; then (cd arts/windows-win7 && unzip -q *.zip -d "../../box/SChat整合包/Windows/7-8.1"); else echo "no win7"; fi
-          {
-            echo "SChat 整合包"
-            echo "============"
-            echo "Android/SChat.apk                 安卓手机，Android 5.0+"
-            echo "Windows/10-11/SChat-启动.exe       Win10 1809+ / Win11，双击这个（不是 SChat.exe）"
-            echo "Windows/7-8.1/SChat7.exe           Win7 SP1 / 8.1，需要 .NET Framework 4.8"
-            echo "测试账号 swim111 / asd123，三端连同一台服务器。"
-          } > "box/SChat整合包/先看我.txt"
-          cd box && zip -qr ../SChat整合包.zip SChat整合包
+          # 用仓库里的脚本打整合包：命令行 zip 不给中文名置 UTF-8 标志位（bit 11），
+          # Windows 上解压会乱码（µ║Éτáü...）。这个坑踩过两次。
+          python3 tools/make-bundle.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: SChat整合包
