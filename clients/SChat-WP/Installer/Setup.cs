@@ -45,6 +45,9 @@ namespace SChatInstaller
         // CI 用 csc /resource:SChat-WP.zip,SChatApp.zip 把程序包打进 exe；没有这个资源就是远端版。
         private const string PayloadResource = "SChatApp.zip";
         private const string BaseUrl = "https://h-plus.gt.tc/";
+        // 安装器版本号。服务端 wpMinSetup 高于它就拒绝安装（包格式变了的协商闸门，
+        // 见 docs/INSTALL-PROTOCOL.md §1）。协议变了就把它 +1，并在服务端配 WP_MIN_SETUP。
+        private const int SetupVersion = 1;
 
         private static readonly Color Bg = Color.Black;
         private static readonly Color PanelC = Color.FromArgb(255, 20, 20, 20);
@@ -310,6 +313,17 @@ namespace SChatInstaller
             if (cookie != null) ver = GetText(BaseUrl + "touch.php?action=version&i=1", cookie);
             if (ver == null || ver.IndexOf("\"wpUrl\"") < 0)
                 throw new Exception("服务器没给安装包地址（版本接口返回异常）");
+
+            // 版本协商（安装协议 §1）：服务端要求的最低安装器版本高于自己就明确报错，
+            // 不要硬装——包格式改过以后老安装器装出来的是坏程序。
+            string minStr = Match(ver, "\"wpMinSetup\"\\s*:\\s*(\\d+)");
+            if (minStr != null)
+            {
+                int min;
+                if (int.TryParse(minStr, out min) && min > SetupVersion)
+                    throw new Exception("这个安装程序太旧了（协议版本 " + SetupVersion + " < 要求 " + min +
+                                        "）。请到 h-plus.gt.tc 下载新的安装程序。");
+            }
 
             string rel = Match(ver, "\"wpUrl\"\\s*:\\s*\"([^\"]*)\"");
             long size = 0;
@@ -621,20 +635,26 @@ namespace SChatInstaller
 
         // ---------------------------------------------------------------- 收尾
 
+        /// <summary>
+        /// 删掉自己，**不用 cmd**。
+        /// 做法：以自己的 exe 打开一个句柄并带 FileShare.Delete，再 File.Delete ——
+        /// Windows 会把它标记成「删除挂起」，本进程一退出文件就消失。
+        /// （之前那版是起一个 cmd /c ping & del，等于凭空依赖 cmd.exe；不必要。）
+        /// </summary>
         private void SelfDelete()
         {
             try
             {
                 string self = Application.ExecutablePath;
-                string cmd = "/c ping 127.0.0.1 -n 3 >nul & del /f /q \"" + self + "\"";
-                Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+                using (FileStream fs = new FileStream(self, FileMode.Open, FileAccess.Read, FileShare.Delete))
                 {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                });
+                    File.Delete(self);
+                }
             }
-            catch { }
+            catch
+            {
+                // 兜底：删不掉就算了，留个文件不影响使用（用户本来也是从下载目录点开的）
+            }
             InvokeSafe(delegate { Application.Exit(); });
         }
 

@@ -151,6 +151,24 @@ Accept: application/octet-stream
     if (@file_put_contents($tmp, $bytes, LOCK_EX) === false) json_out(['ok' => false, 'error' => '写盘失败'], 500);
     if (!@rename($tmp, $out)) json_out(['ok' => false, 'error' => '改名失败'], 500);
 
+    // 发布前自检（安装协议 §4）：包里必须能找到 SChat.exe（根或唯一顶层目录）。
+    // 没有就删掉、拒绝发布、保留旧包 —— 免得把一个装不出来的包推给用户。
+    if (class_exists('ZipArchive')) {
+        $z = new ZipArchive();
+        if ($z->open($out) === true) {
+            $found = false;
+            for ($i = 0; $i < $z->numFiles; $i++) {
+                $n = (string) $z->getNameIndex($i);
+                if (preg_match('#^(?:[^/]+/)?SChat\.exe$#', $n)) { $found = true; break; }
+            }
+            $z->close();
+            if (!$found) {
+                @unlink($out);
+                json_out(['ok' => false, 'error' => '包里没有 SChat.exe，拒绝发布（旧包保留）'], 400);
+            }
+        }
+    }
+
     $size = filesize($out);
     $sha  = hash_file('sha256', $out);
     $ver  = ltrim((string) ($tag !== '' ? $tag : ($j['tag_name'] ?? '')), 'v');
@@ -160,6 +178,7 @@ Accept: application/octet-stream
         'url'    => 'backend/uploads/attachments/' . basename($out),
         'size'   => $size,
         'sha256' => $sha,
+        'minSetup' => (int) (defined('WP_MIN_SETUP') ? WP_MIN_SETUP : 0),
     ];
     @file_put_contents($dir . '/SChat-WP.json', json_encode($meta, JSON_UNESCAPED_UNICODE), LOCK_EX);
     json_out(['ok' => true, 'wrote' => basename($out), 'size' => $size, 'sha256' => $sha, 'meta' => $meta]);
@@ -187,6 +206,7 @@ if ($action === 'version') {
         'wpSize'      => (int) $wp['size'],
         'wpSha256'    => (string) $wp['sha256'],
         'wpParts'     => isset($wp['parts']) && is_array($wp['parts']) ? $wp['parts'] : [],
+        'wpMinSetup'  => (int) ($wp['minSetup'] ?? 0),
         'notes'       => "· 首次登录/冷启动不再先显示「0 个会话」：改成「正在加载…」+ 5 行骨架，数据回来原地替换\n· 列表级错误态：会话列表拉不到时显示「载入失败 + 原因 + 重试」，和聊天页同一个语气\n· 后端响应本来就开了 gzip（boot 压缩后仅 2 KB），无需再动",
     ]);
 }

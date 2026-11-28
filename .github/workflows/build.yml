@@ -202,6 +202,13 @@ jobs:
           New-Item -ItemType Directory -Force out/pkg | Out-Null
           Compress-Archive -Path out/wp -DestinationPath out/pkg/SChat-WP.zip -CompressionLevel Optimal
           "payload: " + [math]::Round((Get-Item out/pkg/SChat-WP.zip).Length/1MB,1) + " MB"
+          # 安装协议 §4 自检：包里没有 SChat.exe 就直接红，别把装不出来的包发出去。
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "out/pkg/SChat-WP.zip"))
+          $ok = ($z.Entries | Where-Object { $_.FullName -match '^(?:[^/]+/)?SChat\.exe$' }).Count -gt 0
+          $z.Dispose()
+          if (-not $ok) { throw "SChat-WP.zip 里没有 SChat.exe，不符合安装协议" }
+          "协议自检：zip 内含 SChat.exe ✓"
 
       # 一份源码编两个安装程序：
       #   SChat-Setup.exe      离线版，把程序包内嵌进去（约 13MB）
