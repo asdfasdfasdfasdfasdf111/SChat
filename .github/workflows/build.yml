@@ -226,6 +226,9 @@ jobs:
                    || needs.windows-win7.result == 'success')
     runs-on: ubuntu-latest
     steps:
+      # 必须 checkout：Assemble 里要调仓库里的 tools/make-bundle.py，不 checkout 就没这个文件
+      # （上一版就是漏了这步，python3: can't open file .../tools/make-bundle.py，job 红）。
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: arts

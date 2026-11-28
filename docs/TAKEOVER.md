@@ -138,7 +138,9 @@ ProfilePage / SettingsPage / GroupInfoPage / NewChatPage`（+ `App`）。
 
 ### 已经全部交给 GitHub Actions（不再依赖任何 Windows 本机）
 
-`.github/workflows/build.yml`，三个 job + 一个 bundle：
+`.github/workflows/build.yml`，一个 changes 判定 + 三个构建 job + 一个 bundle。
+**不是每次 push 都全量编**：`changes` job 用 `git diff` 判断这次动了哪个目录，只让相关的那一端编
+（单次全量约 11.2 计费分钟，安卓独占 6.2，免费额度 2000 分钟/月，别浪费）：
 
 | job | runner | 做什么 |
 |---|---|---|
@@ -146,6 +148,10 @@ ProfilePage / SettingsPage / GroupInfoPage / NewChatPage`（+ `App`）。
 | `windows-wp` | windows-latest | `dotnet build -c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -p:AppxPackageSigningEnabled=false -p:WindowsPackageType=None` → 收 `bin`+`obj` → `makepri` 生成 `resources.pri` → `csc` 编启动器 → zip |
 | `windows-win7` | windows-latest | `dotnet build` → zip |
 | `bundle` | ubuntu-latest | 拼成 `SChat整合包.zip`（`Android/`、`Windows/10-11/`、`Windows/7-8.1/`、`先看我.txt`）；打 `v*` tag 时发 Release |
+
+改哪就跑哪（`changes` job 的规则）：`app/ gradle/ keystore/` → android；`clients/SChat-WP/` → windows-wp；
+`clients/SChat-Win7/` → windows-win7；`ui/`（两端共享真源）、`.github/`、打 `v*` tag → 三端全编。
+手动 `workflow_dispatch` 有 `full` 开关可强制全量。同一分支开了 `cancel-in-progress`，连推只留最新一次。
 
 **踩过的坑，别重犯：**
 
