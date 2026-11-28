@@ -87,6 +87,84 @@ if ($action === 'ping') {
 json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
 }
 
+// ---- 一键发布：站点的 PHP 自己从 GitHub Release 把包拉下来写盘（2026-11-29）-------------
+// 为什么不从本地上传：这台免费主机会把通过 FTP 上传的 >10MB 文件直接删掉
+// （实测 10MB 存活，12/15/18MB 上传完成后 2 秒内 550 不存在；不是限速，是删文件）。
+// 但从 GitHub 拉、自己写盘的文件没有这个问题 —— 用户那个 SL 项目的 18MB 安装包就是这么发的。
+//
+//   GET ?action=publish&key=<PUBLISH_KEY>[&tag=v1.2.3][&asset=SChat-WP.zip]
+//
+// 做三件事：拉 Release 里指定资产 → 写到 backend/uploads/attachments/ → 改写 SChat-WP.json。
+// 客户端照旧只读 action=version，不需要改。
+if ($action === 'publish') {
+    $key = (string) ($_GET['key'] ?? '');
+    $want = defined('PUBLISH_KEY') ? PUBLISH_KEY : '';
+    if ($want === '' || !hash_equals($want, $key)) {
+        json_out(['ok' => false, 'error' => 'key 不对'], 403);
+    }
+    $repo  = defined('PUBLISH_REPO') ? PUBLISH_REPO : 'asdfasdfasdfasdfasdf111/SChat';
+    $tag   = trim((string) ($_GET['tag'] ?? ''));
+    $asset = (string) ($_GET['asset'] ?? 'SChat-WP.zip');
+    $tok   = defined('GH_TOKEN') ? GH_TOKEN : '';
+
+    $api = $tag !== ''
+        ? "https://api.github.com/repos/$repo/releases/tags/$tag"
+        : "https://api.github.com/repos/$repo/releases/latest";
+    $ctx = stream_context_create(['http' => [
+        'timeout' => 60,
+        'header'  => "User-Agent: SChat-Publish
+Accept: application/vnd.github+json
+"
+                     . ($tok !== '' ? "Authorization: Bearer $tok
+" : ''),
+    ]]);
+    $rel = @file_get_contents($api, false, $ctx);
+    if ($rel === false) json_out(['ok' => false, 'error' => '拉不到 Release（仓库私有就要配 GH_TOKEN）'], 502);
+    $j = json_decode($rel, true);
+    if (!is_array($j) || empty($j['assets'])) json_out(['ok' => false, 'error' => 'Release 里没有资产'], 502);
+
+    $hit = null;
+    foreach ($j['assets'] as $a) {
+        if (($a['name'] ?? '') === $asset) { $hit = $a; break; }
+    }
+    if (!$hit) {
+        json_out(['ok' => false, 'error' => 'Release 里没有 ' . $asset,
+                  'have' => array_column($j['assets'], 'name')], 404);
+    }
+
+    // 资产下载：私有仓库必须带 Accept: application/octet-stream 才会给二进制
+    $dl = stream_context_create(['http' => [
+        'timeout' => 600,
+        'header'  => "User-Agent: SChat-Publish
+Accept: application/octet-stream
+"
+                     . ($tok !== '' ? "Authorization: Bearer $tok
+" : ''),
+    ]]);
+    $bytes = @file_get_contents($hit['url'], false, $dl);
+    if ($bytes === false || strlen($bytes) === 0) json_out(['ok' => false, 'error' => '下载资产失败'], 502);
+
+    $dir = __DIR__ . '/backend/uploads/attachments';
+    if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $out = $dir . '/' . preg_replace('/[^A-Za-z0-9._-]/', '_', $asset) . '.bin';
+    $tmp = $out . '.part';
+    if (@file_put_contents($tmp, $bytes, LOCK_EX) === false) json_out(['ok' => false, 'error' => '写盘失败'], 500);
+    if (!@rename($tmp, $out)) json_out(['ok' => false, 'error' => '改名失败'], 500);
+
+    $size = filesize($out);
+    $sha  = hash_file('sha256', $out);
+    $ver  = ltrim((string) ($tag !== '' ? $tag : ($j['tag_name'] ?? '')), 'v');
+    $meta = [
+        'code'   => (int) (defined('WP_CODE') ? WP_CODE : 2),
+        'name'   => $ver,
+        'url'    => 'backend/uploads/attachments/' . basename($out),
+        'size'   => $size,
+        'sha256' => $sha,
+    ];
+    @file_put_contents($dir . '/SChat-WP.json', json_encode($meta, JSON_UNESCAPED_UNICODE), LOCK_EX);
+    json_out(['ok' => true, 'wrote' => basename($out), 'size' => $size, 'sha256' => $sha, 'meta' => $meta]);
+}
+
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 if ($action === 'version') {
     // wp* 是 Windows 端（WinUI 3）的包。它和安卓端共用一个 versionCode，

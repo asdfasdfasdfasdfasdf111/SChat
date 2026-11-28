@@ -44,7 +44,8 @@ jobs:
             echo "手动指定全量编译"; echo "android=true" >> $GITHUB_OUTPUT; echo "wp=true" >> $GITHUB_OUTPUT; echo "win7=true" >> $GITHUB_OUTPUT; exit 0
           fi
           if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
-            echo "打 tag 一律全量"; echo "android=true" >> $GITHUB_OUTPUT; echo "wp=true" >> $GITHUB_OUTPUT; echo "win7=true" >> $GITHUB_OUTPUT; exit 0
+            echo "打 tag：安卓 + WP 全量（Win7 已暂停，不跟着发）"
+            echo "android=true" >> $GITHUB_OUTPUT; echo "wp=true" >> $GITHUB_OUTPUT; echo "win7=false" >> $GITHUB_OUTPUT; exit 0
           fi
           base="${{ github.event.before }}"
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base="HEAD~1"; fi
@@ -143,6 +144,14 @@ jobs:
           New-Item -ItemType Directory -Force out/wp | Out-Null
           Copy-Item "$bin/*" out/wp -Recurse -Force
           Copy-Item "$obj/*.xbf" out/wp -Force
+          # 剪掉用不上的运行时：Microsoft.Data.Sqlite 会把 SQLitePCLRaw 的 linux/osx/arm64 二进制
+          # 全带进来（解压后约 10MB，纯浪费）。Windows 版只留 win-x64。
+          foreach ($p in @("out/wp/runtimes/linux*","out/wp/runtimes/osx*",
+                           "out/wp/runtimes/win-arm64","out/wp/runtimes/win-x86",
+                           "out/wp/runtimes/win10-arm64","out/wp/runtimes/win10-x86")) {
+            if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+          }
+          "包内文件数: " + (Get-ChildItem out/wp -Recurse -File).Count
           Get-ChildItem out/wp | Select-Object -First 20 Name, Length | Format-Table
 
       - name: Assemble resources.pri
@@ -248,8 +257,33 @@ jobs:
         with:
           name: SChat整合包
           path: SChat整合包.zip
+      - name: 准备 Release 资产（固定名，publish 按名字找）
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cp "$(ls arts/windows-wp/*.zip | head -1)" SChat-WP.zip
+          cp "$(ls arts/android/*.apk | head -1)" SChat.apk
+          ls -l SChat-WP.zip SChat.apk
+
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: SChat整合包.zip
+          files: |
+            SChat整合包.zip
+            SChat-WP.zip
+            SChat.apk
+
+  # 打 v* tag 时：让站点的 PHP 自己从 GitHub Release 把包拉下来写盘，客户端 action=version 就能看到。
+  # 不在 CI 里直接上传包：这台免费主机会删掉 FTP 上传的 >10MB 文件（实测 10MB 存活、12MB 起秒删），
+  # 而站点自己从 GitHub 下、自己写盘不受影响（SL 项目的 18MB 安装包就是这么发的）。
+  publish:
+    needs: [changes, bundle]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 站点拉取并发布 Windows 包
+        env:
+          PUBLISH_KEY: ${{ secrets.PUBLISH_KEY }}
+        run: |
+          python3 tools/publish-trigger.py --key "$PUBLISH_KEY" --tag "${{ github.ref_name }}" --asset SChat-WP.zip
