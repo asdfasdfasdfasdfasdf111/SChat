@@ -270,6 +270,118 @@ jobs:
           name: windows-win7
           path: out/pkg
 
+  # ---------------------------------------------------------------- MSIX 安装包（UWP 那种装法）
+  # 不需要 Windows 源码：从 action=version 的 wpUrl 取已发布的 WinUI 3 包，包成 MSIX。
+  # 没有证书也能装：①开发者模式 -> Add-AppxPackage -AllowUnsigned；
+  #                ②用这里现生成的自签名证书 + install.ps1 导一次证书（要管理员）。
+  # 注意：XAP 是 Windows Phone 8 Silverlight 的格式，WinUI 3 跑不了，别想那条路。
+  windows-msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载已发布的 Windows 包（过 slowAES 挑战）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://h-plus.gt.tc'
+          $jar = New-Object System.Net.CookieContainer
+          function Get-Text([string]$url) {
+            for ($i = 0; $i -lt 2; $i++) {
+              $r = [System.Net.WebRequest]::Create($url)
+              $r.UserAgent = 'SChat-CI/1.0'
+              $r.CookieContainer = $jar
+              $resp = $r.GetResponse()
+              $sr = New-Object System.IO.StreamReader($resp.GetResponseStream())
+              $txt = $sr.ReadToEnd(); $sr.Close(); $resp.Close()
+              if ($txt -match 'slowAES\.decrypt') {
+                $a = [regex]::Match($txt, 'var a=toNumbers\("([0-9a-f]+)"\)').Groups[1].Value
+                $b = [regex]::Match($txt, 'b=toNumbers\("([0-9a-f]+)"\)').Groups[1].Value
+                $c = [regex]::Match($txt, 'c=toNumbers\("([0-9a-f]+)"\)').Groups[1].Value
+                $hx = { param($h) $o = New-Object byte[] ($h.Length/2); for ($k=0;$k -lt $o.Length;$k++) { $o[$k] = [Convert]::ToByte($h.Substring($k*2,2),16) }; ,$o }
+                $aes = [System.Security.Cryptography.Aes]::Create()
+                $aes.Mode = 'CBC'; $aes.Padding = 'None'
+                $aes.Key = (& $hx $a); $aes.IV = (& $hx $b)
+                $plain = $aes.CreateDecryptor().TransformFinalBlock((& $hx $c), 0, ($c.Length/2))
+                $ck = (-join ($plain | ForEach-Object { $_.ToString('x2') }))
+                $jar.SetCookies([Uri]$base, "__test=$ck")
+                $url = $url + $(if ($url -match '\?') { '&i=1' } else { '?i=1' })
+                continue
+              }
+              return $txt
+            }
+            throw "挑战没过"
+          }
+          $info = (Get-Text "$base/touch.php?action=version") | ConvertFrom-Json
+          if (-not $info.wpUrl) { throw "服务端没给 wpUrl（Windows 包还没发布）" }
+          Write-Host ("wpCode=" + $info.wpCode + "  wpUrl=" + $info.wpUrl + "  size=" + $info.wpSize)
+          New-Item -ItemType Directory -Force tmp | Out-Null
+          Invoke-WebRequest -Uri "$base/$($info.wpUrl)" -OutFile tmp/wp.zip -UseBasicParsing
+          $len = (Get-Item tmp/wp.zip).Length
+          if ($info.wpSize -gt 0 -and $len -ne $info.wpSize) { throw "包大小不对：$len != $($info.wpSize)" }
+          $hash = (Get-FileHash tmp/wp.zip -Algorithm SHA256).Hash.ToLower()
+          if ($info.wpSha256 -and -not $hash.StartsWith($info.wpSha256.ToLower())) { throw "sha256 对不上" }
+          '下载校验通过: ' + $len + ' 字节'
+
+      - name: 组装 MSIX layout
+        shell: pwsh
+        run: |
+          Expand-Archive tmp/wp.zip -DestinationPath tmp/x -Force
+          $src = Get-ChildItem tmp/x -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $src.FullName '*') layout -Recurse -Force
+          # 只留 win-x64 的原生库，mac / wasm / arm 的全删掉（体积能砍掉一半）
+          if (Test-Path layout/runtimes) {
+            Get-ChildItem layout/runtimes -Directory |
+              Where-Object { $_.Name -notin @('win-x64', 'win') } |
+              Remove-Item -Recurse -Force
+          }
+          'layout 文件数: ' + (Get-ChildItem layout -Recurse -File | Measure-Object).Count
+
+      - name: 写 AppxManifest.xml
+        shell: pwsh
+        run: |
+          $ver = '3.3.0.0'
+          (Get-Content dist/msix/AppxManifest.xml -Raw) -replace '<Identity Name="SChat.Desktop" Publisher="CN=SChatDev" Version="[^"]+"',
+            ('<Identity Name="SChat.Desktop" Publisher="CN=SChatDev" Version="' + $ver + '"') |
+            Set-Content -Path layout/AppxManifest.xml -Encoding UTF8
+          Get-Content layout/AppxManifest.xml | Select-Object -First 2
+
+      - name: makeappx pack + 自签名
+        shell: pwsh
+        run: |
+          $mk = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter makeappx.exe |
+                Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
+          if (-not $mk) { throw "找不到 makeappx.exe" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          & $mk.FullName pack /d layout /p out/SChat.msix /nv /o
+          if (-not (Test-Path out/SChat.msix)) { throw "打包失败" }
+          'msix 未签名: ' + [math]::Round((Get-Item out/SChat.msix).Length/1MB, 2) + ' MB'
+
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=SChatDev" -KeyUsage DigitalSignature `
+            -FriendlyName "SChat 测试证书" -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          Export-Certificate -Cert $cert -FilePath out/SChat.cer | Out-Null
+          $pwd = ConvertTo-SecureString -String "schat" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath out/SChat.pfx -Password $pwd | Out-Null
+          $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+                Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
+          & $st.FullName sign /fd SHA256 /f out/SChat.pfx /p schat out/SChat.msix
+          Remove-Item out/SChat.pfx -Force
+          '签名完成: ' + [math]::Round((Get-Item out/SChat.msix).Length/1MB, 2) + ' MB'
+
+      - name: 打成一个 zip
+        shell: pwsh
+        run: |
+          Copy-Item dist/msix/install.ps1 out/ -Force
+          Copy-Item dist/msix/读我.txt out/ -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path out/SChat.msix, out/SChat.cer, out/install.ps1 -DestinationPath SChat-安装包-MSIX.zip -CompressionLevel Optimal
+          'zip: ' + [math]::Round((Get-Item SChat-安装包-MSIX.zip).Length/1MB, 2) + ' MB'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SChat-MSIX
+          path: SChat-安装包-MSIX.zip
+
   bundle:
     needs: [changes, android, windows-wp, windows-win7]
     # 全部被跳过时不要硬跑：download-artifact 找不到产物会直接把 job 弄红。
