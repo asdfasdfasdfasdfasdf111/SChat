@@ -1,0 +1,149 @@
+name: build
+
+# 三端一起编，产物打包成「SChat整合包.zip」；打 tag 时自动发 Release。
+# 为什么用 GitHub 而不是本地 Windows：runner 是 windows-latest，自带 VS2022 + Windows SDK，
+# 打包 WinUI 3 需要的 MSIX/PRI 工具链齐全，不用再手工拼 makepri。
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  DOTNET_VERSION: '8.0.x'
+  JAVA_VERSION: '21'
+
+jobs:
+  # ---------------------------------------------------------------- Android
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: android-actions/setup-android@v3
+      - name: Build release APK
+        run: chmod +x ./gradlew && ./gradlew :app:assembleRelease --no-daemon
+      - name: Collect
+        run: |
+          mkdir -p out/android
+          cp app/build/outputs/apk/release/*.apk "out/android/SChat.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/android
+
+  # ---------------------------------------------------------------- Win10/11（WinUI 3）
+  windows-wp:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        shell: pwsh
+        run: dotnet restore clients/SChat-WP/SChat/SChat.csproj
+
+      # 框架依赖版（~1.6MB）。runner 上没有 VS 的 AppxPackage 任务时会退化成手工拼 PRI，
+      # 所以这里直接走我们验证过的路径：只拷输出 + 自己 makepri。
+      - name: Build (framework-dependent)
+        shell: pwsh
+        run: >
+          dotnet build clients/SChat-WP/SChat/SChat.csproj -c Release -p:Platform=x64
+          -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false
+          -t:CopyFilesToOutputDirectory -o out/wp -nologo
+
+      - name: Assemble resources.pri
+        shell: pwsh
+        run: |
+          $obj = "clients/SChat-WP/SChat/obj/x64/Release/net8.0-windows10.0.19041.0"
+          Copy-Item "$obj/*.xbf" out/wp -Force
+          $stage = "out/pri-stage"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item "out/wp/*.xbf" $stage -Force
+          if (Test-Path "out/wp/Assets") { Copy-Item "out/wp/Assets" $stage -Recurse -Force }
+          $mk = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter makepri.exe |
+                Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
+          if (-not $mk) { throw "找不到 makepri.exe" }
+          & $mk.FullName createconfig /cf "$stage/priconfig.xml" /dq en-US /o /pv 10.0
+          & $mk.FullName new /pr $stage /cf "$stage/priconfig.xml" /of "$stage/resources.pri" /in SChat /o
+          Copy-Item "$stage/resources.pri" out/wp -Force
+
+      - name: Build launcher (8KB, .NET Framework 4.x)
+        shell: pwsh
+        run: |
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (Test-Path $csc) {
+            & $csc /nologo /target:winexe /optimize+ /langversion:5 `
+              /r:System.dll /r:System.Windows.Forms.dll `
+              "/out:out/wp/SChat-启动.exe" clients/SChat-WP/Launcher/Setup.cs
+          } else { Write-Warning "没有 csc.exe，跳过启动器（只影响自动装运行时的体验）" }
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/pkg | Out-Null
+          Compress-Archive -Path out/wp -DestinationPath "out/pkg/SChat-WP-精简版.zip" -CompressionLevel Optimal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-wp
+          path: out/pkg
+
+  # ---------------------------------------------------------------- Win7/8.1（WPF net48）
+  windows-win7:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Build
+        shell: pwsh
+        run: dotnet build clients/SChat-Win7/SChat.Win7.csproj -c Release -o out/win7 -nologo
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/pkg | Out-Null
+          Compress-Archive -Path out/win7 -DestinationPath "out/pkg/SChat-Win7.zip" -CompressionLevel Optimal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-win7
+          path: out/pkg
+
+  # ---------------------------------------------------------------- 整合包
+  bundle:
+    needs: [android, windows-wp, windows-win7]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: arts
+      - name: Assemble 整合包
+        run: |
+          mkdir -p "box/SChat整合包/Android" "box/SChat整合包/Windows"
+          cp arts/android/*.apk "box/SChat整合包/Android/SChat.apk"
+          cd arts/windows-wp && unzip -q *.zip -d "../../box/SChat整合包/Windows/10-11" && cd ../..
+          cd arts/windows-win7 && unzip -q *.zip -d "../../box/SChat整合包/Windows/7-8.1" && cd ../..
+          cat > "box/SChat整合包/先看我.txt" <<'TXT'
+          SChat 整合包
+          ============
+          Android/SChat.apk                 安卓手机，Android 5.0+
+          Windows/10-11/SChat-启动.exe       Win10 1809+ / Win11，双击这个（不是 SChat.exe）
+          Windows/7-8.1/SChat7.exe           Win7 SP1 / 8.1，需要 .NET Framework 4.8
+          测试账号 swim111 / asd123，三个端连同一台服务器。
+          TXT
+          cd box && zip -qr ../SChat整合包.zip SChat整合包
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SChat整合包
+          path: SChat整合包.zip
+
+      - name: Release（只在打 tag 时）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SChat整合包.zip
