@@ -31,6 +31,11 @@ public sealed partial class ChatPage : Page
     readonly List<Msg> _msgs = new();
     bool _loaded;
     string? _loadError;
+    /// <summary>正在引用的那条消息（0 = 没在引用）。</summary>
+    Msg? _quote;
+    /// <summary>语音播放器：整个页面共用一个，避免每条消息都 new 一个 MediaPlayer。</summary>
+    Windows.Media.Playback.MediaPlayer? _player;
+    bool _noMoreHistory;
 
     public ChatPage() { InitializeComponent(); }
 
@@ -43,6 +48,7 @@ public sealed partial class ChatPage : Page
             ApplyBackground();
             TitleText.Text = _title;
             SubTitle.Text = _group ? "群聊" : "消息";
+            MentionBtn.Visibility = _group ? Visibility.Visible : Visibility.Collapsed;
             // 单聊也要能进「信息」：备注名/拉黑/举报/删好友都在 GroupInfoPage 里
             InfoBtn.Visibility = Visibility.Visible;
             InfoBtn.Content = "信息";
@@ -263,14 +269,43 @@ public sealed partial class ChatPage : Page
             MaxWidth = 300
         };
         var inner = new StackPanel { Spacing = 4 };
+        if (m.QuoteId > 0 && (m.QuoteText.Length > 0 || m.QuoteWho.Length > 0))
+        {
+            inner.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)),
+                BorderThickness = new Thickness(3, 0, 0, 0),
+                Padding = new Thickness(8, 4, 8, 4),
+                Child = new TextBlock
+                {
+                    Text = (m.QuoteWho.Length > 0 ? m.QuoteWho + "：" : "") + m.QuoteText,
+                    FontSize = 12,
+                    MaxLines = 2,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255))
+                }
+            });
+        }
         if (m.Kind == "photo" && m.FilePath.Length > 0)
             inner.Children.Add(new Image { Source = new BitmapImage(new Uri(Api.Absolute(m.FilePath))), MaxHeight = 220 });
         else if (m.Kind == "file" && m.FilePath.Length > 0)
             inner.Children.Add(new TextBlock { Text = "📎 " + (m.FileName.Length > 0 ? m.FileName : "文件"), Foreground = new SolidColorBrush(Colors.White) });
         else if (m.Kind == "voice" && m.FilePath.Length > 0)
         {
-            var link = new HyperlinkButton { Content = "▶ 语音", NavigateUri = new Uri(Api.Absolute(m.FilePath)) };
-            inner.Children.Add(link);
+            // 语音要带登录态下载回来才能播：直接把 URL 丢给浏览器没用（会拿到挑战页）。
+            var play = new Button
+            {
+                Content = "▶ 语音",
+                FontSize = 13,
+                Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                Foreground = new SolidColorBrush(Colors.White),
+                Padding = new Thickness(10, 4, 10, 4)
+            };
+            var path = m.FilePath;
+            play.Click += async (_, _) => await PlayVoice(play, path);
+            inner.Children.Add(play);
         }
         else if (m.Text.Length > 0)
             inner.Children.Add(new TextBlock
@@ -284,23 +319,176 @@ public sealed partial class ChatPage : Page
             Foreground = new SolidColorBrush(m.Mine ? Color.FromArgb(190, 255, 255, 255) : Dim)
         });
         body.Child = inner;
-        // 自己的消息可以撤回（右键 / 长按）
-        if (m.Mine && m.Kind != "system")
+        // 右键菜单：撤回（仅自己）/ 引用 / 转发 / 复制
+        if (m.Kind != "system")
         {
             var menu = new MenuFlyout();
-            var recall = new MenuFlyoutItem { Text = "撤回" };
-            recall.Click += async (_, _) =>
+            if (m.Mine)
             {
-                await Api.Recall(m.Id);
-                await Reload();
-            };
-            menu.Items.Add(recall);
+                var recall = new MenuFlyoutItem { Text = "撤回" };
+                recall.Click += async (_, _) =>
+                {
+                    await Api.Recall(m.Id);
+                    await Reload();
+                };
+                menu.Items.Add(recall);
+            }
+            var quote = new MenuFlyoutItem { Text = "引用" };
+            quote.Click += (_, _) => SetQuote(m);
+            menu.Items.Add(quote);
+            var fwd = new MenuFlyoutItem { Text = "转发" };
+            fwd.Click += async (_, _) => await ForwardDialog(m);
+            menu.Items.Add(fwd);
+            if (m.Text.Length > 0)
+            {
+                var copy = new MenuFlyoutItem { Text = "复制" };
+                copy.Click += (_, _) =>
+                {
+                    try
+                    {
+                        var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                        dp.SetText(m.Text);
+                        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+                    }
+                    catch { }
+                };
+                menu.Items.Add(copy);
+            }
             body.ContextFlyout = menu;
         }
         stack.Children.Add(body);
         return stack;
     }
 
+
+    // ---------------- 语音播放 ----------------
+    /// <summary>下载带登录态的文件到临时目录再播（直接把 URL 交给播放器会拿到挑战页）。</summary>
+    async Task PlayVoice(Button btn, string path)
+    {
+        var old = btn.Content;
+        btn.IsEnabled = false;
+        btn.Content = "…";
+        try
+        {
+            var bytes = await Api.DownloadBytes(path);
+            if (bytes is null || bytes.Length == 0) { btn.Content = "语音下载失败"; return; }
+            var name = "voice_" + Math.Abs(path.GetHashCode()).ToString() + ".m4a";
+            var tmp = await Windows.Storage.ApplicationData.Current.TemporaryFolder.CreateFileAsync(
+                name, Windows.Storage.CreationCollisionOption.ReplaceExisting);
+            await Windows.Storage.FileIO.WriteBytesAsync(tmp, bytes);
+            _player ??= new Windows.Media.Playback.MediaPlayer();
+            _player.Source = Windows.Media.Core.MediaSource.CreateFromStorageFile(tmp);
+            _player.Play();
+            btn.Content = old;
+        }
+        catch { btn.Content = "播放失败"; }
+        finally { btn.IsEnabled = true; }
+    }
+
+    // ---------------- 引用 / 转发 ----------------
+    void SetQuote(Msg m)
+    {
+        _quote = m;
+        QuoteText.Text = (m.Mine ? "你" : m.Username) + "：" +
+                         (m.Text.Length > 0 ? m.Text : "[非文字消息]");
+        QuoteBar.Visibility = Visibility.Visible;
+        Draft.Focus(FocusState.Programmatic);
+    }
+
+    private void QuoteCancel_Click(object sender, RoutedEventArgs e)
+    {
+        _quote = null;
+        QuoteBar.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>转发：按原类型重走一遍发送链路（只在本地插一条对方是收不到的，安卓那边就是坑）。</summary>
+    async Task ForwardDialog(Msg m)
+    {
+        var convs = await Api.Chats();
+        var panel = new StackPanel { Spacing = 4 };
+        var dlg = new ContentDialog { Title = "转发到", CloseButtonText = "取消", Content = panel, XamlRoot = XamlRoot };
+        var any = false;
+        foreach (var c in convs)
+        {
+            if (c.Id == _conv) continue;
+            any = true;
+            var target = c.Id;
+            var row = new Button
+            {
+                Content = c.Title.Length > 0 ? c.Title : ("会话 #" + c.Id),
+                FontSize = 14,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(12, 8, 12, 8)
+            };
+            row.Click += async (_, _) =>
+            {
+                dlg.Hide();
+                await Api.Send(target, m.Kind, m.Text, m.FilePath, m.FileName, m.FileSize);
+            };
+            panel.Children.Add(row);
+        }
+        if (!any) panel.Children.Add(new TextBlock { Text = "没有别的会话可转发", FontSize = 13 });
+        await dlg.ShowAsync();
+    }
+
+    // ---------------- 往上翻更早的历史 ----------------
+    private async void Older_Click(object sender, RoutedEventArgs e)
+    {
+        if (_noMoreHistory || _msgs.Count == 0) return;
+        OlderBtn.Content = "加载中…";
+        var oldest = _msgs.Min(x => x.Id);
+        var older = await Api.SyncBefore(oldest);
+        if (older is null || older.Count == 0)
+        {
+            _noMoreHistory = true;
+            OlderBtn.Content = "没有更早的消息了";
+            return;
+        }
+        var added = 0;
+        foreach (var m in older.OrderBy(x => x.Id))
+            if (_msgs.All(x => x.Id != m.Id)) { _msgs.Insert(0, m); added++; }
+        _msgs.Sort((a, b) => a.Id.CompareTo(b.Id));
+        OlderBtn.Content = added > 0 ? "更早的消息" : "没有更早的消息了";
+        if (added == 0) _noMoreHistory = true;
+        Render();
+    }
+
+    // ---------------- @ 提醒 ----------------
+    private async void Mention_Click(object sender, RoutedEventArgs e)
+    {
+        var info = await Api.ConvInfo(_conv);
+        var panel = new StackPanel { Spacing = 4 };
+        var dlg = new ContentDialog { Title = "@ 谁", CloseButtonText = "取消", Content = panel, XamlRoot = XamlRoot };
+        var count = 0;
+        foreach (var mem in info?.Members ?? new List<Api.Member>())
+        {
+            if (mem.Id == Api.MyId) continue;
+            count++;
+            var name = mem.Name;
+            var row = new Button
+            {
+                Content = (mem.Admin ? "★ " : "") + name,
+                FontSize = 14,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(12, 8, 12, 8)
+            };
+            row.Click += (_, _) =>
+            {
+                dlg.Hide();
+                Draft.Text = Draft.Text + "@" + name + " ";
+                Draft.Focus(FocusState.Programmatic);
+            };
+            panel.Children.Add(row);
+        }
+        if (count == 0) panel.Children.Add(new TextBlock { Text = "群里还没有别人", FontSize = 13 });
+        await dlg.ShowAsync();
+    }
 
     /// <summary>会话信息：群管理和单聊操作都在 GroupInfoPage 里。</summary>
     private void Info_Click(object sender, RoutedEventArgs e)
@@ -316,7 +504,9 @@ public sealed partial class ChatPage : Page
         var text = Draft.Text.Trim();
         if (text.Length == 0) return;
         Draft.Text = "";
-        var r = await Api.Send(_conv, "text", text);
+        var r = await Api.Send(_conv, "text", text, quoteId: _quote?.Id ?? 0);
+        _quote = null;
+        QuoteBar.Visibility = Visibility.Collapsed;
         var node = r?["message"];
         if (node != null)
         {

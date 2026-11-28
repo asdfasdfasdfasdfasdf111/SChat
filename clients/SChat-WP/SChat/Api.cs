@@ -221,6 +221,43 @@ public static class Api
         return list;
     }
 
+    /// <summary>往上翻：拿 id &lt; before 的更早一批（服务端 sync 支持 before 参数）。</summary>
+    public static async Task<List<Msg>?> SyncBefore(long before)
+    {
+        var o = await Get(Chat("sync") + "&since=0&before=" + before);
+        if (o is null || o["messages"] is not JsonArray arr) return null;
+        var list = new List<Msg>();
+        foreach (var m in arr)
+            if (m is not null) list.Add(MsgOf(m));
+        return list;
+    }
+
+    /// <summary>带登录态取一个二进制文件（语音条要自己下回来才能播，不能直接把 URL 丢给播放器）。</summary>
+    public static async Task<byte[]?> DownloadBytes(string rel)
+    {
+        try
+        {
+            var url = Url(rel);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                using var resp = await Http.GetAsync(url);
+                var bytes = await resp.Content.ReadAsByteArrayAsync();
+                if (bytes.Length > 600 && System.Text.Encoding.UTF8.GetString(bytes, 0, Math.Min(400, bytes.Length))
+                        .Contains("slowAES.decrypt"))
+                {
+                    var cookie = SolveChallenge(System.Text.Encoding.UTF8.GetString(bytes));
+                    if (cookie is null) return null;
+                    try { Jar.SetCookies(new Uri(Base), "__test=" + cookie); } catch { }
+                    url = WithI1(url);
+                    continue;
+                }
+                return bytes;
+            }
+            return null;
+        }
+        catch { return null; }
+    }
+
     static Msg MsgOf(JsonNode m) => new(
         m["id"]?.GetValue<long>() ?? 0,
         m["conv_id"]?.GetValue<int>() ?? 0,
@@ -231,7 +268,10 @@ public static class Api
         m["file_name"]?.GetValue<string>() ?? "",
         m["file_size"]?.GetValue<long>() ?? 0,
         m["file_path"]?.GetValue<string>() ?? "",
-        m["created_at"]?.GetValue<string>() ?? "");
+        m["created_at"]?.GetValue<string>() ?? "",
+        m["quote_id"]?.GetValue<long>() ?? 0,
+        m["quote_text"]?.GetValue<string>() ?? "",
+        m["quote_who"]?.GetValue<string>() ?? "");
 
     /// <summary>
     /// 冷启动一次拿全：我 + 会话 + 历史消息 + 好友申请 + 好友 + 版本信息。
@@ -288,12 +328,13 @@ public static class Api
     }
 
     public static Task<JsonNode?> Send(int convId, string kind, string text,
-        string filePath = "", string fileName = "", long fileSize = 0, string p2p = "") =>
+        string filePath = "", string fileName = "", long fileSize = 0, string p2p = "",
+        long quoteId = 0) =>
         PostJson(Chat("send"), new
         {
             conv_id = convId, kind, text,
             file_path = filePath, file_name = fileName, file_size = fileSize,
-            p2p
+            p2p, quote_id = quoteId
         });
 
     public static Task<JsonNode?> StartDirect(int userId) =>

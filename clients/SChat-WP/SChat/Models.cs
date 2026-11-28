@@ -7,7 +7,8 @@ public record Conv(int Id, string Kind, string Title, string PeerName, string Pe
 }
 
 public record Msg(long Id, int ConvId, int UserId, string Username, string Kind,
-                  string Text, string FileName, long FileSize, string FilePath, string CreatedAt) {
+                  string Text, string FileName, long FileSize, string FilePath, string CreatedAt,
+                  long QuoteId = 0, string QuoteText = "", string QuoteWho = "") {
     public bool Mine => UserId == Api.MyId;
     public string Time => CreatedAt.Length >= 16 ? CreatedAt.Substring(11, 5) : "";
     public string Day => CreatedAt.Length >= 10 ? CreatedAt.Substring(0, 10) : "";

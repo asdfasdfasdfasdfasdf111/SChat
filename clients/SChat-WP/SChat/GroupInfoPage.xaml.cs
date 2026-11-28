@@ -122,6 +122,22 @@ public sealed partial class GroupInfoPage : Page
         Hint.Text = PinCheck.IsChecked == true ? "已置顶" : "已取消置顶";
     }
 
+    /// <summary>清空聊天记录：只删本机（和 Android 的「从这台设备上删除全部消息」一致）。</summary>
+    async void Clear_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new ContentDialog
+        {
+            Title = "清空聊天记录？",
+            Content = "只删这台电脑上的记录，对方不受影响，服务器上的消息也不会删。",
+            PrimaryButtonText = "清空",
+            CloseButtonText = "取消",
+            XamlRoot = XamlRoot
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        MessageStore.ClearConv(ConvId);
+        Hint.Text = "已清空本机记录";
+    }
+
     async void MuteAll_Click(object sender, RoutedEventArgs e)
     {
         var r = await Api.MuteAll(ConvId, MuteAllCheck.IsChecked == true);

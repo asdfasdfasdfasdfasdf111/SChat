@@ -24,20 +24,46 @@
         </StackPanel>
 
         <ScrollViewer x:Name="Scroll" Grid.Row="1" Background="Black" Padding="0,8,0,8">
-            <StackPanel x:Name="MsgBox" Spacing="8" Padding="16,0,16,0" />
+            <StackPanel Spacing="8" Padding="16,0,16,0">
+                <Button x:Name="OlderBtn" Content="更早的消息" Click="Older_Click" FontSize="12"
+                        HorizontalAlignment="Center" Background="Transparent" BorderThickness="0"
+                        Foreground="#1BA1E2" />
+                <StackPanel x:Name="MsgBox" Spacing="8" />
+            </StackPanel>
         </ScrollViewer>
 
-        <Grid Grid.Row="2" Padding="12,8,12,12" Background="Black">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Content="＋" FontSize="22" Click="Attach_Click"
-                    Background="Transparent" BorderThickness="0" Foreground="#1BA1E2" Padding="6,0,6,0" />
-            <TextBox x:Name="Draft" Grid.Column="1" PlaceholderText="输入消息" Margin="6,0" />
-            <Button x:Name="SendBtn" Grid.Column="2" Content="→" FontSize="18" Click="Send_Click"
-                    Background="#1BA1E2" Foreground="White" BorderThickness="0" MinWidth="46" />
-        </Grid>
+        <StackPanel Grid.Row="2" Background="Black">
+            <!-- 引用条：点「引用」才出现，发出去带上 quote_id（和 Android 同一套协议） -->
+            <Border x:Name="QuoteBar" Visibility="Collapsed" Margin="12,6,12,0" Padding="10,6"
+                    Background="#14FFFFFF" BorderBrush="#1BA1E2" BorderThickness="3,0,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="QuoteText" Grid.Column="0" FontSize="12" Foreground="#9A9A9A"
+                               TextTrimming="CharacterEllipsis" MaxLines="2" />
+                    <Button Grid.Column="1" Content="✕" Click="QuoteCancel_Click" FontSize="12"
+                            Background="Transparent" BorderThickness="0" Foreground="#9A9A9A" Padding="8,0" />
+                </Grid>
+            </Border>
+
+            <Grid Padding="12,8,12,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Content="＋" FontSize="22" Click="Attach_Click"
+                        Background="Transparent" BorderThickness="0" Foreground="#1BA1E2" Padding="6,0,6,0" />
+                <Button x:Name="MentionBtn" Grid.Column="1" Content="@" FontSize="18" Click="Mention_Click"
+                        Visibility="Collapsed" Background="Transparent" BorderThickness="0"
+                        Foreground="#1BA1E2" Padding="6,0,6,0" />
+                <TextBox x:Name="Draft" Grid.Column="2" PlaceholderText="输入消息" Margin="6,0" />
+                <Button x:Name="SendBtn" Grid.Column="3" Content="→" FontSize="18" Click="Send_Click"
+                        Background="#1BA1E2" Foreground="White" BorderThickness="0" MinWidth="46" />
+            </Grid>
+        </StackPanel>
     </Grid>
 </Page>

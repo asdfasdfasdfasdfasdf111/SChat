@@ -40,6 +40,8 @@
                         <CheckBox x:Name="MuteAllCheck" Content="全员禁言" Foreground="White" Click="MuteAll_Click"
                                   Visibility="Collapsed" />
                     </StackPanel>
+                    <Button Content="清空聊天记录（只删本机）" Click="Clear_Click"
+                            Style="{StaticResource WpButtonGhost}" HorizontalAlignment="Left" />
                 </StackPanel>
 
                 <StackPanel x:Name="MemberPanel" Spacing="2">

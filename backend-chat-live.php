@@ -38,6 +38,50 @@ require_once __DIR__ . '/backend/config.php';
 
 $action = $_GET['action'] ?? '';
 
+// ---- 每日 hits 计数（免费主机每天 5 万次请求上限，超了会被停用 24 小时）----------------
+// 为什么要有这个：上限到底是多少、我们现在跑到多少，全靠猜过一次，猜错过一次（账号被封）。
+// 现在每次请求 +1 记到一天一个文件里，action=hits 随时能看真实数字。
+// 开销：一次 flock + 一次 fwrite，几十微秒，不影响那 1.1 秒的固定开销。
+function hits_tally(): int {
+    $dir = __DIR__ . '/backend/uploads/hits';
+    if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $day = gmdate('Y-m-d');
+    $file = $dir . '/' . $day . '.txt';
+    $fp = @fopen($file, 'c+');
+    if (!$fp) return -1;                       // 写不进去就返回 -1，不要因此 500
+    $n = 0;
+    if (flock($fp, LOCK_EX)) {
+        $n = (int) stream_get_contents($fp);
+        $n++;
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, (string) $n);
+        fflush($fp);
+        flock($fp, LOCK_UN);
+    }
+    fclose($fp);
+    return $n;
+}
+$HITS_TODAY = hits_tally();
+
+// 自己的用量：只报数字，不报任何用户数据。带上 limit 方便客户端直接算百分比。
+if ($action === 'hits') {
+    $dir = __DIR__ . '/backend/uploads/hits';
+    $days = [];
+    foreach (glob($dir . '/*.txt') ?: [] as $p) {
+        $days[basename($p, '.txt')] = (int) file_get_contents($p);
+    }
+    krsort($days);
+    json_out([
+        'ok' => true,
+        'today' => gmdate('Y-m-d'),
+        'count' => $HITS_TODAY,
+        'limit' => 50000,
+        'percent' => $HITS_TODAY > 0 ? round($HITS_TODAY / 50000 * 100, 2) : 0,
+        'last7' => array_slice($days, 0, 7, true),
+    ]);
+}
+
 // 匿名自检：部署后第一件事就是打开这个地址，看见 build 才知道换的是这一份。
 if ($action === 'ping') {
 json_out(['ok' => true, 'build' => 'chat-2026-10-21', 'php' => PHP_VERSION]);
