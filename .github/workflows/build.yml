@@ -52,10 +52,12 @@ jobs:
           echo "改动文件："; echo "$files" | head -50
           hit() { echo "$files" | grep -qE "$1"; }
           android=false; wp=false; win7=false
-          if hit '^\.github/' ; then android=true; wp=true; win7=true; fi
+          # .github/ 改了：主力两端重编验证；Win7 已暂停（2026-11-29 决定），不跟着跑
+          if hit '^\.github/' ; then android=true; wp=true; fi
           if hit '^(app/|gradle/|gradlew|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|keystore/|tools/gen-launcher-icons\.py)' ; then android=true; fi
-          # ui/ 是两端的共享真源（screens.json + wp-coverage.json），动了它三端都重编
-          if hit '^ui/' ; then android=true; wp=true; win7=true; fi
+          # ui/ 是主力两端的共享真源（screens.json + wp-coverage.json）
+          # Win7 暂停期间只编安卓+WP；将来恢复时把 win7=true 加回来
+          if hit '^ui/' ; then android=true; wp=true; fi
           if hit '^(clients/SChat-WP/|tools/gen-wp\.py|tools/gen-ui\.py|tools/transpile-ui\.py)' ; then wp=true; fi
           if hit '^(clients/SChat-Win7/|tools/gen-ui\.py)' ; then win7=true; fi
           echo "→ android=$android wp=$wp win7=$win7"

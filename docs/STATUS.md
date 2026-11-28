@@ -28,7 +28,7 @@ SChat（H+ 论坛的聊天客户端）在线上跑着。三端：**Android（Kot
 | --- | --- | --- |
 | Android | 51 个 `.kt`，六层包结构 | 完整，线上 |
 | Win10/11（Metro/WP 风格 WinUI 3） | `clients/SChat-WP`，11 个 XAML 页面 | 功能对齐安卓；源码已在仓库，CI 真编译通过 |
-| Windows 7/8.1 | `clients/SChat-Win7`，WPF，约 1,600 行 | 能用但简陋（没跟上后面那批功能）|
+| Windows 7/8.1 | `clients/SChat-Win7`，WPF，约 1,600 行 | **暂停维护**（2026-11-29 决定）：源码保留、CI 不编；只用安卓 + WP 两端 |
 
 Windows 端要点：
 - 自带 `SChat-启动.exe`（8.5KB，只依赖系统自带 .NET Framework 4.x），
@@ -59,7 +59,7 @@ python3 tools/lan.py "<机器名或IP>" put/get/ls/rm
 |---|---|
 | `app/ gradle/ keystore/` | android |
 | `clients/SChat-WP/`、`tools/gen-wp.py`、`tools/transpile-ui.py` | windows-wp |
-| `clients/SChat-Win7/`、`tools/gen-ui.py` | windows-win7 |
+| `clients/SChat-Win7/` | windows-win7（**已暂停，默认不跑**；手动 `full` 或打 tag 才编） |
 | `ui/`（两端共享真源）、`.github/`、打 `v*` tag | 三端全编 |
 | 只有文档 | 只跑 changes，什么都不编 |
 

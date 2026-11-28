@@ -59,11 +59,11 @@
     "version"
   ],
   "known_unsupported": [
-    "图片裁切（Android ui/CropDialog.kt）—— Windows 端发图不裁剪",
-    "本地消息持久化（Android infra/store/MessageStore.kt 手写 SQLite）—— Windows 端只有 Storage 里的游标",
-    "系统通知（Android infra/service/ChatService.kt 前台服务）",
-    "自动更新（Android infra/service/Updater.kt）—— Windows 端只做到「查版本」，不下载安装",
-    "诊断日志（Android infra/Diag.kt）",
-    "分块传输 / 做种（Android infra/transfer/*）"
+    "视频消息（两端都没有）",
+    "表情/贴纸（两端都没有）",
+    "引用回复（安卓有 quote_id，WP 未接）",
+    "转发 / 上翻历史分页 / @提醒 / 清空聊天（安卓有，WP 未接，见 docs/AUDIT-2026-11-29.md）",
+    "二维码加好友、应用锁（两端都没有）",
+    "分块传输 / 做种（Android infra/transfer/*）——已冻结，不再往 WP 搬"
   ]
 }
