@@ -12,6 +12,9 @@ captures/
 # Secrets
 *.jks
 *.keystore
+# 这个是 Android 官方 debug 密钥（alias androiddebugkey / 密码 android），不是秘密，
+# 但必须进仓库：CI 要用它签名，而且签名稳定才能覆盖安装。
+!keystore/debug.keystore
 .schat_ftp
 secrets.properties
 
