@@ -66,7 +66,7 @@ object UiSpec {{
 }}
 '''
 
-def csharp():
+def csharp(ns="SChat"):
     piv = ",\n".join(
         f'        new Pivot("{p["id"]}", "{p["title"]}", "{p["api"]}")' for p in SPEC["pivots"])
     scr = ",\n".join(
@@ -77,7 +77,7 @@ def csharp():
 //   由 tools/gen-ui.py 从 ui/screens.json 生成 —— 不要手改。
 //   Android 侧有一份同源产物（UiSpec.kt），两边的数字永远一样。
 // </auto-generated>
-namespace SChat;
+namespace {ns};
 
 public static class UiSpec
 {{
@@ -118,6 +118,8 @@ targets = {
     os.path.join(ROOT, "app/src/main/java/com/mango/chat/UiSpec.kt"): kotlin(),
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                  "clients", "SChat-WP", "SChat", "UiSpec.cs"): csharp(),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "clients", "SChat-Win7", "UiSpec.cs"): csharp("SChat.Win7"),
     os.path.expanduser("~/Downloads/SChat-WP/SChat/UiSpec.cs"): csharp(),
 }
 for path, text in targets.items():

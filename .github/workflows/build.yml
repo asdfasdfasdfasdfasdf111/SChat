@@ -52,7 +52,15 @@ jobs:
         shell: pwsh
         run: dotnet restore clients/SChat-WP/SChat/SChat.csproj
 
-      - name: Build framework-dependent
+      # 必须两步：-t: 是**替换**默认 Build 目标，直接上 CopyFilesToOutputDirectory 等于什么都没编，
+      # 干净 runner 上 obj 里没有 .xbf，于是 MSB3030 一堆“找不到 xx.xbf / apphost.exe”。
+      # 所以先 Compile（C# + XAML 编译器产出 .xbf），再单独执行拷贝。
+      - name: Compile (C# + XAML -> .xbf)
+        if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
+        shell: pwsh
+        run: dotnet build clients/SChat-WP/SChat/SChat.csproj -c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -t:Compile -nologo
+
+      - name: Collect framework-dependent output
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
         shell: pwsh
         run: dotnet build clients/SChat-WP/SChat/SChat.csproj -c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -t:CopyFilesToOutputDirectory -o out/wp -nologo

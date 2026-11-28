@@ -16,11 +16,6 @@ public static class UiSpec
     {
         new Pivot("chats", "最近", "touch.php?action=chats"),
         new Pivot("hot", "公共频道", "touch.php?action=hot"),
-        new Pivot("hot", "公共频道", "touch.php?action=hot"),
-        new Pivot("hot", "公共频道", "touch.php?action=hot"),
-        new Pivot("hot", "公共频道", "touch.php?action=hot"),
-        new Pivot("hot", "公共频道", "touch.php?action=hot"),
-        new Pivot("hot", "公共频道", "touch.php?action=hot"),
         new Pivot("people", "联系人", "touch.php?action=friends"),
         new Pivot("feed", "动态", "touch.php?action=posts"),
         new Pivot("me", "我", "touch.php?action=me")
@@ -43,22 +38,6 @@ public static class UiSpec
     public const double TabUnderline = 2;
 
     public static readonly string[] Backgrounds = { "", "#1A1A1A", "#101C2B", "#10241C", "#1E1428", "#0E1A26" };
-
-    /// <summary>和 Android 版同源：都从 app/build.gradle.kts 读。</summary>
-    public const int VersionCode = 52;
-    public const string VersionName = "Beta 3.3";
-
-    /// <summary>和 Android 版同源：都从 app/build.gradle.kts 读。</summary>
-    public const int VersionCode = 52;
-    public const string VersionName = "Beta 3.3";
-
-    /// <summary>和 Android 版同源：都从 app/build.gradle.kts 读。</summary>
-    public const int VersionCode = 52;
-    public const string VersionName = "Beta 3.3";
-
-    /// <summary>和 Android 版同源：都从 app/build.gradle.kts 读。</summary>
-    public const int VersionCode = 52;
-    public const string VersionName = "Beta 3.3";
 
     /// <summary>和 Android 版同源：都从 app/build.gradle.kts 读。</summary>
     public const int VersionCode = 52;
