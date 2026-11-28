@@ -8,13 +8,64 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      full:
+        description: '全部重编（忽略路径判断）'
+        type: boolean
+        default: false
+
+# 同一分支只保留最新一次：推得快的时候，前面那次直接取消，别把配额花在过期的代码上。
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   DOTNET_VERSION: '8.0.x'
   JAVA_VERSION: '21'
 
 jobs:
+  # 先看这次到底动了哪些目录，只有相关的那一端才编。
+  # 为什么不用 paths 触发器：paths 是整份 workflow 级别的，一端改动会连带另一端的 job 一起跑/一起不跑。
+  # 为什么不用 job 级 hashFiles：GitHub 不支持，会直接报 workflow file issue（踩过）。
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.d.outputs.android }}
+      wp: ${{ steps.d.outputs.wp }}
+      win7: ${{ steps.d.outputs.win7 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: d
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.full }}" = "true" ]; then
+            echo "手动指定全量编译"; echo "android=true" >> $GITHUB_OUTPUT; echo "wp=true" >> $GITHUB_OUTPUT; echo "win7=true" >> $GITHUB_OUTPUT; exit 0
+          fi
+          if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
+            echo "打 tag 一律全量"; echo "android=true" >> $GITHUB_OUTPUT; echo "wp=true" >> $GITHUB_OUTPUT; echo "win7=true" >> $GITHUB_OUTPUT; exit 0
+          fi
+          base="${{ github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base="HEAD~1"; fi
+          files=$(git diff --name-only "$base" HEAD || true)
+          echo "改动文件："; echo "$files" | head -50
+          hit() { echo "$files" | grep -qE "$1"; }
+          android=false; wp=false; win7=false
+          if hit '^\.github/' ; then android=true; wp=true; win7=true; fi
+          if hit '^(app/|gradle/|gradlew|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|keystore/|tools/gen-launcher-icons\.py)' ; then android=true; fi
+          # ui/ 是两端的共享真源（screens.json + wp-coverage.json），动了它三端都重编
+          if hit '^ui/' ; then android=true; wp=true; win7=true; fi
+          if hit '^(clients/SChat-WP/|tools/gen-wp\.py|tools/gen-ui\.py|tools/transpile-ui\.py)' ; then wp=true; fi
+          if hit '^(clients/SChat-Win7/|tools/gen-ui\.py)' ; then win7=true; fi
+          echo "→ android=$android wp=$wp win7=$win7"
+          echo "android=$android" >> $GITHUB_OUTPUT
+          echo "wp=$wp" >> $GITHUB_OUTPUT
+          echo "win7=$win7" >> $GITHUB_OUTPUT
+
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +91,8 @@ jobs:
           path: out/android
 
   windows-wp:
+    needs: changes
+    if: needs.changes.outputs.wp == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -140,6 +193,8 @@ jobs:
           path: out/pkg
 
   windows-win7:
+    needs: changes
+    if: needs.changes.outputs.win7 == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -163,8 +218,12 @@ jobs:
           path: out/pkg
 
   bundle:
-    needs: [android, windows-wp, windows-win7]
-    if: always()
+    needs: [changes, android, windows-wp, windows-win7]
+    # 全部被跳过时不要硬跑：download-artifact 找不到产物会直接把 job 弄红。
+    if: |
+      always() && (needs.android.result == 'success'
+                   || needs.windows-wp.result == 'success'
+                   || needs.windows-win7.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
