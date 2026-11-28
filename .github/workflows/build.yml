@@ -14,6 +14,11 @@ on:
         type: boolean
         default: false
 
+# 发 Release 需要写权限；默认 token 是只读的，少了这一段会报
+# "Resource not accessible by integration"（踩过）。
+permissions:
+  contents: write
+
 # 同一分支只保留最新一次：推得快的时候，前面那次直接取消，别把配额花在过期的代码上。
 concurrency:
   group: build-${{ github.ref }}
@@ -82,8 +87,20 @@ jobs:
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           ls "$ANDROID_HOME/platforms" | tail -3
+      # 缓存 Gradle 依赖 + wrapper：冷构建里有一大半时间在下依赖和配 daemon。
+      # key 带 gradle 文件哈希，改了依赖就自动失效，不会拿旧缓存编出错东西。
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Build release APK
-        run: chmod +x ./gradlew && ./gradlew :app:assembleRelease --no-daemon
+        run: |
+          chmod +x ./gradlew
+          time ./gradlew :app:assembleRelease --build-cache --no-daemon
       - name: Collect
         run: |
           mkdir -p out/android
