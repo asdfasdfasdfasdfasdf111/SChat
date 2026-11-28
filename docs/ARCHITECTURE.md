@@ -91,17 +91,22 @@ profile/{Me,Profile,Settings}Screen  225/180/206
 `MainActivity.kt` 40（Activity 骨架，manifest 注册的是 `.MainActivity`）、
 `UiSpec.kt` 42（**代码生成产物**，由 `tools/gen-ui.py` 从 `ui/screens.json` 生成，不要手改）。
 
-## 分层体检（自动执行，不靠自觉）
+## 分层体检（报事实，不下判决）
 
-「目录即分层」这条规矩不能靠人眼看——第一次重构就是把 9,780 行拆成六层，
-拆完以后有没有反向依赖，肉眼看一遍是看不出来的。所以 `import` 是唯一客观证据，
-由 `tools/check-layers.py` 每次 `sync-all.sh` 都跑一遍，越层就退出码 1。
+`tools/check-layers.py` 每次 `sync-all.sh` 都跑，但它**只判两种东西**——因为只有这两种是结构事实，
+不是口味：
 
-允许方向：
+| 级别 | 判什么 | 为什么能判死 |
+|---|---|---|
+| **error** | 层间**循环依赖** | A 要 B、B 要 A：任何拆法都编不过或没法独立测试 |
+| **error** | `core/` 引用任何上层 | 共享内核一旦指向上层，所有层都被拖进来 |
+| note | 形如 `ui → infra`、`feature → store` 的跨层引用 | **判不了**：可能是没抽接口，也可能本来就该这么写。只列出来给人看 |
 
-```
-app  →  feature →  ui / store →  infra →  core
-```
+这条区别是刻意的。给机器一张「什么算越层」的表，它就能证明任何仓库都在越层——
+规矩对人成立，因为人能自己判断例外；对机器不成立，机器只会照着表下结论。
+
+所以默认退出码是 0（有 note 也照样过），只有真出环或 core 反向才拦。
+发布前想严一点自查，用 `python3 tools/check-layers.py --strict`。
 
 2026-11-28 实测（当前树）：
 
@@ -115,10 +120,11 @@ app  →  feature →  ui / store →  infra →  core
 | `core` | 1 | 126 |
 | 包根（故意留） | 2 | 84 |
 
-结果：**反向依赖 0 处**（`core` 不 import 任何人，`feature` 只往下走）。
+结果：**没有环，`core/` 也没指向任何人**；另有 44 处跨层引用（`feature→ui` 13、`feature→store` 9、
+`store→infra` 9、`feature→infra` 7 等），按设计方向本来就该存在，列出仅供人看。
+
 包根那两个文件是故意不挪的——`MainActivity.kt` 被 `infra/service/ChatService.kt` 硬编码引用，
 `UiSpec.kt` 是生成物，两边都不属于任何一层。
-
 
 ## 后端
 
