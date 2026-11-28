@@ -237,7 +237,9 @@ public static class Api
     {
         try
         {
-            var url = Url(rel);
+            // 用 Absolute 而不是 Url：Url 会补 "backend/" 前缀，而服务端给的路径
+            // （wpUrl、消息 file_path）已经带 backend/ 了，用 Url 会变成 backend/backend/…
+            var url = Absolute(rel);
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 using var resp = await Http.GetAsync(url);

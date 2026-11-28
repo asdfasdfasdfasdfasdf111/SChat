@@ -65,31 +65,21 @@ public static class Updater
         if (File.Exists(pkg)) File.Delete(pkg);
 
         var allParts = info.Parts.Count > 0 ? info.Parts : new List<string> { info.Url };
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         long done = 0;
 
         using (var outStream = File.Create(pkg))
         {
             foreach (var rel in allParts)
             {
-                var abs = Api.Absolute(rel);
-                using var resp = await http.GetAsync(abs, HttpCompletionOption.ResponseHeadersRead);
-                resp.EnsureSuccessStatusCode();
-
-                // 静态文件在免费主机上也有概率被挑战页拦住：拿到的不是 zip 就直接报错，
-                // 别拼出一个坏包让用户以为下好了。
-                if (resp.Content.Headers.ContentType?.MediaType is string mt && mt.Contains("html"))
+                // 必须走 Api 的挑战求解通道：免费主机连静态文件都会先回一段 JS 挑战页，
+                // 裸 HttpClient 拿到的是 text/html，拼出来的"包"是坏的（实测过）。
+                var bytes = await Api.DownloadBytes(rel)
+                    ?? throw new Exception("下载失败（网络或登录态）");
+                if (bytes.Length > 0 && bytes[0] == (byte)'<')
                     throw new Exception("服务器返回的是网页而不是安装包（可能被防护页拦了）");
-
-                using var s = await resp.Content.ReadAsStreamAsync();
-                var buf = new byte[81920];
-                int n;
-                while ((n = await s.ReadAsync(buf)) > 0)
-                {
-                    await outStream.WriteAsync(buf.AsMemory(0, n));
-                    done += n;
-                    if (info.Size > 0) progress?.Report(Math.Min(1.0, (double)done / info.Size));
-                }
+                await outStream.WriteAsync(bytes);
+                done += bytes.Length;
+                if (info.Size > 0) progress?.Report(Math.Min(1.0, (double)done / info.Size));
             }
         }
 
