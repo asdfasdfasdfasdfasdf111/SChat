@@ -18,7 +18,7 @@ OUT = ROOT / "SChat整合包.zip"
 README = """SChat 整合包
 ============
 Android/SChat.apk                 安卓手机，Android 5.0+
-Windows/10-11/SChat-启动.exe       Win10 1809+ / Win11，双击这个（不是 SChat.exe）
+Windows/10-11/SChat-Setup.exe      Win10 1809+ / Win11，双击安装（缺的运行时它会自己装）
 Windows/7-8.1/SChat7.exe           Win7 SP1 / 8.1，需要 .NET Framework 4.8
 测试账号 swim111 / asd123，三端连同一台服务器。
 """

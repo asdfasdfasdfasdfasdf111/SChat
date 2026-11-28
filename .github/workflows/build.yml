@@ -193,19 +193,31 @@ jobs:
           if (-not (Test-Path $of)) { throw "resources.pri 没生成" }
           Copy-Item $of (Join-Path (Get-Location) "out/wp/resources.pri") -Force
 
-      - name: Build launcher
-        if: hashFiles('clients/SChat-WP/Launcher/Setup.cs') != ''
+      # 用户只要一个文件：SChat-Setup.exe（安装程序，体内带着程序包）。
+      # 不再给「启动器 + 一个 zip」两件套——那等于让用户先装驱动再装本体。
+      - name: Pack payload (SChat-WP.zip)
+        if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/pkg | Out-Null
+          Compress-Archive -Path out/wp -DestinationPath out/pkg/SChat-WP.zip -CompressionLevel Optimal
+          "payload: " + [math]::Round((Get-Item out/pkg/SChat-WP.zip).Length/1MB,1) + " MB"
+
+      - name: Build installer (把 payload 内嵌进 exe)
+        if: hashFiles('clients/SChat-WP/Installer/Setup.cs') != ''
         shell: pwsh
         run: |
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          # 必须给 Windows 绝对路径：csc 拿相对路径 + 正斜杠时会把目录部分弄丢，
-          # 报成 "d:\a\SChat\SChat\Setup.cs could not be opened"（CI 上踩过）。
-          $src = (Resolve-Path "clients/SChat-WP/Launcher/Setup.cs").Path
-          $dst = Join-Path (Resolve-Path "out/wp").Path "SChat-启动.exe"
-          Write-Host "launcher: $src -> $dst"
+          $src = (Resolve-Path "clients/SChat-WP/Installer/Setup.cs").Path
+          $res = (Resolve-Path "out/pkg/SChat-WP.zip").Path
+          $dst = Join-Path (Resolve-Path "out/pkg").Path "SChat-Setup.exe"
+          Write-Host "installer: $src + $res -> $dst"
           & $csc /nologo /target:winexe /optimize+ /langversion:5 `
-                 /r:System.dll /r:System.Windows.Forms.dll "/out:$dst" $src
-          if ($LASTEXITCODE -ne 0) { throw "启动器编译失败（csc 退出码 $LASTEXITCODE）" }
+                 /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+                 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+                 "/resource:$res,SChatApp.zip" "/out:$dst" $src
+          if ($LASTEXITCODE -ne 0) { throw "安装程序编译失败（csc 退出码 $LASTEXITCODE）" }
+          "SChat-Setup.exe: " + [math]::Round((Get-Item $dst).Length/1MB,1) + " MB"
 
       - name: Zip
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
@@ -264,7 +276,9 @@ jobs:
         run: |
           mkdir -p "box/SChat整合包/Android" "box/SChat整合包/Windows"
           if [ -d arts/android ]; then cp arts/android/*.apk "box/SChat整合包/Android/SChat.apk"; else echo "no android"; fi
-          if [ -d arts/windows-wp ]; then (cd arts/windows-wp && unzip -q *.zip -d "../../box/SChat整合包/Windows/10-11"); else echo "no wp"; fi
+          mkdir -p "box/SChat整合包/Windows/10-11"
+          if [ -f arts/windows-wp/SChat-Setup.exe ]; then cp arts/windows-wp/SChat-Setup.exe "box/SChat整合包/Windows/10-11/"; else echo "no wp installer"; fi
+          if [ -f arts/windows-wp/SChat-WP.zip ]; then cp arts/windows-wp/SChat-WP.zip "box/SChat整合包/Windows/10-11/（自动更新包，不用手动点）"; fi
           if [ -d arts/windows-win7 ]; then (cd arts/windows-win7 && unzip -q *.zip -d "../../box/SChat整合包/Windows/7-8.1"); else echo "no win7"; fi
           # 用仓库里的脚本打整合包：命令行 zip 不给中文名置 UTF-8 标志位（bit 11），
           # Windows 上解压会乱码（µ║Éτáü...）。这个坑踩过两次。
@@ -277,9 +291,10 @@ jobs:
       - name: 准备 Release 资产（固定名，publish 按名字找）
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          cp "$(ls arts/windows-wp/*.zip | head -1)" SChat-WP.zip
+          cp arts/windows-wp/SChat-WP.zip SChat-WP.zip
+          cp arts/windows-wp/SChat-Setup.exe SChat-Setup.exe
           cp "$(ls arts/android/*.apk | head -1)" SChat.apk
-          ls -l SChat-WP.zip SChat.apk
+          ls -l SChat-WP.zip SChat-Setup.exe SChat.apk
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
