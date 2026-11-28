@@ -316,7 +316,23 @@ jobs:
           if (-not $info.wpUrl) { throw "服务端没给 wpUrl（Windows 包还没发布）" }
           Write-Host ("wpCode=" + $info.wpCode + "  wpUrl=" + $info.wpUrl + "  size=" + $info.wpSize)
           New-Item -ItemType Directory -Force tmp | Out-Null
-          Invoke-WebRequest -Uri "$base/$($info.wpUrl)" -OutFile tmp/wp.zip -UseBasicParsing
+          # 静态文件同样过挑战：必须复用带 cookie 的 WebRequest，不能直接 IWR（会下到挑战页 HTML）
+          $fileUrl = "$base/" + $($info.wpUrl)
+          for ($k = 0; $k -lt 2; $k++) {
+            $fr = [System.Net.WebRequest]::Create($fileUrl)
+            $fr.UserAgent = 'SChat-CI/1.0'
+            $fr.CookieContainer = $jar
+            $fresp = $fr.GetResponse()
+            $ms = New-Object System.IO.MemoryStream
+            $fresp.GetResponseStream().CopyTo($ms)
+            $fresp.Close()
+            $bytes = $ms.ToArray()
+            if ($bytes.Length -gt 2 -and $bytes[0] -eq 0x50 -and $bytes[1] -eq 0x4B) {
+              [IO.File]::WriteAllBytes('tmp/wp.zip', $bytes); break
+            }
+            $fileUrl = $fileUrl + $(if ($fileUrl -match '\?') { '&i=1' } else { '?i=1' })
+          }
+          if (-not (Test-Path tmp/wp.zip)) { throw "下载到的不是 zip（可能被挑战页拦住）" }
           $len = (Get-Item tmp/wp.zip).Length
           if ($info.wpSize -gt 0 -and $len -ne $info.wpSize) { throw "包大小不对：$len != $($info.wpSize)" }
           $hash = (Get-FileHash tmp/wp.zip -Algorithm SHA256).Hash.ToLower()
