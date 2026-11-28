@@ -290,17 +290,13 @@ jobs:
             SChat-WP.zip
             SChat.apk
 
-  # 打 v* tag 时：让站点的 PHP 自己从 GitHub Release 把包拉下来写盘，客户端 action=version 就能看到。
-  # 不在 CI 里直接上传包：这台免费主机会删掉 FTP 上传的 >10MB 文件（实测 10MB 存活、12MB 起秒删），
-  # 而站点自己从 GitHub 下、自己写盘不受影响（SL 项目的 18MB 安装包就是这么发的）。
-  publish:
-    needs: [changes, bundle]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      # 发布到站点：让站点的 PHP 自己从 GitHub Release 把包拉下来写盘（不经上传，
+      # 因为这台免费主机会删掉 FTP 上传的 >10MB 文件；站点自己写不受限）。
+      # 放在 bundle 里而不是单开 job：job 级 if + needs 的组合在这条链上被标成过 skipped。
       - name: 站点拉取并发布 Windows 包
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           PUBLISH_KEY: ${{ secrets.PUBLISH_KEY }}
         run: |
-          python3 tools/publish-trigger.py --key "$PUBLISH_KEY" --tag "${{ github.ref_name }}" --asset SChat-WP.zip
+          python3 tools/publish-trigger.py --key "$PUBLISH_KEY" \
+            --tag "${{ github.ref_name }}" --asset SChat-WP.zip
