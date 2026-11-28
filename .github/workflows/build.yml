@@ -112,7 +112,14 @@ jobs:
         shell: pwsh
         run: |
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:winexe /optimize+ /langversion:5 /r:System.dll /r:System.Windows.Forms.dll "/out:out/wp/SChat-启动.exe" clients/SChat-WP/Launcher/Setup.cs
+          # 必须给 Windows 绝对路径：csc 拿相对路径 + 正斜杠时会把目录部分弄丢，
+          # 报成 "d:\a\SChat\SChat\Setup.cs could not be opened"（CI 上踩过）。
+          $src = (Resolve-Path "clients/SChat-WP/Launcher/Setup.cs").Path
+          $dst = Join-Path (Resolve-Path "out/wp").Path "SChat-启动.exe"
+          Write-Host "launcher: $src -> $dst"
+          & $csc /nologo /target:winexe /optimize+ /langversion:5 `
+                 /r:System.dll /r:System.Windows.Forms.dll "/out:$dst" $src
+          if ($LASTEXITCODE -ne 0) { throw "启动器编译失败（csc 退出码 $LASTEXITCODE）" }
 
       - name: Zip
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
