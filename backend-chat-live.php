@@ -196,10 +196,10 @@ if ($action === 'version') {
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
     json_out([
-        'versionCode' => 52,
-        'versionName' => 'Beta 3.3',
-        'url'         => 'backend/uploads/attachments/SChat-bate3.3.apk.bin',
-        'size'        => 2248665,
+        'versionCode' => 53,
+        'versionName' => 'Beta 3.4',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.4.apk.bin',
+        'size'        => 2252158,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
@@ -207,7 +207,8 @@ if ($action === 'version') {
         'wpSha256'    => (string) $wp['sha256'],
         'wpParts'     => isset($wp['parts']) && is_array($wp['parts']) ? $wp['parts'] : [],
         'wpMinSetup'  => (int) ($wp['minSetup'] ?? 0),
-        'notes'       => "· 首次登录/冷启动不再先显示「0 个会话」：改成「正在加载…」+ 5 行骨架，数据回来原地替换\n· 列表级错误态：会话列表拉不到时显示「载入失败 + 原因 + 重试」，和聊天页同一个语气\n· 后端响应本来就开了 gzip（boot 压缩后仅 2 KB），无需再动",
+        'notes'       => "· 登录页新增「忘记密码」：填注册邮箱 → 收 6 位验证码 → 设新密码，全程在 App 内完成
+· 其余功能与 3.3 一致",
     ]);
 }
 

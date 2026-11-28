@@ -50,34 +50,46 @@ import com.mango.chat.ui.onAccent
  * Cold start is signed out: the app opens on the sign-in page, not inside a conversation.
  * Both pages talk to the H+ forum's own auth.php; the two pages turn with the WP turnstile.
  */
+/** 0 登录 / 1 注册 / 2 找回密码 */
+private const val AUTH_LOGIN = 0
+private const val AUTH_REGISTER = 1
+private const val AUTH_FORGOT = 2
+
 @Composable
 fun AuthFlow(onLoggedIn: (HUser) -> Unit) {
-    var registering by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(AUTH_LOGIN) }
     var useDev by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(useDev) {
         HPlus.base = if (useDev) HPlus.DEV else HPlus.PROD
     }
 
-    BackHandler(enabled = registering) { registering = false }
+    BackHandler(enabled = page != AUTH_LOGIN) { page = AUTH_LOGIN }
 
     AnimatedContent(
-        targetState = registering,
-        transitionSpec = { metroTurnstile(reverse = !targetState) },
+        targetState = page,
+        transitionSpec = { metroTurnstile(reverse = targetState == AUTH_LOGIN) },
         label = "auth"
-    ) { isRegistering ->
-        if (isRegistering) {
-            RegisterScreen(
+    ) { current ->
+        when (current) {
+            AUTH_REGISTER -> RegisterScreen(
                 useDev = useDev,
                 onToggleServer = { useDev = !useDev },
-                onBack = { registering = false },
+                onBack = { page = AUTH_LOGIN },
                 onLoggedIn = onLoggedIn
             )
-        } else {
-            LoginScreen(
+
+            AUTH_FORGOT -> ForgotScreen(
                 useDev = useDev,
                 onToggleServer = { useDev = !useDev },
-                onRegister = { registering = true },
+                onBack = { page = AUTH_LOGIN }
+            )
+
+            else -> LoginScreen(
+                useDev = useDev,
+                onToggleServer = { useDev = !useDev },
+                onRegister = { page = AUTH_REGISTER },
+                onForgot = { page = AUTH_FORGOT },
                 onLoggedIn = onLoggedIn
             )
         }
@@ -89,6 +101,7 @@ private fun LoginScreen(
     useDev: Boolean,
     onToggleServer: () -> Unit,
     onRegister: () -> Unit,
+    onForgot: () -> Unit,
     onLoggedIn: (HUser) -> Unit,
 ) {
     val colors = MetroTheme.colors
@@ -175,6 +188,16 @@ private fun LoginScreen(
                 fontSize = 14.sp,
                 modifier = Modifier
                     .clickable { if (!busy) onRegister() }
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            )
+            Text("·", color = colors.dim, fontFamily = MetroRegular, fontSize = 14.sp)
+            Text(
+                "忘记密码",
+                color = colors.accent,
+                fontFamily = MetroRegular,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .clickable { if (!busy) onForgot() }
                     .padding(horizontal = 4.dp, vertical = 6.dp)
             )
         }
@@ -405,5 +428,184 @@ private fun AuthButton(
             fontFamily = MetroRegular,
             fontSize = 18.sp
         )
+    }
+}
+
+/** 找回密码：邮箱 → 发 6 位验证码 → 验证码 + 新密码 → 重置。后端是 auth.php 的 forgot / reset。 */
+@Composable
+private fun ForgotScreen(
+    useDev: Boolean,
+    onToggleServer: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var hint by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 14.dp)
+    ) {
+        Row(Modifier.padding(start = 4.dp)) {
+            BackArrow(onBack)
+        }
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Text("SChat", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+            Text(
+                "找回密码",
+                color = colors.fg,
+                fontFamily = MetroLight,
+                fontSize = 52.sp,
+                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+            )
+
+            if (done) {
+                Text(
+                    "密码已重置，用新密码登录就行。",
+                    color = colors.subtle,
+                    fontFamily = MetroRegular,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(bottom = 22.dp)
+                )
+                AuthButton(text = "回登录页", enabled = true, onClick = onBack)
+                Spacer(Modifier.height(20.dp))
+                return@Column
+            }
+
+            Text(
+                "填注册时用的邮箱，我们会发一个 6 位验证码过去。",
+                color = colors.subtle,
+                fontFamily = MetroRegular,
+                fontSize = 15.sp,
+                modifier = Modifier.padding(bottom = 22.dp)
+            )
+
+            MetroField(
+                value = email,
+                onValueChange = { email = it; error = "" },
+                placeholder = "邮箱",
+                autoFocus = true,
+                imeAction = ImeAction.Next
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MetroField(
+                    value = code,
+                    onValueChange = { code = it; error = "" },
+                    placeholder = "6 位验证码",
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    if (sending) "发送中…" else "发送验证码",
+                    color = if (sending) colors.dim else colors.accent,
+                    fontFamily = MetroRegular,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clickable(enabled = !sending) {
+                            if (!email.contains("@")) {
+                                error = "请先填写有效邮箱"
+                                return@clickable
+                            }
+                            sending = true
+                            scope.launch {
+                                val (devCode, message) = HPlus.forgotPassword(email.trim())
+                                sending = false
+                                if (message != null) {
+                                    error = message
+                                } else {
+                                    hint = if (devCode != null) {
+                                        code = devCode
+                                        "开发服务器验证码：$devCode（已自动填入）"
+                                    } else {
+                                        "验证码已发送，10 分钟内有效"
+                                    }
+                                }
+                            }
+                        }
+                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            MetroField(
+                value = password,
+                onValueChange = { password = it; error = "" },
+                placeholder = "新密码（至少 6 位）",
+                password = true,
+                imeAction = ImeAction.Next
+            )
+            Spacer(Modifier.height(12.dp))
+            MetroField(
+                value = confirm,
+                onValueChange = { confirm = it; error = "" },
+                placeholder = "再输一次新密码",
+                password = true,
+                imeAction = ImeAction.Done
+            )
+
+            if (hint.isNotEmpty()) {
+                Text(
+                    hint,
+                    color = colors.accent,
+                    fontFamily = MetroRegular,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+            if (error.isNotEmpty()) {
+                Text(
+                    error,
+                    color = Metro.Red,
+                    fontFamily = MetroRegular,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            AuthButton(
+                text = if (busy) "提交中…" else "重置密码",
+                enabled = !busy,
+                onClick = {
+                    when {
+                        !email.contains("@") -> error = "请填写有效邮箱"
+                        code.length != 6 -> error = "验证码是 6 位数字"
+                        password.length < 6 -> error = "新密码至少 6 位"
+                        password != confirm -> error = "两次输入的新密码不一致"
+                        else -> {
+                            busy = true
+                            scope.launch {
+                                val (ok, message) = HPlus.resetPassword(email.trim(), code.trim(), password)
+                                busy = false
+                                if (ok) {
+                                    error = ""
+                                    hint = ""
+                                    done = true
+                                } else {
+                                    error = message ?: "重置失败"
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+
+            Spacer(Modifier.height(36.dp))
+            ServerLine(useDev, onToggleServer)
+            Spacer(Modifier.height(20.dp))
+        }
     }
 }

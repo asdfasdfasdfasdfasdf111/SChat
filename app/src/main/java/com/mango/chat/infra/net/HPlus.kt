@@ -101,6 +101,25 @@ object HPlus {
         return json.optString("dev_code").takeIf { it.isNotBlank() } to null
     }
 
+    /** 找回密码第一步：给邮箱发 6 位验证码。返回 (dev_code, 错误)；dev_code 只在服务端 log 模式下有值。 */
+    suspend fun forgotPassword(email: String): Pair<String?, String?> {
+        val body = call("POST", "/backend/auth.php?action=forgot", JSONObject().put("email", email).toString())
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null to "连接不上服务器"
+        if (json.has("error")) return null to json.optString("error")
+        return json.optString("dev_code").takeIf { it.isNotBlank() } to null
+    }
+
+    /** 找回密码第二步：用验证码把密码改成新的。返回 (成功, 错误)。 */
+    suspend fun resetPassword(email: String, code: String, password: String): Pair<Boolean, String?> {
+        val body = call(
+            "POST", "/backend/auth.php?action=reset",
+            JSONObject().put("email", email).put("code", code).put("password", password).toString()
+        )
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return false to "连接不上服务器"
+        if (json.has("error")) return false to json.optString("error")
+        return true to null
+    }
+
     suspend fun me(): HUser? {
         val body = call("GET", "/backend/auth.php?action=me", null)
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
