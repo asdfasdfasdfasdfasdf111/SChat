@@ -5,6 +5,12 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FF111111"
+        android:fillColor="#FF57BDFF"
         android:pathData="M40,22h9v9h-9z M49,22h9v9h-9z M58,22h9v9h-9z M31,31h9v9h-9z M31,40h9v9h-9z M40,49h9v9h-9z M49,49h9v9h-9z M58,49h9v9h-9z M67,58h9v9h-9z M67,67h9v9h-9z M40,76h9v9h-9z M49,76h9v9h-9z M58,76h9v9h-9z" />
+    <!-- Adobe 全家桶那种蓝色外框：内嵌一圈，避免被自适应图标的圆角遮罩切掉 -->
+    <path
+        android:strokeColor="#FF31A8FF"
+        android:strokeWidth="6"
+        android:fillColor="#00000000"
+        android:pathData="M10,10 L98,10 L98,98 L10,98 Z" />
 </vector>

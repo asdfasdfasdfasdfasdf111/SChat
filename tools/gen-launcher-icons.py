@@ -33,8 +33,14 @@ DENSITIES = {
 }
 
 SUPERSAMPLE = 4          # 先放大 4 倍画，再缩回去，边缘才干净
-ART_FILL = 0.86          # 图案占图标边长的比例（留一点呼吸边）
+ART_FILL = 0.86          # 自适应图标里图案占边长的比例（留出遮罩安全区）
+TILE_ART = 0.52          # 传统图标里 S 占边长的比例（外面要留出蓝色外框）
 CORNER_RATIO = 0.14      # 圆角半径 / 图标边长
+
+# Adobe 全家桶那种配色：深藏蓝底 + 亮蓝外框 + 亮蓝字母
+FRAME_RATIO = 0.055      # 外框线宽 / 图标边长
+FRAME_INSET = 0.055      # 外框距边缘 / 图标边长
+FRAME_COLOR = (0x31, 0xA8, 0xFF, 0xFF)   # Adobe 蓝
 
 
 def parse_android_color(h: str) -> tuple:
@@ -91,13 +97,24 @@ def read_blocks() -> list:
     return blocks, vw
 
 
-def render(size: int, blocks, vw: float, bg: tuple) -> Image.Image:
+def render(size: int, blocks, vw: float, bg: tuple, art_fill: float = ART_FILL,
+           frame: bool = False) -> Image.Image:
     S = size * SUPERSAMPLE
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
     radius = int(round(S * CORNER_RATIO))
     d.rounded_rectangle([0, 0, S - 1, S - 1], radius=radius, fill=bg)
+
+    if frame:
+        fw = max(1, int(round(S * FRAME_RATIO)))
+        inset = int(round(S * FRAME_INSET))
+        d.rounded_rectangle(
+            [inset, inset, S - 1 - inset, S - 1 - inset],
+            radius=max(1, radius - inset),
+            outline=FRAME_COLOR,
+            width=fw,
+        )
 
     if not blocks:
         return img.resize((size, size), Image.LANCZOS)
@@ -107,8 +124,8 @@ def render(size: int, blocks, vw: float, bg: tuple) -> Image.Image:
     x1 = max(b[0] + b[2] for b in blocks)
     y1 = max(b[1] + b[3] for b in blocks)
 
-    # 图案包围盒按 ART_FILL 缩放并居中
-    scale = (S * ART_FILL) / max(x1 - x0, y1 - y0)
+    # 图案包围盒按 art_fill 缩放并居中
+    scale = (S * art_fill) / max(x1 - x0, y1 - y0)
     art_w = (x1 - x0) * scale
     art_h = (y1 - y0) * scale
     off_x = (S - art_w) / 2 - x0 * scale
@@ -139,7 +156,7 @@ def main() -> int:
     for dpi, size in DENSITIES.items():
         out_dir = RES / f"mipmap-{dpi}"
         out_dir.mkdir(parents=True, exist_ok=True)
-        img = render(size, blocks, vw, bg)
+        img = render(size, blocks, vw, bg, art_fill=TILE_ART, frame=True)
         out = out_dir / "ic_launcher.png"
         img.save(out, "PNG", optimize=True)
         print(f"  {out.relative_to(ROOT)}  {size}x{size}  {out.stat().st_size} B")
@@ -147,7 +164,7 @@ def main() -> int:
     # round 图标：系统在 API 25+ 会优先用 android:roundIcon
     for dpi, size in DENSITIES.items():
         out_dir = RES / f"mipmap-{dpi}"
-        img = render(size, blocks, vw, bg)
+        img = render(size, blocks, vw, bg, art_fill=TILE_ART, frame=True)
         out = out_dir / "ic_launcher_round.png"
         img.save(out, "PNG", optimize=True)
     print("  + ic_launcher_round.png（同尺寸一套）")
