@@ -52,18 +52,43 @@ jobs:
         shell: pwsh
         run: dotnet restore clients/SChat-WP/SChat/SChat.csproj
 
-      # 必须两步：-t: 是**替换**默认 Build 目标，直接上 CopyFilesToOutputDirectory 等于什么都没编，
-      # 干净 runner 上 obj 里没有 .xbf，于是 MSB3030 一堆“找不到 xx.xbf / apphost.exe”。
-      # 所以先 Compile（C# + XAML 编译器产出 .xbf），再单独执行拷贝。
-      - name: Compile (C# + XAML -> .xbf)
+      # WinUI 3 在干净 runner 上的坑：完整 `dotnet build` 会去调 VS 打包组件里的
+      # Microsoft.Build.Packaging.Pri.Tasks.dll / AppxPackage.dll，没装就 MSB4062；
+      # 而 -t:CopyFilesToOutputDirectory / -t:Compile 是**替换**默认 Build 目标，
+      # 不会跑 XAML 编译器，于是 .g.cs（InitializeComponent）和 .xbf 都不存在，
+      # 报一堆 CS0103 / MSB3030。正确姿势是「跑完整 Build，但把打包相关的开关关掉」。
+      # 下面按可能性从高到低试三组参数，第一组成功就停。
+      - name: Build (WinUI 3，按开关组合兜底)
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
         shell: pwsh
-        run: dotnet build clients/SChat-WP/SChat/SChat.csproj -c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -t:Compile -nologo
+        run: |
+          $base = @('-c','Release','-p:Platform=x64','-p:WindowsAppSDKSelfContained=false',
+                    '-p:AppxGeneratePriEnabled=false','-p:AppxPackageSigningEnabled=false','-nologo')
+          $variants = @(
+            @('-p:WindowsPackageType=None'),
+            @('-p:WindowsPackageType=None','-p:EnableMsixTooling=false'),
+            @()
+          )
+          $i = 0
+          foreach ($v in $variants) {
+            $i++
+            Write-Host "=== 尝试组合 $i ：$($v -join ' ') ==="
+            & dotnet build clients/SChat-WP/SChat/SChat.csproj @base @v
+            if ($LASTEXITCODE -eq 0) { Write-Host "组合 $i 成功"; exit 0 }
+            Write-Host "组合 $i 失败（退出码 $LASTEXITCODE），换下一组"
+          }
+          throw "三组参数都没能编过，看上面的真实报错"
 
-      - name: Collect framework-dependent output
+      - name: Collect output
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
         shell: pwsh
-        run: dotnet build clients/SChat-WP/SChat/SChat.csproj -c Release -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:AppxGeneratePriEnabled=false -t:CopyFilesToOutputDirectory -o out/wp -nologo
+        run: |
+          $bin = "clients/SChat-WP/SChat/bin/x64/Release/net8.0-windows10.0.19041.0"
+          $obj = "clients/SChat-WP/SChat/obj/x64/Release/net8.0-windows10.0.19041.0"
+          New-Item -ItemType Directory -Force out/wp | Out-Null
+          Copy-Item "$bin/*" out/wp -Recurse -Force
+          Copy-Item "$obj/*.xbf" out/wp -Force
+          Get-ChildItem out/wp | Select-Object -First 20 Name, Length | Format-Table
 
       - name: Assemble resources.pri
         if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
