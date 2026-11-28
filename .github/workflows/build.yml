@@ -37,6 +37,8 @@ jobs:
 
   # ---------------------------------------------------------------- Win10/11（WinUI 3）
   windows-wp:
+    # 源码还没进仓库时整段跳过（CI 不会红）
+    if: hashFiles('clients/SChat-WP/SChat/SChat.csproj') != ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +97,7 @@ jobs:
 
   # ---------------------------------------------------------------- Win7/8.1（WPF net48）
   windows-win7:
+    if: hashFiles('clients/SChat-Win7/SChat.Win7.csproj') != ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +120,7 @@ jobs:
   # ---------------------------------------------------------------- 整合包
   bundle:
     needs: [android, windows-wp, windows-win7]
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -125,9 +129,9 @@ jobs:
       - name: Assemble 整合包
         run: |
           mkdir -p "box/SChat整合包/Android" "box/SChat整合包/Windows"
-          cp arts/android/*.apk "box/SChat整合包/Android/SChat.apk"
-          cd arts/windows-wp && unzip -q *.zip -d "../../box/SChat整合包/Windows/10-11" && cd ../..
-          cd arts/windows-win7 && unzip -q *.zip -d "../../box/SChat整合包/Windows/7-8.1" && cd ../..
+          [ -d arts/android ] && cp arts/android/*.apk "box/SChat整合包/Android/SChat.apk" || echo "没有 Android 产物"
+          if [ -d arts/windows-wp ]; then (cd arts/windows-wp && unzip -q *.zip -d "../../box/SChat整合包/Windows/10-11"); else echo "没有 WP 产物"; fi
+          if [ -d arts/windows-win7 ]; then (cd arts/windows-win7 && unzip -q *.zip -d "../../box/SChat整合包/Windows/7-8.1"); else echo "没有 Win7 产物"; fi
           cat > "box/SChat整合包/先看我.txt" <<'TXT'
           SChat 整合包
           ============
