@@ -78,11 +78,20 @@ add(46.0, 51.6, [
     dict(kind="t", t=46.75, x=64, y=136, sz=30, s="已读回执，一条一条亮。", col=DIM),
     dict(kind="i", t=46.5,  x=830, y=46, w=390, s="shots/05-read.png"),
 ])
-# 9 收尾
-add(51.6, 57.0, [
-    dict(kind="t", t=51.75, x=68, y=250, sz=220, s="SChat", col=FG),
-    dict(kind="t", t=52.5,  x=76, y=430, sz=34, s="swim111 出品", col=DIM),
-    dict(kind="t", t=52.95, x=76, y=474, sz=26, s="Windows Phone · 安卓 · Windows 7", col=DIM),
+# 9 自动补框架（安装器自己搞定运行环境）
+add(51.6, 58.4, [
+    dict(kind="t", t=51.75, x=64, y=84,  sz=56, s="缺什么，", col=FG),
+    dict(kind="t", t=52.15, x=64, y=158, sz=56, s="它自己补。", col=FG),
+    dict(kind="t", t=52.95, x=64, y=270, sz=30, s="运行库缺了，装的时候一起下好。", col=DIM),
+    dict(kind="t", t=53.35, x=64, y=312, sz=30, s="不让你先去装框架。", col=DIM),
+    dict(kind="t", t=53.95, x=60, y=400, sz=110, s="也不经过商店。", col=FG),
+])
+
+# 10 收尾
+add(58.4, 64.0, [
+    dict(kind="t", t=58.55, x=68, y=250, sz=220, s="SChat", col=FG),
+    dict(kind="t", t=59.3,  x=76, y=430, sz=34, s="swim111 出品", col=DIM),
+    dict(kind="t", t=59.75, x=76, y=474, sz=26, s="Windows Phone · 安卓 · Windows 7", col=DIM),
 ])
 
 DUR_IN, DUR_END = 0.42, 0.28
@@ -128,7 +137,7 @@ def render_frame(t):
     return canvas
 
 FPS = 30
-TOTAL = 57.0
+TOTAL = 64.0
 if __name__ == "__main__":
     out = "/tmp/vid/SChat-宣传片.mp4"
     cmd = ["ffmpeg","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(FPS),
