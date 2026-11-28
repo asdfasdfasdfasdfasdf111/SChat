@@ -215,6 +215,60 @@ if ($action === 'version') {
 }
 
 $pdo = db();
+
+// 诊断：只看不改。用 PUBLISH_KEY 挡住，普通人拿不到。
+// 专门用来量"某条 SQL 到底扫了多少行"，这样优化前后能拿数字对比。
+if ($action === 'diag') {
+    $key = (string) ($_GET['key'] ?? '');
+    $want = defined('PUBLISH_KEY') ? PUBLISH_KEY : '';
+    if ($want === '' || !hash_equals($want, $key)) {
+        json_out(['ok' => false, 'error' => 'key 不对'], 403);
+    }
+    $out = ['ok' => true];
+    try {
+        $out['messages'] = (int) $pdo->query('SELECT COUNT(*) FROM chat_messages')->fetchColumn();
+        $idx = [];
+        foreach ($pdo->query('SHOW INDEX FROM chat_messages') as $r) {
+            $idx[$r['Key_name']][] = $r['Column_name'];
+        }
+        $out['indexes'] = $idx;
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM chat_messages') as $r) { $cols[] = $r['Field']; }
+        $out['columns'] = $cols;
+        // 发消息时的幂等查询：没有索引就是全表扫
+        $ex = $pdo->prepare('EXPLAIN SELECT id FROM chat_messages WHERE user_id = ? AND client_id = ? LIMIT 1');
+        $ex->execute([1, 'probe-client-id']);
+        $out['dedup_plan'] = array_map(fn($r) => [
+            'table' => $r['table'] ?? '',
+            'type'  => $r['type']  ?? '',
+            'key'   => $r['key']   ?? null,
+            'rows'  => $r['rows']  ?? null,
+        ], $ex->fetchAll(PDO::FETCH_ASSOC));
+        // 三个关联子查询（优化前）vs 一个（优化后）的实际耗时
+        $t0 = microtime(true);
+        $q = $pdo->prepare('SELECT c.id,
+            (SELECT m.text FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1),
+            (SELECT m.kind FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1),
+            (SELECT m.created_at FROM chat_messages m WHERE m.conv_id = c.id ORDER BY m.id DESC LIMIT 1)
+            FROM chat_conversations c LIMIT 200');
+        $q->execute();
+        $q->fetchAll(PDO::FETCH_ASSOC);
+        $out['chats_3sub_ms'] = round((microtime(true) - $t0) * 1000, 2);
+
+        $t1 = microtime(true);
+        $q2 = $pdo->prepare('SELECT c.id,
+            (SELECT CONCAT_WS(0x1F, m.kind, IFNULL(m.text, \'\')) FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1),
+            (SELECT m.created_at FROM chat_messages m WHERE m.conv_id = c.id ORDER BY m.id DESC LIMIT 1)
+            FROM chat_conversations c LIMIT 200');
+        $q2->execute();
+        $q2->fetchAll(PDO::FETCH_ASSOC);
+        $out['chats_2sub_ms'] = round((microtime(true) - $t1) * 1000, 2);
+    } catch (Throwable $e) {
+        $out['error'] = $e->getMessage();
+    }
+    json_out($out);
+}
+
 if (!$pdo) { json_out(['error' => '数据库不可用'], 500); }
 
 // 缺表自愈：老库里只有 setup 跑过的那几张表，后来加的表从没被创建，
@@ -390,6 +444,26 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
       created_at DATETIME NOT NULL,
       KEY conv_id_id (conv_id, id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+// 一次性补索引：chat_messages(user_id, client_id)。
+// 发消息时那条"幂等检查"是按 (user_id, client_id) 查的，没索引就是全表扫描。
+// 用文件标记做闸门，避免每次请求都对已有索引跑一次会失败的 ALTER。
+$msgIdxMark = __DIR__ . '/backend/uploads/.idx_msg_v2';
+if (!is_file($msgIdxMark)) {
+    $done = true;
+    try {
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM chat_messages') as $r) { $cols[] = $r['Field']; }
+        if (!in_array('client_id', $cols, true)) {
+            // 老库没有 client_id：发消息的幂等检查一直静默失败，等于没这个功能
+            $pdo->exec("ALTER TABLE chat_messages ADD COLUMN client_id VARCHAR(64) NOT NULL DEFAULT ''");
+        }
+        $pdo->exec('ALTER TABLE chat_messages ADD INDEX user_client (user_id, client_id)');
+    } catch (Throwable $e) {
+        $done = false;   // 失败就别写标记，下次请求再试
+    }
+    if ($done) { try { @file_put_contents($msgIdxMark, date('c')); } catch (Throwable $e) { } }
 }
 
 /**
@@ -656,8 +730,8 @@ function chat_chats_payload(PDO $pdo, int $uid): array {
     $st = $pdo->prepare(
         "SELECT c.id, c.kind, c.title, c.owner_id, c.announcement, c.bg,
             COALESCE(c.mute_all, 0) AS mute_all, c.updated_at,
-            (SELECT m.text FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_text,
-            (SELECT m.kind FROM chat_messages m WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_kind,
+            (SELECT CONCAT_WS(0x1F, m.kind, IFNULL(m.text, '')) FROM chat_messages m
+                WHERE m.conv_id = c.id AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1) AS last_live,
             (SELECT m.created_at FROM chat_messages m WHERE m.conv_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at
          FROM chat_conversations c
          JOIN chat_members mm ON mm.conv_id = c.id AND mm.user_id = ?
@@ -665,6 +739,26 @@ function chat_chats_payload(PDO $pdo, int $uid): array {
     );
     $st->execute([$uid]);
     $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    // last_live 是 "kindtext" 一次取回的；原来这是两个独立的子查询，取的都是同一行，
+    // 合并成一次 seek 结果完全一样，但少扫一遍索引。
+    foreach ($rows as $i0 => $r0) {
+        $live  = (string) ($r0['last_live'] ?? '');
+        $parts = $live === '' ? [] : explode("\x1F", $live, 2);
+        $k0 = $parts[0] ?? null;
+        $t0 = $parts[1] ?? ($live === '' ? null : '');
+        unset($r0['last_live']);
+        // 保持和改动前完全一样的键序：last_text、last_kind、last_at
+        $ordered = [];
+        foreach ($r0 as $ck => $cv) {
+            if ($ck === 'last_at') {
+                $ordered['last_text'] = $t0;
+                $ordered['last_kind'] = $k0;
+            }
+            $ordered[$ck] = $cv;
+        }
+        $rows[$i0] = $ordered;
+    }
+    unset($r0);
 
     // 成员与对端用户名：客户端靠它们画出头像、标题、成员数。
     // 一次查询覆盖全部会话，避免 N+1。
