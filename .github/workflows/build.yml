@@ -22,7 +22,12 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: android-actions/setup-android@v3
+      # 不再用 android-actions/setup-android：它默认装的 'tools' 包在新 SDK 里已下线，
+      # 会直接报 "Failed to find package 'tools'"。ubuntu-latest 镜像自带 Android SDK。
+      - name: Android SDK 信息
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" | tail -3
       - name: Build release APK
         run: chmod +x ./gradlew && ./gradlew :app:assembleRelease --no-daemon
       - name: Collect
