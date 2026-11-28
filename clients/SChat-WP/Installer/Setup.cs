@@ -383,7 +383,7 @@ namespace SChatInstaller
                 MakeShortcut(Path.Combine(installDir, "SChat.exe"));
 
                 Begin("登记到「应用和功能」", 96);
-                RegisterUninstall(installDir);
+                Program.RegisterUninstall(installDir);
 
                 Begin("启动 SChat", 98);
                 Process.Start(new ProcessStartInfo(Path.Combine(installDir, "SChat.exe"))
