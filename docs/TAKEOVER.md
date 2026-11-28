@@ -186,6 +186,30 @@ ProfilePage / SettingsPage / GroupInfoPage / NewChatPage`（+ `App`）。
   但要目标机装 .NET 8 桌面运行时 + Windows App Runtime（启动器会帮着装）。
   `WindowsAppSDKSelfContained=true` → **112.8MB**（zip 41MB），只要 .NET 8。
 
+### 发版链路（2026-11-29 改成一键，实测可用）
+
+```
+打 v* tag → CI 三端编译 → GitHub Release（固定名资产 SChat-WP.zip / SChat.apk / SChat整合包.zip）
+          → bundle job 最后一步调 tools/publish-trigger.py（自带 slowAES 挑战求解）
+          → 站点 action=publish：服务器自己从 GitHub Release 下载包 → 原子写盘 → 改写 SChat-WP.json
+          → 客户端 action=version 读到 wpCode/wpUrl/wpSize/wpSha256 → 下载整包 → 校验 → 覆盖重启
+```
+
+**为什么不让 CI 直接上传包**：这台免费主机会把通过 FTP 上传的 >10MB 文件删掉——
+实测 10MB 存活，12/15/18MB `STOR` 成功、`SIZE` 正常，**2 秒后同一路径 550 不存在**。
+而「服务器自己从 GitHub 下载并写盘」不受这个限制（用户另一个 SL 项目的 18MB 安装包就是这么发的）。
+所以：**大文件一律让站点自己拉，不要上传**。
+
+**一次 tag 全链实测**：墙钟 346s（5m46s）＝changes 5s + windows-wp 104s + android 315s + bundle 19s。
+Android 占大头（冷 Gradle + Kotlin/Compose + R8）；已加 Gradle 依赖缓存 + `--build-cache`。
+
+**发布完必查**（三样都要对）：
+
+```bash
+python3 /tmp/api.py "https://h-plus.gt.tc/touch.php?action=version"   # wpCode/wpSize/wpSha256
+# 再按客户端路径下载一次整包，比 sha256 与 size（裸 GET 会拿到挑战页，要用 /tmp/api.py 那套解）
+```
+
 ### 版本与发版流程
 
 1. `app/build.gradle.kts` 的 `versionCode` +1、`versionName` 改名。
