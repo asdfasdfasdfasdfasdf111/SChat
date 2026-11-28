@@ -196,10 +196,10 @@ if ($action === 'version') {
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
     json_out([
-        'versionCode' => 53,
-        'versionName' => 'Beta 3.4',
-        'url'         => 'backend/uploads/attachments/SChat-bate3.4.apk.bin',
-        'size'        => 2252158,
+        'versionCode' => 54,
+        'versionName' => 'Beta 3.5',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.5.apk.bin',
+        'size'        => 2252140,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
@@ -207,8 +207,10 @@ if ($action === 'version') {
         'wpSha256'    => (string) $wp['sha256'],
         'wpParts'     => isset($wp['parts']) && is_array($wp['parts']) ? $wp['parts'] : [],
         'wpMinSetup'  => (int) ($wp['minSetup'] ?? 0),
-        'notes'       => "· 登录页新增「忘记密码」：填注册邮箱 → 收 6 位验证码 → 设新密码，全程在 App 内完成
-· 其余功能与 3.3 一致",
+        'notes'       => "· 登录页也会弹更新提示了：以前版本检查要等登录后才跑、而且弹窗只挂在已登录的界面里，旧版用户在登录页永远看不到
+· 版本检查改成启动即查（action=version 本来就不需要登录）
+· 找回密码（Beta 3.4 带来的）：登录页 → 忘记密码 → 邮箱收码 → 设新密码
+",
     ]);
 }
 

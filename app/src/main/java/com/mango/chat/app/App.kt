@@ -256,36 +256,37 @@ fun MangoChat(deepLink: MutableState<String?>) {
                 },
             )
 
-            update?.let { pending ->
-                UpdateDialog(
-                    pending = pending,
-                    currentCode = Updater.installedVersionCode(context),
-                    busy = updateBusy,
-                    progress = updateProgress,
-                    onUpdate = {
-                        if (!updateBusy) {
-                            updateBusy = true
-                            updateProgress = 0
-                            scope.launch {
-                                val file = Updater.download(context, pending) { p -> updateProgress = p }
-                                updateBusy = false
-                                if (file != null) {
-                                    update = null
-                                    Updater.install(context, file)
-                                }
+        }
+        }
+
+        update?.let { pending ->
+            UpdateDialog(
+                pending = pending,
+                currentCode = Updater.installedVersionCode(context),
+                busy = updateBusy,
+                progress = updateProgress,
+                onUpdate = {
+                    if (!updateBusy) {
+                        updateBusy = true
+                        updateProgress = 0
+                        scope.launch {
+                            val file = Updater.download(context, pending) { p -> updateProgress = p }
+                            updateBusy = false
+                            if (file != null) {
+                                update = null
+                                Updater.install(context, file)
                             }
                         }
-                    },
-                    // 记住「已跳过的版本」：点了以后下次冷启动就不再弹同一个版本
-                    onLater = {
-                        if (!updateBusy) {
-                            local.putInt("skipped_version", pending.code)
-                            update = null
-                        }
-                    },
-                )
-            }
-        }
+                    }
+                },
+                // 记住「已跳过的版本」：点了以后下次冷启动就不再弹同一个版本
+                onLater = {
+                    if (!updateBusy) {
+                        local.putInt("skipped_version", pending.code)
+                        update = null
+                    }
+                },
+            )
         }
     }
 }
@@ -380,12 +381,8 @@ private fun LoginGate(
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         ChatService.start(context)
-        // 等 boot 落地（最多 8 秒）：版本信息会跟会话一起回来，省一次往返。
-        var waited = 0
-        while (!store.remote && waited < 8_000) {
-            delay(200)
-            waited += 200
-        }
+        // 立刻问一次版本（action=version 不需要登录态）。
+        // 以前这里先等 boot 落地才查，结果是「没登录的旧版用户永远看不到更新弹窗」。
         val release = Updater.check() ?: return@LaunchedEffect
         val installed = Updater.installedVersionCode(context)
         // 用户点过「以后」的版本就别再弹了，否则每次冷启动都弹同一个版本。
