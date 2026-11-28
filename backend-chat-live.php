@@ -223,15 +223,15 @@ h1{font-size:44px;font-weight:800;letter-spacing:-.02em;margin:0 0 6px}
 <h1>SChat</h1>
 <p class="tag">聊天，本该这么轻。</p>
 
-<a class="card" id="c-android" href="touch.php?action=apk">
+<a class="card" id="c-android" href="https://github.com/asdfasdfasdfasdfasdf111/SChat/releases/latest/download/SChat.apk">
   <span class="ico">🤖</span>
-  <span><span class="t">安卓版</span><br><span class="s">Android 5.0 及以上 · APK</span></span>
+  <span><span class="t">安卓版</span><br><span class="s">Android 5.0 及以上 · 2 MB</span></span>
   <span class="pill" id="p-android" style="display:none">推荐</span>
 </a>
 
-<a class="card" id="c-win" href="touch.php?action=winsetup">
+<a class="card" id="c-win" href="https://github.com/asdfasdfasdfasdfasdf111/SChat/releases/latest/download/SChat-Setup.exe">
   <span class="ico">🖥</span>
-  <span><span class="t">WP / Windows 版</span><br><span class="s">Windows 10 / 11 · 双击安装</span></span>
+  <span><span class="t">WP / Windows 版</span><br><span class="s">Windows 10 / 11 · 双击就装，框架它自己补</span></span>
   <span class="pill" id="p-win" style="display:none">推荐</span>
 </a>
 
