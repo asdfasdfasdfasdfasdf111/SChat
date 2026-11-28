@@ -32,6 +32,12 @@ if ! python3 tools/transpile-ui.py | sed 's/^/   /'; then
   exit 1
 fi
 
+echo "③b 分层体检（目录即分层，禁止反向依赖）"
+if ! python3 tools/check-layers.py | sed 's/^/   /'; then
+  echo "   ✗ 有反向依赖：core 里不许 import store/infra，feature 不许被下层引用。改回来再跑。"
+  exit 1
+fi
+
 echo "③ 两端一致性断言"
 python3 - <<'PY'
 import json, pathlib, re, sys

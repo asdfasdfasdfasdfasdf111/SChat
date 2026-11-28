@@ -32,7 +32,8 @@ WP_ROOT = DOWNLOADS / "SChat-WP"
 WP_OUT = DOWNLOADS / "SChat-WP-src.zip"
 
 # Windows 7 那条线是另一个工程（WPF + net48），WinUI 3 跑不了 Win7，见它的 README-WIN7.md
-# 远控 agent：目标机跑 agent.ps1，操控方用 tools/remote.py 下命令
+# 注意：远控/隧道那套（agent.ps1 + tools/remote.py）已停用并归档到 archive/remote-service/，
+# 不再打进交付包 —— 它会常驻轮询主机、烧 hits（账号被封过一次），谁都不该再捡回来。
 REMOTE_ROOT = DOWNLOADS / "SChat-Remote"
 REMOTE_OUT = DOWNLOADS / "SChat-Remote-src.zip"
 
@@ -89,7 +90,7 @@ def pack_wp() -> pathlib.Path:
                               (".log",), "SChat-WP/SChat"):
             add_file(zf, full, arc)
             n += 1
-        for name in ("build.cmd", "agent.ps1", "README.md", "HANDOFF.md", "SOURCE-NOTES.md"):
+        for name in ("build.cmd", "README.md", "HANDOFF.md", "SOURCE-NOTES.md"):
             p = WP_ROOT / name
             if p.exists():
                 add_file(zf, p, f"SChat-WP/{name}")

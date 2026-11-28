@@ -22,3 +22,6 @@ secrets.properties
 .DS_Store
 .idea/
 *.iml
+
+# 生成物（tools/transpile-ui.py 现跑现出，不进仓库）
+clients/SChat-WP/Gen/

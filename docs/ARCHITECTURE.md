@@ -1,6 +1,6 @@
 # ARCHITECTURE
 
-本文件**只描述当前真实存在的结构**。没有的东西不写，规划中的东西写进 `docs/PROGRESS.md`。
+本文件**只描述当前真实存在的结构**。没有的东西不写，规划中的东西写进 `docs/STATUS.md` 的未完成清单。
 
 ## 一句话
 
@@ -90,6 +90,35 @@ profile/{Me,Profile,Settings}Screen  225/180/206
 ### 根包（82 行）
 `MainActivity.kt` 40（Activity 骨架，manifest 注册的是 `.MainActivity`）、
 `UiSpec.kt` 42（**代码生成产物**，由 `tools/gen-ui.py` 从 `ui/screens.json` 生成，不要手改）。
+
+## 分层体检（自动执行，不靠自觉）
+
+「目录即分层」这条规矩不能靠人眼看——第一次重构就是把 9,780 行拆成六层，
+拆完以后有没有反向依赖，肉眼看一遍是看不出来的。所以 `import` 是唯一客观证据，
+由 `tools/check-layers.py` 每次 `sync-all.sh` 都跑一遍，越层就退出码 1。
+
+允许方向：
+
+```
+app  →  feature →  ui / store →  infra →  core
+```
+
+2026-11-28 实测（当前树）：
+
+| 层 | 文件 | 行数 |
+|---|---:|---:|
+| `app` | 3 | 902 |
+| `feature` | 13 | 5,358 |
+| `ui` | 9 | 1,150 |
+| `store` | 10 | 2,288 |
+| `infra` | 13 | 3,352 |
+| `core` | 1 | 126 |
+| 包根（故意留） | 2 | 84 |
+
+结果：**反向依赖 0 处**（`core` 不 import 任何人，`feature` 只往下走）。
+包根那两个文件是故意不挪的——`MainActivity.kt` 被 `infra/service/ChatService.kt` 硬编码引用，
+`UiSpec.kt` 是生成物，两边都不属于任何一层。
+
 
 ## 后端
 

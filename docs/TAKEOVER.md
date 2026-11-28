@@ -275,7 +275,9 @@ Mac 上 `~/Downloads/SChat-WP`、`SChat-Win7`、`SChat-Remote` **变成空目录
 - Windows 7/8.1：能用，功能落后（见 §5）。
 - CI：GitHub Actions 三端 + 整合包 + Release，已跑通（Android job 正常，Windows job 等源码）。
 - 文档：`docs/STATUS.md`（一页状态卡）、`docs/API.md`（接口全表）、`docs/ARCHITECTURE.md`、
-  `docs/FEATURE-GAPS.md`、`docs/HANDOFF.md`（上一版交接）。
+  `docs/AUDIT-2026-11-29.md`（双端审查）、`docs/UI-TRANSLATION.md`（含布局转译器）。
+  过期文档都在 `docs/archive/`（FEATURE-GAPS / HANDOFF / REFACTOR_PLAN / REFACTOR-EXEC /
+  NEXT-SESSION / PROGRESS / ROADMAP），**别当现状读**。
 
 **未完成 / 下一步该做什么**
 1. ~~恢复 `clients/` 两个 Windows 工程的源码~~ —— **已完成**（§8）：源码在 `clients/SChat-WP`、
@@ -284,7 +286,8 @@ Mac 上 `~/Downloads/SChat-WP`、`SChat-Win7`、`SChat-Remote` **变成空目录
 3. Windows 端真机联调：在 CI 产物上人工登录一次 `swim111/asd123`，确认慢速 AES 挑战求解在真机成立
    （编译通过 ≠ 能连上服务器，这两件事曾经分离过整整一版）。
 4. 分块传输/做种（Android 的 `chunk_*` 那套）没搬到 Windows，属独立模块。
-5. `docs/STATUS.md` 之外的旧文档（NEXT-SESSION / ROADMAP / REFACTOR_*）是历史存档，别当现状读。
+5. `docs/archive/` 里的旧文档是历史存档（NEXT-SESSION / ROADMAP / REFACTOR_* / HANDOFF / FEATURE-GAPS），
+   别当现状读；`CHANGELOG.md` 才是「做过什么」的权威记录。
 
 ---
 
@@ -295,7 +298,10 @@ app/                     Android 源码（六层包）
 clients/SChat-WP/        WinUI 3 工程（源码待恢复）
 clients/SChat-Win7/      WPF 工程（源码待恢复）
 backend-chat-live.php    服务端权威副本 → 部署为 touch.php
-docs/                    STATUS/API/ARCHITECTURE/FEATURE-GAPS/HANDOFF/TAKEOVER …
+docs/                    STATUS / TAKEOVER / ARCHITECTURE / API / AUDIT / UI-TRANSLATION / LAN
+docs/archive/            过期文档（FEATURE-GAPS / HANDOFF / REFACTOR_* / NEXT-SESSION / PROGRESS / ROADMAP）
+docs/screens/            界面截图（README 里引用的那批）
+CHANGELOG.md             从 git log 整理的更新日志
 clients/SChat-WP/Gen/    转译产物（Android 布局 → XAML，不进编译，见 docs/UI-TRANSLATION.md §七）
 tools/                   gen-ui.py gen-wp.py transpile-ui.py sync-all.sh pack-src.py release.py
                          publish-wp.py check-csproj.py gen-launcher-icons.py lan.py
