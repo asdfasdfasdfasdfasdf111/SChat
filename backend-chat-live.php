@@ -196,10 +196,10 @@ if ($action === 'version') {
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
     json_out([
-        'versionCode' => 55,
-        'versionName' => 'Beta 3.6',
-        'url'         => 'backend/uploads/attachments/SChat-bate3.6.apk.bin',
-        'size'        => 2269665,
+        'versionCode' => 56,
+        'versionName' => 'Beta 3.7',
+        'url'         => 'backend/uploads/attachments/SChat-bate3.7.apk.bin',
+        'size'        => 2269602,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],

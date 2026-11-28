@@ -67,7 +67,10 @@ class StoreSync(
             kind = if (group) ChatKind.Group else ChatKind.Direct,
             title = title,
             initials = if (group) b.initialsOf(title) else (peer?.initials ?: b.initialsOf(title)),
-            color = if (group) b.colorFor("g:${conv.id}") else (peer?.color ?: b.colorFor("c:${conv.id}")),
+            // 群一律用 WP 那个天蓝（#1BA1E2），人还是走调色板——
+            // 这样"官方群/反馈群"这种固定群不会因为 id 变化变成红色。
+            color = if (group) androidx.compose.ui.graphics.Color(0xFF1BA1E2)
+                    else (peer?.color ?: b.colorFor("c:${conv.id}")),
             memberIds = if (group) others.map { b.contactIdFor(it.id) } else listOfNotNull(peer?.id),
             ownerId = ownerId,
             adminIds = adminIds,
