@@ -3,7 +3,7 @@
 > 给新对话 / 新 agent 的唯一入口。
 > **先读 `docs/TAKEOVER.md`** —— 那是完整上下文，读完直接接上一个 agent 的位置。
 > 这一页是速查版。
-> 最后更新：Beta 3.3（versionCode 52）
+> 最后更新：2026-11-29（Beta 3.3 / versionCode 52；Windows 两端源码已进仓库，CI 全绿）
 
 ## 一句话
 
@@ -27,7 +27,7 @@ SChat（H+ 论坛的聊天客户端）在线上跑着。三端：**Android（Kot
 | 端 | 代码 | 状态 |
 | --- | --- | --- |
 | Android | 51 个 `.kt`，六层包结构 | 完整，线上 |
-| Windows 10/11 | `clients/SChat-WP`，11 个 XAML 页面，约 3,500 行 | 功能对齐安卓；框架依赖版 1.68MB |
+| Win10/11（Metro/WP 风格 WinUI 3） | `clients/SChat-WP`，11 个 XAML 页面 | 功能对齐安卓；源码已在仓库，CI 真编译通过 |
 | Windows 7/8.1 | `clients/SChat-Win7`，WPF，约 1,600 行 | 能用但简陋（没跟上后面那批功能）|
 
 Windows 端要点：
@@ -49,12 +49,28 @@ python3 tools/lan.py "<机器名或IP>" put/get/ls/rm
 
 ## CI（GitHub Actions）
 
-`.github/workflows/build.yml`：三个 job 分别编 Android / WinUI 3 / WPF，
-最后 `bundle` 拼成 `SChat整合包.zip`，打 `v*` tag 自动发 Release。
-**需要**：仓库推到 GitHub（本机 `gh` 已有账号配置，但 token 过期，跑 `gh auth login` 刷新即可）。
+`.github/workflows/build.yml`：`changes` 判定 → `android` / `windows-wp` / `windows-win7` → `bundle`
+（拼成 `SChat整合包.zip`，打 `v*` tag 自动发 Release）。**2026-11-29 实测四个 job 全绿**。
+
+**不是每次 push 都全量编**（配额账：单次全量 ≈ 11.2 计费分钟，安卓独占 6.2，Windows 是 2 倍计费，
+私有仓库免费额度 2000 分钟/月）：
+
+| 改了什么 | 会编 |
+|---|---|
+| `app/ gradle/ keystore/` | android |
+| `clients/SChat-WP/`、`tools/gen-wp.py`、`tools/transpile-ui.py` | windows-wp |
+| `clients/SChat-Win7/`、`tools/gen-ui.py` | windows-win7 |
+| `ui/`（两端共享真源）、`.github/`、打 `v*` tag | 三端全编 |
+| 只有文档 | 只跑 changes，什么都不编 |
+
+同一分支开了 `cancel-in-progress`，连推只留最新一次；手动跑可在 Actions 页面勾 `full` 强制全量。
 
 ## 已知未完成
 
 - Win7 那份还没跟上后面那批功能（搜索页、好友申请独立页、动态详情、会话信息、黑名单、通知、自动更新）。
 - WinUI 3 打包成 MSIX 需要 VS 的 MSIX 组件；本地没有，所以我们用手工 makepri 拼便携版。
+- `clients/` 里的源码是从本机会话记录**重放重建**的（不是 win72 的字节级副本）。等那台机器上线后
+  用 `tools/lan.py` 拉一份做 diff 更保险。
+- Windows 端还没搬 `chunk_*` 分块传输；布局转译器只覆盖布局，行为仍要手写
+  （`ui/transpile-report.md` 里 346 处点名）。
 - 远端互联网隧道已归档（烧穿主机 hits 被封过），见 `archive/remote-service/`。
