@@ -1,0 +1,71 @@
+<Page
+    x:Class="SChat.GroupInfoPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Black">
+    <Grid Padding="16,12,16,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button Content="←" Click="Back_Click" Style="{StaticResource WpButtonGhost}" />
+            <TextBlock x:Name="HeadText" Text="信息" Style="{StaticResource WpTitle}" FontSize="30" />
+            <Button Content="刷新" Click="Refresh_Click" Style="{StaticResource WpButtonGhost}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" Margin="0,10,0,0">
+            <StackPanel Spacing="10">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="名称" Style="{StaticResource WpSub}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox x:Name="TitleBox" Width="300" Style="{StaticResource WpBox}" />
+                        <Button Content="改名" Click="Rename_Click" Style="{StaticResource WpButton}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="AnnouncePanel" Spacing="4">
+                    <TextBlock Text="群公告" Style="{StaticResource WpSub}" />
+                    <TextBox x:Name="AnnounceBox" Width="460" AcceptsReturn="True" Height="64"
+                             TextWrapping="Wrap" Style="{StaticResource WpBox}" />
+                    <Button Content="发布公告" Click="Announce_Click" Style="{StaticResource WpButtonGhost}" />
+                </StackPanel>
+
+                <StackPanel x:Name="TogglePanel" Spacing="6">
+                    <TextBlock Text="会话设置" Style="{StaticResource WpSub}" />
+                    <StackPanel Orientation="Horizontal" Spacing="14">
+                        <CheckBox x:Name="MuteCheck" Content="消息免打扰" Foreground="White" Click="Mute_Click" />
+                        <CheckBox x:Name="PinCheck" Content="置顶会话" Foreground="White" Click="Pin_Click" />
+                        <CheckBox x:Name="MuteAllCheck" Content="全员禁言" Foreground="White" Click="MuteAll_Click"
+                                  Visibility="Collapsed" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="MemberPanel" Spacing="2">
+                    <TextBlock x:Name="MemberHeader" Text="成员" Style="{StaticResource WpSub}" />
+                    <StackPanel x:Name="MemberBox" Spacing="2" />
+                    <Button Content="加成员" Click="AddMember_Click" Style="{StaticResource WpButtonGhost}"
+                            HorizontalAlignment="Left" Margin="0,6,0,0" />
+                </StackPanel>
+
+                <StackPanel x:Name="FriendPanel" Spacing="4">
+                    <TextBlock Text="好友" Style="{StaticResource WpSub}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="备注名" Click="Remark_Click" Style="{StaticResource WpButtonGhost}" />
+                        <Button Content="拉黑" Click="Block_Click" Style="{StaticResource WpButtonGhost}" />
+                        <Button Content="举报" Click="Report_Click" Style="{StaticResource WpButtonGhost}" />
+                        <Button Content="删除好友" Click="Unfriend_Click" Style="{StaticResource WpButtonGhost}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="DangerPanel" Spacing="8" Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button x:Name="LeaveBtn" Content="退出群聊" Click="Leave_Click" Style="{StaticResource WpButtonGhost}" />
+                    <Button x:Name="DissolveBtn" Content="解散群" Click="Dissolve_Click" Style="{StaticResource WpButtonGhost}" />
+                </StackPanel>
+
+                <TextBlock x:Name="Hint" Style="{StaticResource WpSub}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

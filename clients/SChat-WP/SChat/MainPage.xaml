@@ -1,0 +1,160 @@
+<Page
+    x:Class="SChat.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Black">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Pivot 头：横排大字，选中的是强调色 + 下面一条线 -->
+        <StackPanel Grid.Row="0" Padding="16,10,16,0" Background="Black">
+            <TextBlock Text="SChat" Style="{StaticResource WpSub}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                          HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled">
+                <StackPanel x:Name="PivotBar" Orientation="Horizontal" Spacing="22" Margin="0,2,0,0">
+                    <StackPanel Tag="0" Tapped="Tab_Tapped">
+                        <TextBlock x:Name="Tab0" Text="最近" FontFamily="Segoe UI Light" FontSize="34" Foreground="#1BA1E2" />
+                        <Border x:Name="Line0" Height="3" Background="#1BA1E2" Margin="0,-4,0,0" />
+                    </StackPanel>
+                    <StackPanel Tag="1" Tapped="Tab_Tapped">
+                        <TextBlock x:Name="Tab1" Text="公共频道" FontFamily="Segoe UI Light" FontSize="34" Foreground="#6B6B6B" />
+                        <Border x:Name="Line1" Height="3" Background="Transparent" Margin="0,-4,0,0" />
+                    </StackPanel>
+                    <StackPanel Tag="2" Tapped="Tab_Tapped">
+                        <TextBlock x:Name="Tab2" Text="联系人" FontFamily="Segoe UI Light" FontSize="34" Foreground="#6B6B6B" />
+                        <Border x:Name="Line2" Height="3" Background="Transparent" Margin="0,-4,0,0" />
+                    </StackPanel>
+                    <StackPanel Tag="3" Tapped="Tab_Tapped">
+                        <TextBlock x:Name="Tab3" Text="动态" FontFamily="Segoe UI Light" FontSize="34" Foreground="#6B6B6B" />
+                        <Border x:Name="Line3" Height="3" Background="Transparent" Margin="0,-4,0,0" />
+                    </StackPanel>
+                    <StackPanel Tag="4" Tapped="Tab_Tapped">
+                        <TextBlock x:Name="Tab4" Text="我" FontFamily="Segoe UI Light" FontSize="34" Foreground="#6B6B6B" />
+                        <Border x:Name="Line4" Height="3" Background="Transparent" Margin="0,-4,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </StackPanel>
+
+        <!-- FlipView 提供 WP Pivot 的关键交互：横向滑动 + 页吸附 -->
+        <FlipView x:Name="Pages" Grid.Row="1" Background="Black" SelectedIndex="1" SelectionChanged="Pages_SelectionChanged">
+            <!-- 影子页：滑到这里就代表「已经到头了」，由代码立刻跳到另一端的真实页，
+                 这样手指可以一直滑下去，不会到「我」就拽不动。 -->
+            <FlipViewItem>
+                <Grid Background="Black" />
+            </FlipViewItem>
+            <FlipViewItem>
+                <Grid Background="Black">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Padding="16,8,16,4">
+                        <Button Content="搜索" Click="Search_Click" Style="{StaticResource WpButton}" />
+                        <Button Content="建群" Click="NewGroup_Click" Style="{StaticResource WpButtonGhost}" />
+                    </StackPanel>
+                    <ListView x:Name="ConvList" Grid.Row="1" SelectionMode="None" Background="Black" />
+                </Grid>
+            </FlipViewItem>
+            <FlipViewItem>
+                <Grid Background="Black">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- 论坛工具栏：刷新 / 排序 / 发帖 -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8"
+                                Padding="16,10,16,6">
+                        <Button Content="热门" Click="ForumHot_Click" Style="{StaticResource WpButton}" />
+                        <Button Content="最新" Click="ForumNew_Click" Style="{StaticResource WpButtonGhost}" />
+                        <Button Content="发帖" Click="ForumCompose_Click" Style="{StaticResource WpButton}" />
+                        <Button Content="刷新" Click="ForumRefresh_Click" Style="{StaticResource WpButtonGhost}" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1">
+                        <StackPanel x:Name="HotBox" Padding="16,4,16,24" Spacing="2" />
+                    </ScrollViewer>
+                </Grid>
+            </FlipViewItem>
+            <FlipViewItem>
+                <ScrollViewer Background="Black">
+                    <StackPanel Padding="16,12,16,24" Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox x:Name="FindBox" PlaceholderText="搜用户名或号码，例如 7" Width="200" Style="{StaticResource WpBox}" />
+                            <Button Content="搜索" Click="Find_Click" Style="{StaticResource WpButton}" />
+                            <Button Content="建群" Click="NewGroup_Click" Style="{StaticResource WpButtonGhost}" />
+                        </StackPanel>
+                        <StackPanel x:Name="FoundBox" Spacing="4" />
+                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,14,0,2">
+                            <TextBlock x:Name="ReqHeader" Text="好友申请" Style="{StaticResource WpSub}" VerticalAlignment="Center" />
+                            <Button Content="查看全部" Click="Requests_Click" Style="{StaticResource WpButtonGhost}" />
+                        </StackPanel>
+                        <StackPanel x:Name="ReqBox" Spacing="4" />
+                        <TextBlock x:Name="FriendHeader" Text="好友" Style="{StaticResource WpSub}" Margin="0,14,0,2" />
+                        <StackPanel x:Name="FriendBox" Spacing="4" />
+                    </StackPanel>
+                </ScrollViewer>
+            </FlipViewItem>
+            <FlipViewItem>
+                <ScrollViewer Background="Black">
+                    <StackPanel Padding="16,12,16,24" Spacing="10">
+                        <Button Content="发条动态" Click="Compose_Click" Style="{StaticResource WpButton}" HorizontalAlignment="Left" />
+                        <StackPanel x:Name="FeedBox" Spacing="12" />
+                    </StackPanel>
+                </ScrollViewer>
+            </FlipViewItem>
+            <FlipViewItem>
+                <ScrollViewer Background="Black">
+                    <StackPanel Padding="20,20,20,20" Spacing="12">
+                        <TextBlock x:Name="MeName" Style="{StaticResource WpTitle}" FontSize="38" />
+                        <TextBlock x:Name="MeNumber" Style="{StaticResource WpSub}" />
+                        <Button Content="个人资料" Click="Profile_Click" Style="{StaticResource WpButton}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                        <Button Content="设置" Click="Settings_Click" Style="{StaticResource WpButtonGhost}" HorizontalAlignment="Left" />
+                        <Button Content="退出登录" Click="Logout_Click" Style="{StaticResource WpButtonGhost}" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </ScrollViewer>
+            </FlipViewItem>
+            <FlipViewItem>
+                <Grid Background="Black" />
+            </FlipViewItem>
+        </FlipView>
+
+        <!-- 底部 ApplicationBar：和 Android 那版的四个入口一一对应 -->
+        <Grid Grid.Row="2" Background="Black" BorderBrush="#24FFFFFF" BorderThickness="0,1,0,0" Padding="0,6,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" Style="{StaticResource WpAppBarButton}" Click="AppBarNew_Click">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="＋" FontSize="22" HorizontalAlignment="Center" Foreground="White" />
+                    <TextBlock Text="新消息" FontSize="10" HorizontalAlignment="Center" Foreground="#9A9A9A" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="1" Style="{StaticResource WpAppBarButton}" Click="AppBarSearch_Click">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="⌕" FontSize="22" HorizontalAlignment="Center" Foreground="White" />
+                    <TextBlock Text="搜索" FontSize="10" HorizontalAlignment="Center" Foreground="#9A9A9A" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" Style="{StaticResource WpAppBarButton}" Click="AppBarSettings_Click">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="⚙" FontSize="20" HorizontalAlignment="Center" Foreground="White" />
+                    <TextBlock Text="设置" FontSize="10" HorizontalAlignment="Center" Foreground="#9A9A9A" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="3" Style="{StaticResource WpAppBarButton}" Click="AppBarMe_Click">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="我" FontSize="20" HorizontalAlignment="Center" Foreground="White" />
+                    <TextBlock Text="我" FontSize="10" HorizontalAlignment="Center" Foreground="#9A9A9A" />
+                </StackPanel>
+            </Button>
+        </Grid>
+    </Grid>
+</Page>

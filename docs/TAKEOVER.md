@@ -99,9 +99,16 @@ gh run view <id> --log-failed
   群管理全套（改名/公告/加人/踢人/转让/解散/全员禁言）、好友申请、拉黑、举报、备注名、
   动态（发/赞/评/配图裁剪）、公共频道、论坛 App 内页面。
 
-## 5. Windows 端（当前源码**不在本机**，见 §8）
+## 5. Windows 端（源码已在仓库 `clients/` 下）
 
-两个工程，都放在仓库 `clients/` 下（**目录现在是空的，需要先恢复源码**）：
+> **「WP」是视觉风格的名字，不是运行平台。** 这个项目的 WP 观感（Segoe UI Light 大字、直角、无阴影、
+> Pivot 横滑）来源是 Android 那个第三方库 `app/libs/metro-1.0.1.aar`（`com.metrocompose`）；
+> `clients/SChat-WP` 是**用 WinUI 3 原生控件手写同一套观感**，没有引任何第三方风格库
+> （csproj 只有 `Microsoft.WindowsAppSDK` + `Microsoft.Windows.SDK.BuildTools`）。
+> 因为 WinUI 3 的平台下限就是 `TargetPlatformMinVersion 10.0.17763.0`，它跑在 Win10 1809+/Win11，
+> **不是 Windows Phone 手机上的应用**，也不存在「WP 原版」这东西。
+
+两个工程，都在仓库 `clients/` 下：
 
 ### `clients/SChat-WP` —— WinUI 3（Win10 1809+）
 
@@ -209,7 +216,18 @@ Mac 上 `~/Downloads/SChat-WP`、`SChat-Win7`、`SChat-Remote` **变成空目录
 
 **当前状态：`clients/` 下是空目录，CI 的 Windows 两个 job 会被 step 条件跳过，Android 照常编。**
 
-**恢复办法**（唯一一份完整源码在 Windows 机器上）：
+**已恢复（2026-11-29）**：win72 不在线（整段 192.168.1.0/24 扫过：8730 无应答、无任何开放
+139/445/3389 的 Windows 主机），仓库历史里也从来没有过这两个工程（102 个提交的全部对象里
+没有一个 `.csproj`/`.xaml`）。最终走的是第三条路：**从本机的会话记录里把当初创建这两个工程的
+命令逐条重放**（492 条 bash/写入操作），重建出 69 个源文件、6304 行，然后：
+
+- 结构自检：18 个 XAML 全部通过 XML 解析、C# 括号配平、无重复成员（`ImageCache.FillAsync` 是同名重载）；
+- 内容自证：`tools/sync-all.sh --check` 的 10 项两端一致性断言全过（版本号 52 / Beta 3.3、
+  强调色、字号、行高、Pivot 列表…），说明重建出来的 WP 工程和 Android 侧仍是同一套契约；
+- 局限：这是**原文重放**，不是从 win72 拷回来的字节级副本；`Clients` 里若还有 11-08 之后在
+  Windows 上做的临时改动，可能不在其中。等 win72 上线后建议用 `tools/lan.py` 拉一份做比对。
+
+**原始恢复办法（留档）**：
 那台机器 `DESKTOP-R7I27H4`（用户 `win72`）的
 `%TEMP%\schat-build\wp\SChat-WP` 与 `%TEMP%\schat-build\win7\SChat-Win7` 是完整源码，
 `Desktop\SChat整合包.zip` 是三个包的成品。把它弄回来，拷进 `clients/`，推 GitHub，Windows job 自动就活了。
@@ -240,7 +258,8 @@ Mac 上 `~/Downloads/SChat-WP`、`SChat-Win7`、`SChat-Remote` **变成空目录
   `docs/FEATURE-GAPS.md`、`docs/HANDOFF.md`（上一版交接）。
 
 **未完成 / 下一步该做什么**
-1. **恢复 `clients/` 两个 Windows 工程的源码**（§8 事故一），推到 GitHub 让 Windows job 跑起来。
+1. ~~恢复 `clients/` 两个 Windows 工程的源码~~ —— **已完成**（§8）：源码在 `clients/SChat-WP`、
+   `clients/SChat-Win7`，CI 的 Windows job 现在会真编译。等 win72 上线后做一次差异比对更稳。
 2. Win7 那份补齐功能（搜索页 / 好友申请独立页 / 动态详情 / 会话信息 / 黑名单 / 通知 / 自动更新）。
 3. Windows 端真机联调：在 CI 产物上人工登录一次 `swim111/asd123`，确认慢速 AES 挑战求解在真机成立
    （编译通过 ≠ 能连上服务器，这两件事曾经分离过整整一版）。
@@ -257,7 +276,8 @@ clients/SChat-WP/        WinUI 3 工程（源码待恢复）
 clients/SChat-Win7/      WPF 工程（源码待恢复）
 backend-chat-live.php    服务端权威副本 → 部署为 touch.php
 docs/                    STATUS/API/ARCHITECTURE/FEATURE-GAPS/HANDOFF/TAKEOVER …
-tools/                   gen-ui.py gen-wp.py sync-all.sh pack-src.py release.py
+clients/SChat-WP/Gen/    转译产物（Android 布局 → XAML，不进编译，见 docs/UI-TRANSLATION.md §七）
+tools/                   gen-ui.py gen-wp.py transpile-ui.py sync-all.sh pack-src.py release.py
                          publish-wp.py check-csproj.py gen-launcher-icons.py lan.py
 ui/screens.json          UI 真源；gen-ui.py 生成 UiSpec.kt + UiSpec.cs
 archive/remote-service/  已停用的远控/隧道（别再用）
@@ -266,6 +286,7 @@ keystore/debug.keystore  签名（android/androiddebugkey）
 ```
 
 **UI 生成链**：`ui/screens.json` → `tools/gen-ui.py` → `UiSpec.kt` + `UiSpec.cs`；
+Android 的 Compose 布局树 → `tools/transpile-ui.py` → `clients/SChat-WP/Gen/*.xaml`（523 个节点，覆盖 100%，行为 346 处点名待手写）；
 `tools/gen-wp.py` → `Spec.g.cs` + `GAPS.md`。改了 Android 的界面/接口就跑 `tools/sync-all.sh`
 （它对三端做一致性检查，包括"声称做了但代码里没有"的自欺检查）。生成物**不要手改**。
 

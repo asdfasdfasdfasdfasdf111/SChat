@@ -12,7 +12,9 @@
 # 翻译校验的失败会被静默吞掉（这次就吞了一条「boot 没登记」）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-WP="$HOME/Downloads/SChat-WP"
+# 源码已经进仓库（clients/），优先用仓库里的；没有才回退到 ~/Downloads 的老布局
+if [ -d clients/SChat-WP ]; then WP="clients/SChat-WP"; else WP="$HOME/Downloads/SChat-WP"; fi
+export WP
 MODE="${1:-}"
 
 echo "① Android → 两端共享的样式/页面常量（ui/screens.json）"
@@ -24,12 +26,21 @@ if ! python3 tools/gen-wp.py | sed 's/^/   /'; then
   exit 1
 fi
 
+echo "②b Android → Windows：布局树转译（transpile-ui.py，表驱动）"
+if ! python3 tools/transpile-ui.py | sed 's/^/   /'; then
+  echo "   ✗ 有 Composable 映射不上：补 tools/transpile-ui.py 的 ELEMENT / PROJECT 表，别手改产物。"
+  exit 1
+fi
+
 echo "③ 两端一致性断言"
 python3 - <<'PY'
 import json, pathlib, re, sys
 
 root = pathlib.Path(".")
-wp = pathlib.Path.home() / "Downloads/SChat-WP/SChat"
+import os
+wp = pathlib.Path(os.environ.get("WP", "clients/SChat-WP")) / "SChat"
+if not wp.exists():
+    wp = pathlib.Path.home() / "Downloads" / "SChat-WP/SChat"
 kt = (root / "app/src/main/java/com/mango/chat/UiSpec.kt").read_text(encoding="utf-8")
 cs = (wp / "UiSpec.cs").read_text(encoding="utf-8")
 spec = (wp / "Spec.g.cs").read_text(encoding="utf-8")

@@ -1,0 +1,35 @@
+<Window x:Class="SChat.Win7.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SChat" Height="620" Width="480"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WpBg}"
+        FontFamily="Segoe UI">
+    <Grid Margin="36,40,36,32">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="SChat" Style="{StaticResource WpTitle}" />
+            <TextBlock x:Name="Hint" Text="用 H+ 论坛账号登录"
+                       Style="{StaticResource WpSub}" Margin="4,2,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Margin="0,34,0,0">
+            <TextBlock Text="账号" Style="{StaticResource WpSub}" Margin="0,0,0,6" />
+            <TextBox x:Name="User" Style="{StaticResource WpBox}" />
+            <TextBlock Text="密码" Style="{StaticResource WpSub}" Margin="0,18,0,6" />
+            <PasswordBox x:Name="Pass" Style="{StaticResource WpPass}" />
+            <TextBlock x:Name="Err" Text="" Foreground="#E51400" FontSize="12"
+                       TextWrapping="Wrap" Margin="0,14,0,0" />
+        </StackPanel>
+
+        <Button x:Name="Go" Grid.Row="3" Content="登录"
+                Style="{StaticResource WpButtonFilled}"
+                Height="44" Click="Go_Click" />
+    </Grid>
+</Window>

@@ -115,3 +115,56 @@ XAML 里用到的原生控件只有 10 种（Border/Button/FlipView/Grid/ListVie
 
 **今天的状态**：界面结构还不能只写一份，因为那 504 个调用点还是 Compose 直写。
 把它收敛成 IR 之后，「只写一份」才在这个 App 上成立。
+
+---
+
+## 七、已经实现了（2026-11-29）：不做 IR，直接从 Compose 转 XAML
+
+上面第四节的计划是「先把界面收敛到中立 IR，再出两个 emitter」。实际落地时选了更省事的一条：
+**不引入 IR，直接对 Compose 布局树做表驱动转译**——因为这个 App 的词汇表本来就是封闭的，
+IR 那一步要改的 504 个调用点属于重构成本，而转译器只需要一张映射表。
+
+工具：`tools/transpile-ui.py`（已接进 `tools/sync-all.sh` 的第 ②b 步）
+
+```
+python3 tools/transpile-ui.py            # 转译全部屏幕 + 出报告
+python3 tools/transpile-ui.py ChatsScreen   # 单屏
+python3 tools/transpile-ui.py --check    # 只算覆盖率，有映射不上的就退出码 1
+```
+
+产物：`clients/SChat-WP/Gen/<Screen>.xaml`、同名 `.xaml.cs`（骨架＋TODO 清单）、
+`ui/transpile-report.md`。放在工程**外面**，不进编译，避免骨架页混进真 App。
+
+### 实测（不是估计）
+
+| 指标 | 数 |
+|---|---|
+| 屏幕（`*Screen` / `*Page`） | 18 |
+| 布局节点转成 XAML | **523** |
+| 映射不上的组件 | **0（覆盖率 100%）** |
+| 行为语句（`remember`/`LaunchedEffect`/条件渲染等） | 346，**全部点名，不静默丢** |
+| 生成的具体 TODO 条目 | 645 |
+| 生成物合法性 | 18 个 XAML 全部通过 XML 解析；C# 括号配平 |
+
+和第三节那个「65%」的差别要讲清楚：65% 是按**调用点**算的（含事件、状态、动画那 269 个），
+这次 100% 是按**布局节点**算的。两者不矛盾——行为那一层仍然是 0 自动化，和第五节说的一样。
+
+### 转译规则（`tools/transpile-ui.py` 顶部的表）
+
+- 布局原语：`Column`→`StackPanel`、`Row`→`StackPanel Orientation=Horizontal`、`Box`→`Grid`、
+  `LazyColumn`→`ListView`、`Text`→`TextBlock`、`Dialog`→`ContentDialog`、`Canvas`→`Canvas`
+- metro 库：`MetroButton`→`Button`、`MetroTextBox`→`TextBox`、`MetroListBox`→`ListView`、
+  `MetroToggle`→`ToggleSwitch`、`MetroMessageBox`→`ContentDialog`、`MetroIcon`→`FontIcon`、
+  `MetroPivot`→`Pivot`、`AppBarButton`→`AppBarButton`
+- 主题色 token 一一对应：`colors.bg/fg/dim/subtle/accent` → `WpBg/WpTitle/WpDim/WpSubtle/WpAccent`
+- `Modifier` 链：`fillMaxWidth/height/size`、`padding`、`width/height/size`、`background` 直翻；
+  `clickable/offset/graphicsLayer/metroPress` 这类**不猜**，进 TODO
+- 项目自己的 Composable（`SubPage`/`Hint`/`ListRow`…）→ 展开它的布局树，并在 TODO 里点名「C# 同名方法」
+- `if` / `when` / `else` 分支**照转**（每支都出节点，挂 `Tag="cond"`），条件表达式进 TODO
+
+### 维护规矩
+
+1. 报告里出现新的「映射不上」组件 → 补 `ELEMENT` / `PROJECT` 表，**不要手改 Gen 里的产物**。
+2. 转译器只保证**布局**对得上；`.xaml.cs` 里那 645 条 TODO 是人工活，别指望它自动消失。
+3. Android 界面一改，跑一次 `tools/sync-all.sh --check`，报告里的数字会变——数字变了就是有人在改界面，
+   该同步 WP 了。

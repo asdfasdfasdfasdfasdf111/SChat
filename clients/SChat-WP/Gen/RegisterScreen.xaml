@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tools/transpile-ui.py 从 Android RegisterScreen 生成，不要手改 -->
+<Page
+    x:Class="SChat.Gen.RegisterScreen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WpBg}">
+  <Grid>
+    <!-- 行为（需手写 C#）: val colors = MetroTheme.colors -->
+    <!-- 行为（需手写 C#）: var username by rememberSaveable { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var email by rememberSaveable { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var code by rememberSaveable { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var password by rememberSaveable { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var confirm by rememberSaveable { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var error by remember { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var hint by remember { mutableStateOf("") } -->
+    <!-- 行为（需手写 C#）: var busy by remember { mutableStateOf(false) } -->
+    <!-- 行为（需手写 C#）: var sending by remember { mutableStateOf(false) } -->
+    <!-- 行为（需手写 C#）: val scope = rememberCoroutineScope() -->
+    <StackPanel>
+        <StackPanel Orientation="Horizontal">
+            <StackPanel Tag="BackArrow">
+                <TextBlock Text="[BackArrow]" Opacity="0.35" FontSize="10"/>
+            </StackPanel>
+        </StackPanel>
+        <StackPanel>
+            <TextBlock Text="SChat" FontSize="13" CharacterSpacing="2"/>
+            <TextBlock Text="注册" FontSize="52"/>
+            <TextBlock Text="注册一个 H+ 论坛账号。" FontSize="15"/>
+            <TextBox PlaceholderText="用户名"/>
+            <Border/>
+            <TextBox PlaceholderText="邮箱"/>
+            <Border/>
+            <StackPanel Orientation="Horizontal">
+                <TextBox PlaceholderText="6 位验证码"/>
+                <Border/>
+                <TextBlock Text="{Binding TODO}" FontSize="14"/>
+            </StackPanel>
+            <Border/>
+            <TextBox PlaceholderText="密码（至少 6 位）"/>
+            <Border/>
+            <TextBox PlaceholderText="确认密码"/>
+            <!-- 条件分支（XAML 用 Visibility 绑定）: if (hint.isNotEmpty()) -->
+            <StackPanel Tag="cond">
+                <TextBlock Text="{Binding TODO}" FontSize="12"/>
+            </StackPanel>
+            <!-- 条件分支（XAML 用 Visibility 绑定）: if (error.isNotEmpty()) -->
+            <StackPanel Tag="cond">
+                <TextBlock Text="{Binding TODO}" FontSize="13"/>
+            </StackPanel>
+            <Border/>
+            <!-- 展开自 AuthButton() @ AuthScreen.kt:380 -->
+            <StackPanel>
+                <!-- 行为（需手写 C#）: val colors = MetroTheme.colors -->
+                <!-- 行为（需手写 C#）: val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() } -->
+                <Grid>
+                    <TextBlock Text="{Binding TODO}" FontSize="18"/>
+                </Grid>
+            </StackPanel>
+            <Border/>
+            <TextBlock Text="已有账号？登录" FontSize="14"/>
+            <Border/>
+            <!-- 展开自 ServerLine() @ AuthScreen.kt:365 -->
+            <StackPanel>
+                <!-- 行为（需手写 C#）: val colors = MetroTheme.colors -->
+                <TextBlock Text="{Binding TODO}" FontSize="12"/>
+            </StackPanel>
+            <Border/>
+        </StackPanel>
+    </StackPanel>
+  </Grid>
+</Page>

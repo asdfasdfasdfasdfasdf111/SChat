@@ -116,6 +116,8 @@ public static class UiSpec
 
 targets = {
     os.path.join(ROOT, "app/src/main/java/com/mango/chat/UiSpec.kt"): kotlin(),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "clients", "SChat-WP", "SChat", "UiSpec.cs"): csharp(),
     os.path.expanduser("~/Downloads/SChat-WP/SChat/UiSpec.cs"): csharp(),
 }
 for path, text in targets.items():

@@ -1,0 +1,32 @@
+<Page x:Class="SChat.SettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="Black">
+    <ScrollViewer Background="Black">
+        <StackPanel Padding="20,18,20,28" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Content="←" Click="Back_Click" Background="Transparent" BorderThickness="0"
+                        Foreground="White" FontSize="20" Padding="6,0,8,0" />
+                <TextBlock Text="设置" Style="{StaticResource WpSub}" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Text="设置" Style="{StaticResource WpTitle}" FontSize="42" Margin="0,0,0,10" />
+
+            <TextBox x:Name="NickBox" Header="昵称" Style="{StaticResource WpBox}" />
+            <TextBox x:Name="BioBox" Header="签名" Style="{StaticResource WpBox}" AcceptsReturn="True" Height="70" />
+            <Button Content="保存" Click="Save_Click" Style="{StaticResource WpButton}" HorizontalAlignment="Left" />
+            <TextBlock x:Name="Hint" Style="{StaticResource WpHint}" />
+
+            <Border Height="1" Background="#24FFFFFF" Margin="0,18,0,10" />
+            <TextBlock Text="账号" Style="{StaticResource WpSub}" />
+            <TextBlock x:Name="AccountLine" Foreground="White" FontSize="15" />
+            <Button Content="黑名单" Click="Blocks_Click" Style="{StaticResource WpButtonGhost}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                <Button Content="检查更新" Click="Update_Click" Style="{StaticResource WpButtonGhost}" />
+                <Button Content="从文件更新" Click="LocalUpdate_Click" Style="{StaticResource WpButtonGhost}" />
+                <Button Content="上传诊断日志" Click="Log_Click" Style="{StaticResource WpButtonGhost}" />
+                <Button Content="清图片缓存" Click="ClearCache_Click" Style="{StaticResource WpButtonGhost}" />
+            </StackPanel>
+            <Button Content="退出登录" Click="Logout_Click" Style="{StaticResource WpButtonGhost}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -23,6 +23,8 @@ import xml.etree.ElementTree as ET
 MSBUILD_NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 
 ROOTS = [
+    pathlib.Path(__file__).resolve().parent.parent / "clients" / "SChat-WP",
+    pathlib.Path(__file__).resolve().parent.parent / "clients" / "SChat-Win7",
     pathlib.Path.home() / "Downloads" / "SChat-WP",
     pathlib.Path.home() / "Downloads" / "SChat-Win7",
 ]

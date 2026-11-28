@@ -1,0 +1,59 @@
+<Window x:Class="SChat.Win7.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SChat" Height="760" Width="520"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WpBg}"
+        FontFamily="Segoe UI">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- WP 的 Pivot：一排横着的特大字，选中项换成强调色。WPF 也没有 Pivot 控件，
+             所以这里和 WinUI 版一样是「大字 + 强调色」自己排的，不是控件。 -->
+        <StackPanel Grid.Row="0" Margin="24,18,24,0">
+            <TextBlock Text="SChat" Style="{StaticResource WpSub}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="Tab0" Text="最近"     FontFamily="Segoe UI Light" FontSize="30"
+                               Foreground="{StaticResource WpAccent}" Margin="0,0,16,0"
+                               MouseLeftButtonUp="Tab_Click" Cursor="Hand" Tag="0" />
+                    <TextBlock x:Name="Tab1" Text="公共频道" FontFamily="Segoe UI Light" FontSize="30"
+                               Foreground="{StaticResource WpDim}" Margin="0,0,16,0"
+                               MouseLeftButtonUp="Tab_Click" Cursor="Hand" Tag="1" />
+                    <TextBlock x:Name="Tab2" Text="联系人"   FontFamily="Segoe UI Light" FontSize="30"
+                               Foreground="{StaticResource WpDim}" Margin="0,0,16,0"
+                               MouseLeftButtonUp="Tab_Click" Cursor="Hand" Tag="2" />
+                    <TextBlock x:Name="Tab3" Text="动态"     FontFamily="Segoe UI Light" FontSize="30"
+                               Foreground="{StaticResource WpDim}" Margin="0,0,16,0"
+                               MouseLeftButtonUp="Tab_Click" Cursor="Hand" Tag="3" />
+                    <TextBlock x:Name="Tab4" Text="我"       FontFamily="Segoe UI Light" FontSize="30"
+                               Foreground="{StaticResource WpDim}"
+                               MouseLeftButtonUp="Tab_Click" Cursor="Hand" Tag="4" />
+                </StackPanel>
+            </ScrollViewer>
+            <TextBlock x:Name="Summary" Style="{StaticResource WpSub}" Margin="2,0,0,8" />
+            <Border Height="1" Background="{StaticResource WpLine}" />
+        </StackPanel>
+
+        <ListBox x:Name="List" Grid.Row="1" Style="{StaticResource WpList}"
+                 Margin="16,6,16,0" />
+
+        <Grid Grid.Row="2" Margin="16,8,16,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Status" Grid.Column="0" Style="{StaticResource WpSub}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Button x:Name="Reload" Grid.Column="1" Content="刷新" Style="{StaticResource WpButton}"
+                    Click="Reload_Click" />
+            <Button x:Name="Quit" Grid.Column="2" Content="退出" Style="{StaticResource WpButton}"
+                    Click="Quit_Click" />
+        </Grid>
+    </Grid>
+</Window>

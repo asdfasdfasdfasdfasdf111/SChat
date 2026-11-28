@@ -31,7 +31,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WP = pathlib.Path.home() / "Downloads" / "SChat-WP"
+_REPO_WP = ROOT / "clients" / "SChat-WP"
+WP = _REPO_WP if _REPO_WP.exists() else pathlib.Path.home() / "Downloads" / "SChat-WP"
 WP_SRC = WP / "SChat"
 
 KOTLIN = ROOT / "app/src/main/java/com/mango/chat"

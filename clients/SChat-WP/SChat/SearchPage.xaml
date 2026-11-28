@@ -1,0 +1,37 @@
+<Page
+    x:Class="SChat.SearchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Black">
+    <Grid Padding="16,12,16,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button Content="←" Click="Back_Click" Style="{StaticResource WpButtonGhost}" />
+            <TextBlock Text="搜索" Style="{StaticResource WpTitle}" FontSize="30" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,10,0,10">
+            <TextBox x:Name="QueryBox" PlaceholderText="联系人、群聊、消息" Width="320"
+                     Style="{StaticResource WpBox}" KeyDown="Query_KeyDown" />
+            <Button Content="搜索" Click="Go_Click" Style="{StaticResource WpButton}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel Spacing="2">
+                <TextBlock x:Name="ContactHeader" Text="联系人" Style="{StaticResource WpSub}" Visibility="Collapsed" />
+                <StackPanel x:Name="ContactBox" Spacing="2" />
+                <TextBlock x:Name="ConvHeader" Text="会话" Style="{StaticResource WpSub}" Visibility="Collapsed" />
+                <StackPanel x:Name="ConvBox" Spacing="2" />
+                <TextBlock x:Name="MsgHeader" Text="消息" Style="{StaticResource WpSub}" Visibility="Collapsed" />
+                <StackPanel x:Name="MsgBox" Spacing="2" />
+                <TextBlock x:Name="Hint" Text="输入关键词，回车搜索。搜的是联系人、会话标题，以及你参与的所有消息。"
+                           Style="{StaticResource WpSub}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

@@ -1,0 +1,28 @@
+<Page
+    x:Class="SChat.NewChatPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Black">
+    <Grid Padding="16,12,16,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button Content="←" Click="Back_Click" Style="{StaticResource WpButtonGhost}" />
+            <TextBlock Text="新建聊天" Style="{StaticResource WpTitle}" FontSize="30" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,10,0,10">
+            <TextBox x:Name="QueryBox" PlaceholderText="按用户名或号码筛选（留空列全部）" Width="360"
+                     Style="{StaticResource WpBox}" KeyDown="Query_KeyDown" />
+            <Button Content="筛选" Click="Filter_Click" Style="{StaticResource WpButton}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel x:Name="ListBox" Spacing="2" />
+        </ScrollViewer>
+    </Grid>
+</Page>
