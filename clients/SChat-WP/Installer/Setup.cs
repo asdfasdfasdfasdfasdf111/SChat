@@ -34,6 +34,16 @@ namespace SChatInstaller
         [STAThread]
         private static void Main()
         {
+            // 带 /uninstall 时就是卸载器：安装时会把本 exe 复制一份到安装目录当 Uninstall.exe，
+            // 注册表里的 UninstallString 指向它，所以在「设置 → 应用」里能正常卸载。
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                if (string.Equals(a, "/uninstall", StringComparison.OrdinalIgnoreCase))
+                {
+                    RunUninstall();
+                    return;
+                }
+            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new InstallForm());
@@ -257,6 +267,9 @@ namespace SChatInstaller
 
                 Begin("创建桌面快捷方式", 94);
                 MakeShortcut(Path.Combine(installDir, "SChat.exe"));
+
+                Begin("登记到「应用和功能」", 96);
+                RegisterUninstall(installDir);
 
                 Begin("启动 SChat", 98);
                 Process.Start(new ProcessStartInfo(Path.Combine(installDir, "SChat.exe"))
@@ -711,6 +724,120 @@ namespace SChatInstaller
                 if (IsDisposed) return;
                 if (InvokeRequired) BeginInvoke(action);
                 else action();
+            }
+            catch { }
+        }
+
+        // ------------------------------------------------------------ 卸载登记 / 卸载自身
+        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SChat";
+
+        /// <summary>
+        /// 把本程序复制成安装目录里的 Uninstall.exe，并在 HKCU 写卸载项。
+        /// 有了它，「设置 → 应用和功能」里能看到 SChat、能卸载，不再是只能删文件夹的绿色软件。
+        /// </summary>
+        private static void RegisterUninstall(string installDir)
+        {
+            try
+            {
+                string uninstaller = Path.Combine(installDir, "Uninstall.exe");
+                string self = Assembly.GetExecutingAssembly().Location;
+                if (!string.IsNullOrEmpty(self) && File.Exists(self) &&
+                    !string.Equals(Path.GetFullPath(self), Path.GetFullPath(uninstaller), StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Copy(self, uninstaller, true); } catch { }
+                }
+
+                string appExe = Path.Combine(installDir, "SChat.exe");
+                string ver = "1.0.0";
+                try
+                {
+                    string fv = FileVersionInfo.GetVersionInfo(appExe).FileVersion;
+                    if (!string.IsNullOrEmpty(fv)) ver = fv;
+                }
+                catch { }
+
+                long sizeKb = 0;
+                try
+                {
+                    foreach (string f in Directory.GetFiles(installDir, "*", SearchOption.AllDirectories))
+                        sizeKb += new FileInfo(f).Length / 1024;
+                }
+                catch { }
+
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(UninstallKey))
+                {
+                    if (k != null)
+                    {
+                        k.SetValue("DisplayName", "SChat");
+                        k.SetValue("DisplayVersion", ver);
+                        k.SetValue("Publisher", "SChat");
+                        k.SetValue("DisplayIcon", appExe);
+                        k.SetValue("InstallLocation", installDir);
+                        k.SetValue("UninstallString", "\"" + uninstaller + "\" /uninstall");
+                        k.SetValue("QuietUninstallString", "\"" + uninstaller + "\" /uninstall");
+                        k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                        k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                        k.SetValue("EstimatedSize", (int)sizeKb, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { /* 登记失败不该让安装失败 */ }
+        }
+
+        /// <summary>卸载：删快捷方式、删安装目录、删注册表项，最后删掉自己。</summary>
+        private static void RunUninstall()
+        {
+            string installDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SChat");
+
+            DialogResult r = MessageBox.Show(
+                "确定卸载 SChat 吗？\r\n\r\n程序文件会全部删除，聊天记录在服务器上不受影响。",
+                "卸载 SChat", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) return;
+
+            // 程序还开着就先关掉，否则文件占着删不掉
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("SChat")) { try { p.Kill(); p.WaitForExit(3000); } catch { } }
+            }
+            catch { }
+
+            try
+            {
+                string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "SChat.lnk");
+                if (File.Exists(lnk)) File.Delete(lnk);
+            }
+            catch { }
+
+            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
+
+            try
+            {
+                string self = Assembly.GetExecutingAssembly().Location;
+                foreach (string f in Directory.GetFiles(installDir, "*", SearchOption.AllDirectories))
+                {
+                    if (string.Equals(Path.GetFullPath(f), Path.GetFullPath(self), StringComparison.OrdinalIgnoreCase)) continue;
+                    try { File.Delete(f); } catch { }
+                }
+                foreach (string d in Directory.GetDirectories(installDir, "*", SearchOption.AllDirectories))
+                {
+                    try { Directory.Delete(d, true); } catch { }
+                }
+                try { Directory.Delete(installDir, true); } catch { }
+            }
+            catch { }
+
+            MessageBox.Show("已卸载。", "SChat", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            // 这里不能调实例方法 SelfDelete()（它依赖窗口），直接交给 cmd 延时删自己
+            try
+            {
+                string self2 = Assembly.GetExecutingAssembly().Location;
+                Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del /f /q \"" + self2 + "\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
             }
             catch { }
         }
