@@ -49,3 +49,10 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Hom
 先读 `docs/TAKEOVER.md`（完整上下文与踩过的坑），再看 `docs/STATUS.md`（一页状态卡）。
 其余：`docs/API.md`（接口全表）、`docs/ARCHITECTURE.md`（六层结构）、
 `docs/INSTALL-PROTOCOL.md`（安装器契约）、`docs/FEATURE-GAPS.md`（两端差异）。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。三端源码与服务端 `touch.php` 都可自由使用、修改、再分发。
+
+分发说明：安装包不随仓库提交（体积大），一律通过 GitHub Releases 发布；
+安卓装 `SChat.apk`，Windows 双击 `SChat-Setup.exe`（它自己会补运行库）。

@@ -185,6 +185,99 @@ Accept: application/octet-stream
 }
 
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
+// 线上 APK 的文件名（放 backend/uploads/attachments/）。发版时只改这一行。
+$APK_FILE = 'SChat-bate3.7.apk.bin';
+$WIN_FILE = 'SChat-Win-Setup.bin';   // Windows 安装程序（Win10/11）；文件名里不能带 .exe，主机侧会被清掉
+
+// 扫码落地页：一码两用。手机给安卓包，电脑给 Windows 安装程序。
+// 设备判断只影响"推荐哪个"，两个按钮都在，点错了也能下。
+if ($action === 'dl') {
+    header('Content-Type: text/html; charset=utf-8');
+    ?><!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SChat 下载</title>
+<style>
+:root{--bg:#0b0b0d;--ink:#f5f5f7;--sub:#8a8a92;--accent:#1BA1E2;--card:#16161a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  display:flex;min-height:100vh;flex-direction:column;justify-content:center;
+  align-items:center;padding:28px}
+h1{font-size:44px;font-weight:800;letter-spacing:-.02em;margin:0 0 6px}
+.tag{color:var(--sub);margin:0 0 34px;font-size:15px}
+.card{width:100%;max-width:420px;background:var(--card);border:1px solid #26262c;
+  border-radius:18px;padding:22px;margin-bottom:14px;text-decoration:none;color:inherit;
+  display:flex;align-items:center;gap:16px;transition:border-color .2s,transform .15s}
+.card:active{transform:scale(.985)}
+.card.rec{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.card .ico{width:46px;height:46px;border-radius:12px;background:var(--accent);
+  display:flex;align-items:center;justify-content:center;font-size:22px;flex:0 0 auto}
+.card .t{font-size:19px;font-weight:700}
+.card .s{font-size:13px;color:var(--sub);margin-top:2px}
+.pill{margin-left:auto;font-size:12px;color:var(--accent);border:1px solid var(--accent);
+  border-radius:999px;padding:3px 9px;font-weight:600}
+.note{margin-top:22px;font-size:15px;color:var(--ink);letter-spacing:.02em}
+.note b{color:var(--accent)}
+.tiny{margin-top:10px;font-size:12px;color:var(--sub);text-align:center;max-width:420px}
+</style></head><body>
+<h1>SChat</h1>
+<p class="tag">聊天，本该这么轻。</p>
+
+<a class="card" id="c-android" href="touch.php?action=apk">
+  <span class="ico">🤖</span>
+  <span><span class="t">安卓版</span><br><span class="s">Android 5.0 及以上 · APK</span></span>
+  <span class="pill" id="p-android" style="display:none">推荐</span>
+</a>
+
+<a class="card" id="c-win" href="touch.php?action=winsetup">
+  <span class="ico">🖥</span>
+  <span><span class="t">WP / Windows 版</span><br><span class="s">Windows 10 / 11 · 双击安装</span></span>
+  <span class="pill" id="p-win" style="display:none">推荐</span>
+</a>
+
+<p class="note">一码两用：<b>手机扫出安卓版，电脑扫出 Windows 版。</b></p>
+<p class="tiny">Windows Phone 7 / 8 的旧手机装不了这一版（需要 Windows 10 及以上）；老机器请用 Windows 7 版。</p>
+
+<script>
+(function(){
+  var ua = navigator.userAgent || "";
+  var isWin = /Windows NT|Win64|WOW64/i.test(ua);
+  var isPhone = /Android|iPhone|iPad|Mobile/i.test(ua);
+  var rec = (!isPhone && isWin) ? "win" : "android";
+  document.getElementById("c-" + rec).classList.add("rec");
+  document.getElementById("p-" + rec).style.display = "inline-block";
+})();
+</script>
+</body></html><?php
+    exit;
+}
+
+// Windows 安装程序：同样指定成 .exe 文件名，浏览器下载完双击即可
+if ($action === 'winsetup') {
+    $f = __DIR__ . '/backend/uploads/attachments/' . $WIN_FILE;
+    if (!is_file($f)) { json_out(['error' => 'Windows 包还没上传'], 404); }
+    header('Content-Type: application/vnd.microsoft.portable-executable');
+    header('Content-Disposition: attachment; filename="SChat-Setup.exe"');
+    header('Content-Length: ' . filesize($f));
+    header('Cache-Control: public, max-age=300');
+    readfile($f);
+    exit;
+}
+
+
+// 扫码下载：浏览器扫码后直接得到 SChat.apk（不是 .apk.bin），点一下就能装。
+// 静态 .bin 没法指定文件名，浏览器会存成 xxx.apk.bin，手机上不能直接点安装。
+if ($action === 'apk') {
+    $f = __DIR__ . '/backend/uploads/attachments/' . $APK_FILE;
+    if (!is_file($f)) { json_out(['error' => '包还没上传'], 404); }
+    header('Content-Type: application/vnd.android.package-archive');
+    header('Content-Disposition: attachment; filename="SChat.apk"');
+    header('Content-Length: ' . filesize($f));
+    header('Cache-Control: public, max-age=300');
+    readfile($f);
+    exit;
+}
+
 if ($action === 'version') {
     // wp* 是 Windows 端（WinUI 3）的包。它和安卓端共用一个 versionCode，
     // 但包不是同一个东西，所以分开给地址/大小/哈希。
@@ -198,7 +291,7 @@ if ($action === 'version') {
     json_out([
         'versionCode' => 56,
         'versionName' => 'Beta 3.7',
-        'url'         => 'backend/uploads/attachments/SChat-bate3.7.apk.bin',
+        'url'         => 'backend/uploads/attachments/' . $APK_FILE,
         'size'        => 2269602,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
