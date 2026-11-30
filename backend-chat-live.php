@@ -212,62 +212,201 @@ $WIN_FILE = 'SChat-Setup.exe.bin';   // Windows 安装程序（Win10/11）；文
 // 设备判断只影响"推荐哪个"，两个按钮都在，点错了也能下。
 if ($action === 'dl') {
     header('Content-Type: text/html; charset=utf-8');
-    ?><!doctype html><html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SChat 下载</title>
+    ?><!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SChat</title>
 <style>
-:root{--bg:#0b0b0d;--ink:#f5f5f7;--sub:#8a8a92;--accent:#1BA1E2;--card:#16161a}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--ink);
-  font:16px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-  display:flex;min-height:100vh;flex-direction:column;justify-content:center;
-  align-items:center;padding:28px}
-h1{font-size:44px;font-weight:800;letter-spacing:-.02em;margin:0 0 6px}
-.tag{color:var(--sub);margin:0 0 34px;font-size:15px}
-.card{width:100%;max-width:420px;background:var(--card);border:1px solid #26262c;
-  border-radius:18px;padding:22px;margin-bottom:14px;text-decoration:none;color:inherit;
-  display:flex;align-items:center;gap:16px;transition:border-color .2s,transform .15s}
-.card:active{transform:scale(.985)}
-.card.rec{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-.card .ico{width:46px;height:46px;border-radius:12px;background:var(--accent);
-  display:flex;align-items:center;justify-content:center;font-size:22px;flex:0 0 auto}
-.card .t{font-size:19px;font-weight:700}
-.card .s{font-size:13px;color:var(--sub);margin-top:2px}
-.pill{margin-left:auto;font-size:12px;color:var(--accent);border:1px solid var(--accent);
-  border-radius:999px;padding:3px 9px;font-weight:600}
-.note{margin-top:22px;font-size:15px;color:var(--ink);letter-spacing:.02em}
-.note b{color:var(--accent)}
-.tiny{margin-top:10px;font-size:12px;color:var(--sub);text-align:center;max-width:420px}
+  :root{--bg:#000;--ink:#f5f5f7;--sub:#86868b;--line:#1d1d1f;--card:#0c0c0e;--accent:#1BA1E2}
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--ink);min-height:100vh;
+       font:400 17px/1.47 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+       -webkit-font-smoothing:antialiased;padding:64px 28px 56px}
+  .wrap{max-width:440px;margin:0 auto}
+  .eyebrow{font-size:12px;font-weight:600;letter-spacing:.22em;color:var(--accent);margin-bottom:18px}
+  h1{font-size:72px;line-height:.94;letter-spacing:-.045em;font-weight:800;margin-bottom:14px}
+  .sub{font-size:23px;color:var(--sub);font-weight:600;letter-spacing:-.01em}
+  .spec{display:flex;align-items:baseline;gap:10px;margin-top:26px;
+        padding-bottom:26px;border-bottom:1px solid var(--line)}
+  .spec b{font-size:30px;letter-spacing:-.02em}
+  .spec span{font-size:14px;color:var(--sub)}
+  h2{font-size:13px;font-weight:600;letter-spacing:.18em;color:var(--sub);
+     text-transform:uppercase;margin:34px 0 14px}
+  .row{display:flex;align-items:center;gap:16px;background:var(--card);
+       border:1px solid var(--line);border-radius:18px;padding:18px 18px 18px 16px;margin-bottom:10px}
+  .row.rec{border-color:#1f3d4d}
+  .ic{width:44px;height:44px;flex:0 0 44px;border-radius:12px;border:1px solid #242427;
+      display:flex;align-items:center;justify-content:center}
+  .ic svg{width:22px;height:22px;stroke:#d8d8dc;stroke-width:1.4;fill:none;
+          stroke-linecap:round;stroke-linejoin:round}
+  .meta{flex:1 1 auto;min-width:0}
+  .t{font-size:17px;font-weight:600;letter-spacing:-.01em}
+  .s{font-size:13px;color:var(--sub);margin-top:3px}
+  .tag{display:none;font-size:11px;font-weight:600;color:var(--accent);
+       border:1px solid rgba(27,161,226,.5);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+  .row.rec .tag{display:inline-block}
+  .btn{flex:0 0 auto;background:var(--ink);color:#000;border-radius:999px;
+       padding:9px 20px;font-size:15px;font-weight:600;text-decoration:none;letter-spacing:-.01em}
+  .row.rec .btn{background:var(--accent);color:#000}
+  .foot{margin-top:30px;font-size:14px;line-height:1.72;color:#a1a1a6}
+  .foot b{color:var(--ink);font-weight:600}
+  .sig{margin-top:26px;font-size:12px;color:#3f3f45;letter-spacing:.1em}
 </style></head><body>
-<h1>SChat</h1>
-<p class="tag">聊天，本该这么轻。</p>
+<div class="wrap">
+  <p class="eyebrow">WP7 – WP10 · ANDROID</p>
+  <h1>SChat</h1>
+  <p class="sub">聊天，本该这么轻。</p>
 
-<a class="card" id="c-android" href="touch.php?action=apk">
-  <span class="ico">🤖</span>
-  <span><span class="t">安卓版</span><br><span class="s">Android 5.0 及以上 · 2 MB</span></span>
-  <span class="pill" id="p-android" style="display:none">推荐</span>
-</a>
+  <div class="spec"><b>2 MB</b><span>别人装 2000 MB</span></div>
 
-<a class="card" id="c-win" href="touch.php?action=winsetup">
-  <span class="ico">🖥</span>
-  <span><span class="t">WP / Windows 版</span><br><span class="s">Windows 10 / 11 · 双击就装，框架它自己补</span></span>
-  <span class="pill" id="p-win" style="display:none">推荐</span>
-</a>
+  <h2>下载</h2>
 
-<p class="note">一码两用：<b>手机扫出安卓版，电脑扫出 Windows 版。</b></p>
-<p class="tiny">Windows Phone 7 / 8 的旧手机装不了这一版（需要 Windows 10 及以上）；老机器请用 Windows 7 版。</p>
+  <div class="row rec" id="r-a">
+    <div class="ic"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.6"/><path d="M10.5 19.2h3"/></svg></div>
+    <div class="meta">
+      <div class="t">安卓版<span class="tag">推荐</span></div>
+      <div class="s">Android 5.0 及以上 · APK</div>
+    </div>
+    <a class="btn" href="touch.php?action=apk">下载</a>
+  </div>
+
+  <div class="row" id="r-w">
+    <div class="ic"><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="1.8"/><path d="M8.5 20.5h7"/></svg></div>
+    <div class="meta">
+      <div class="t">WP / Windows 版<span class="tag">推荐</span></div>
+      <div class="s">Windows 10 · 11 · 双击安装</div>
+    </div>
+    <a class="btn" href="touch.php?action=winsetup">下载</a>
+  </div>
+
+  <p class="foot">
+    <b>一码两用</b>　手机扫出安卓版，电脑扫出 Windows 版。<br>
+    缺少的运行框架，安装时自己补，不经过任何商店。<br>
+    还没有账号？<a href="touch.php?action=reg" style="color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px">在网页上注册</a><br>
+    Windows 7 / 8.1：到 <a href="https://github.com/asdfasdfasdfasdfasdf111/SChat/releases/latest" style="color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px">GitHub Releases</a> 自取即可。
+  </p>
+  <p class="sig">swim111 出品</p>
+</div>
+<script>
+  var ua=navigator.userAgent||"", win=/Windows NT|Win64|WOW64/i.test(ua), ph=/Android|iPhone|iPad|Mobile/i.test(ua);
+  var rec=(!ph&&win)?"w":"a";
+  document.getElementById("r-"+rec).classList.add("rec");
+  document.getElementById("r-"+(rec==="a"?"w":"a")).classList.remove("rec");
+</script>
+</body></html>
+<?php
+    exit;
+}
+
+// 网页注册：不装 App 也能先开一个账号（App 内注册同样可用）
+if ($action === 'reg') {
+    header('Content-Type: text/html; charset=utf-8');
+    ?><!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>创建 SChat 账户</title>
+<style>
+  :root{--bg:#000;--ink:#f5f5f7;--sub:#86868b;--line:#1d1d1f;--card:#0c0c0e;--accent:#1BA1E2}
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{background:var(--bg);color:var(--ink);min-height:100vh;
+       font:400 17px/1.47 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+       -webkit-font-smoothing:antialiased;padding:56px 28px 48px}
+  .wrap{max-width:440px;margin:0 auto}
+  .eyebrow{font-size:12px;font-weight:600;letter-spacing:.22em;color:var(--accent);margin-bottom:18px}
+  h1{font-size:52px;line-height:.98;letter-spacing:-.04em;font-weight:800;margin-bottom:10px}
+  .sub{font-size:19px;color:var(--sub);font-weight:600}
+  form{margin-top:34px}
+  label{display:block;font-size:12px;font-weight:600;letter-spacing:.16em;color:var(--sub);
+        text-transform:uppercase;margin:22px 0 9px}
+  input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;
+        color:var(--ink);font-size:17px;padding:15px 16px;outline:none;
+        font-family:inherit;transition:border-color .15s}
+  input:focus{border-color:#2f2f34}
+  .rowline{display:flex;gap:10px;align-items:stretch}
+  .rowline input{flex:1 1 auto}
+  .send{flex:0 0 auto;background:transparent;border:1px solid var(--line);color:var(--accent);
+        border-radius:14px;padding:0 18px;font-size:15px;font-weight:600;font-family:inherit}
+  .send:active{background:#141418}
+  .send[disabled]{color:#4a4a52;border-color:#1a1a1e}
+  button.go{width:100%;margin-top:30px;background:var(--accent);color:#000;border:0;border-radius:999px;
+            padding:16px;font-size:17px;font-weight:700;font-family:inherit}
+  button.go:active{opacity:.85}
+  button.go[disabled]{background:#242428;color:#6a6a72}
+  .msg{margin-top:18px;font-size:14px;line-height:1.6;min-height:22px;color:var(--sub)}
+  .msg.err{color:#ff6b6b}
+  .msg.ok{color:var(--accent)}
+  .foot{margin-top:26px;font-size:14px;line-height:1.72;color:#a1a1a6}
+  .foot a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+</style></head><body>
+<div class="wrap">
+  <p class="eyebrow">创建账户</p>
+  <h1>SChat</h1>
+  <p class="sub">一个账号，三端通用。</p>
+
+  <form id="f" autocomplete="off">
+    <label>用户名</label>
+    <input id="u" placeholder="给自己起个名字，比如 swim111" autocapitalize="off" autocorrect="off">
+
+    <label>邮箱</label>
+    <input id="e" type="email" placeholder="用于收验证码，也是找回密码的凭据" autocapitalize="off" autocorrect="off">
+
+    <label>验证码</label>
+    <div class="rowline">
+      <input id="c" inputmode="numeric" placeholder="6 位数字" maxlength="6">
+      <button class="send" id="send" type="button">发送</button>
+    </div>
+
+    <label>密码</label>
+    <input id="p" type="password" placeholder="至少 6 位">
+
+    <button class="go" id="go" type="submit">创建账户</button>
+    <p class="msg" id="m"></p>
+  </form>
+
+  <p class="foot">
+    已经有账号？直接在 App 里登录，不用在这儿重复注册。<br>
+    <a href="touch.php?action=dl">去下载 SChat</a>
+  </p>
+</div>
 
 <script>
-(function(){
-  var ua = navigator.userAgent || "";
-  var isWin = /Windows NT|Win64|WOW64/i.test(ua);
-  var isPhone = /Android|iPhone|iPad|Mobile/i.test(ua);
-  var rec = (!isPhone && isWin) ? "win" : "android";
-  document.getElementById("c-" + rec).classList.add("rec");
-  document.getElementById("p-" + rec).style.display = "inline-block";
-})();
+var $=function(id){return document.getElementById(id)};
+var m=$('m');
+function say(t,cls){ m.textContent=t; m.className='msg'+(cls?' '+cls:''); }
+function post(url, body){
+  return fetch(url,{method:'POST',credentials:'same-origin',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){ return r.text().then(function(t){
+      try { return JSON.parse(t); } catch(e){ return {error:'服务器返回异常'}; } }); });
+}
+$('send').addEventListener('click', function(){
+  var e=$('e').value.trim();
+  if(e.indexOf('@')<0){ say('先填一个有效邮箱','err'); return; }
+  this.disabled=true; say('正在发送…');
+  var btn=this;
+  post('backend/auth.php?action=sendCode',{email:e}).then(function(r){
+    btn.disabled=false;
+    if(r.error){ say(r.error,'err'); return; }
+    say('验证码已发送，10 分钟内有效。' + (r.dev_code ? '（开发服务器：'+r.dev_code+'）' : ''),'ok');
+  }).catch(function(){ btn.disabled=false; say('网络异常，请重试','err'); });
+});
+$('f').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var u=$('u').value.trim(), e=$('e').value.trim(), c=$('c').value.trim(), p=$('p').value;
+  if(!u){ say('用户名不能为空','err'); return; }
+  if(e.indexOf('@')<0){ say('邮箱格式不对','err'); return; }
+  if(c.length!==6){ say('验证码是 6 位数字','err'); return; }
+  if(p.length<6){ say('密码至少 6 位','err'); return; }
+  $('go').disabled=true; say('正在创建…');
+  post('backend/auth.php?action=register',{username:u,email:e,password:p,code:c}).then(function(r){
+    $('go').disabled=false;
+    if(r.error){ say(r.error,'err'); return; }
+    say('账户已创建。现在去下载 App，用这个账号登录。','ok');
+    $('f').reset();
+  }).catch(function(){ $('go').disabled=false; say('网络异常，请重试','err'); });
+});
 </script>
-</body></html><?php
+</body></html>
+<?php
     exit;
 }
 
@@ -339,6 +478,23 @@ if ($action === 'diag') {
     $out = ['ok' => true];
     try {
         $out['messages'] = (int) $pdo->query('SELECT COUNT(*) FROM chat_messages')->fetchColumn();
+        // 用户概览：总数 + 最近注册的 12 个
+        $out['users_total'] = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+        try {
+            $cols = [];
+            foreach ($pdo->query('SHOW COLUMNS FROM users') as $r) { $cols[] = $r['Field']; }
+            $out['users_columns'] = $cols;
+            $timeCol = in_array('created_at', $cols, true) ? 'created_at' : (in_array('reg_time', $cols, true) ? 'reg_time' : null);
+            $sel = 'id, username';
+            foreach (['email','created_at','last_login','role'] as $c) {
+                if (in_array($c, $cols, true)) { $sel .= ', ' . $c; }
+            }
+            $order = $timeCol ? $timeCol : 'id';
+            $rows = $pdo->query("SELECT $sel FROM users ORDER BY $order DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC);
+            $out['users_recent'] = $rows;
+        } catch (Throwable $e) {
+            $out['users_error'] = $e->getMessage();
+        }
         $idx = [];
         foreach ($pdo->query('SHOW INDEX FROM chat_messages') as $r) {
             $idx[$r['Key_name']][] = $r['Column_name'];
