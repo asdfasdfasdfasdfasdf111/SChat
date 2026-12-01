@@ -52,40 +52,40 @@ object ChunkTransfer {
     /** 用 blob id 当作追踪键（它已经是 32 位随机十六进制，不会撞）。 */
     fun blobHash(ticket: Ticket): String = ticket.blob
 
-    /** 把文件切块推上服务器，返回可直接放进消息的描述。 */
+    /**
+     * 发送文件：**一个字节都不上传**。
+     *
+     * 本机登记成做种端，只把「hash + 名字 + 大小」这条标签发到服务器；
+     * 服务器自此知道的只有一个哈希和一条消息，永远看不到文件内容。
+     * 接收方靠 seeds 拿到本机地址后直连来取（局域网/IPv6/打洞）。
+     */
     suspend fun send(file: File, onProgress: (Int) -> Unit = {}): String? = withContext(Dispatchers.IO) {
         if (!file.exists() || file.length() <= 0) return@withContext null
         val size = file.length()
-        val chunk = CHUNK.toLong()
-        val total = ((size + chunk - 1) / chunk).toInt().coerceAtLeast(1)
-        val blob = java.util.UUID.randomUUID().toString().replace("-", "").lowercase() + "0000"
-        val blobId = blob.take(32)
 
-        val sem = Semaphore(PARALLEL)
-        val sent = java.util.concurrent.atomic.AtomicInteger(0)
-        val ok = coroutineScope {
-            (0 until total).map { i ->
-                async(Dispatchers.IO) {
-                    sem.withPermit {
-                        val start = i.toLong() * chunk
-                        val len = minOf(chunk, size - start).toInt()
-                        val buf = ByteArray(len)
-                        val done = runCatching {
-                            java.io.RandomAccessFile(file, "r").use { raf ->
-                                raf.seek(start)
-                                raf.readFully(buf)
-                            }
-                        }.isSuccess && ChatApi.chunkPut(blobId, i, total, buf)
-                        if (done) onProgress(((sent.incrementAndGet() * 100) / total).coerceIn(0, 100))
-                        done
-                    }
-                }
-            }.awaitAll().all { it }
-        }
-        android.util.Log.d("SChatChunk", "上传 $size B 切成 $total 块 → ${if (ok) "成功" else "有块失败"}")
-        if (!ok) return@withContext null
-        encode(blobId, total, size, file.name)
+        val hash = sha256Of(file) ?: return@withContext null
+        PeerServer.share(hash, file)
+        val addr = PeerServer.ensureUp() ?: return@withContext null
+        if (!ChatApi.announceSeed(hash, addr)) return@withContext null
+        onProgress(100)
+        android.util.Log.d("SChatChunk",
+            "标签已发布（0 字节上传）：${file.name} $size B hash=${hash.take(16)} @ $addr")
+        encode(hash.take(32), 1, size, file.name)
     }
+
+    /** 文件内容 SHA-256（十六进制小写）。 */
+    private fun sha256Of(file: File): String? = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { ins ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { b -> "%02x".format(b) }
+    }.getOrNull()
 
     /** 从服务器把块拉下来拼成完整文件。 */
     suspend fun receive(ticket: Ticket, dest: File, onProgress: (Int) -> Unit = {}): Boolean =
