@@ -459,6 +459,9 @@ jobs:
       # 因为这台免费主机会删掉 FTP 上传的 >10MB 文件；站点自己写不受限）。
       # 放在 bundle 里而不是单开 job：job 级 if + needs 的组合在这条链上被标成过 skipped。
       - name: 站点拉取并发布 Windows 包
+        # 站点被停用（Domain Suspended）时这一步必然失败，但它只是「顺手通知」，
+        # 不该把整条流水线弄红——Release 已经在上面出完了。
+        continue-on-error: true
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           PUBLISH_KEY: ${{ secrets.PUBLISH_KEY }}
