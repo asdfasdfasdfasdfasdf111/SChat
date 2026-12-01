@@ -89,6 +89,9 @@ object BlobFetcher {
      * 落地后会自动向 tracker 登记做种，并让本机开始对外提供它。
      */
     suspend fun fetch(hash: String, dest: File, onProgress: (Int) -> Unit = {}): Boolean {
+        // 先在本机局域网里喊一声（同一路由器 2.4G/5G 属于同一子网，跨频段也通），
+        // 有人有就直接从他那儿取；这一步不经过服务器。
+        val lanPeers = PeerServer.lanPeers(hash.take(16))
         val plan = ChatApi.seeds(hash) ?: return false
         val size = probeSize(plan)
         if (size <= 0) {
@@ -98,7 +101,7 @@ object BlobFetcher {
 
         // 供源清单：服务器（如果还在）+ 所有做种的人
         val hostSource = if (plan.hosted && plan.path.isNotBlank()) plan.path else null
-        val peers = plan.peers
+        val peers = (lanPeers + plan.peers).distinct()   // 局域网源优先
         if (hostSource == null && peers.isEmpty()) {
             android.util.Log.d("SChatSwarm", "没有任何源：hash=$hash")
             return false

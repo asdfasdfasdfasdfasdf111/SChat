@@ -92,9 +92,11 @@ object ChunkTransfer {
         withContext(Dispatchers.IO) {
             // 先看看有没有别的手机已经完整持有这份——有的话直接整份拿，比逐块挤服务器快
             val hash = blobHash(ticket)
+            val lanPeers = PeerServer.lanPeers(hash.take(16))
             val plan = ChatApi.seeds(hash)
-            if (plan != null && plan.peers.isNotEmpty()) {
-                for (peer in plan.peers) {
+            val allPeers = (lanPeers + (plan?.peers ?: emptyList())).distinct()
+            if (allPeers.isNotEmpty()) {
+                for (peer in allPeers) {
                     val bytes = PeerServer.fetchRange(peer, hash.take(16), 0, ticket.size - 1) ?: continue
                     if (bytes.size.toLong() == ticket.size) {
                         dest.parentFile?.mkdirs()

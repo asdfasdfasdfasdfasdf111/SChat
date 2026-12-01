@@ -85,6 +85,87 @@ object PeerServer {
         port = 0
     }
 
+    // ---------------- 局域网发现（UDP 广播） ----------------
+    //
+    // 家里 2.4G 和 5G 两个频段用同一个密码，设备就在同一个子网里，
+    // 只要路由器没开「AP 隔离」，两台机器能直接互连。
+    // 所以在问服务器「谁有这份文件」之前，先在局域网里喊一嗓子：
+    // 有人有就直接从他那儿取，这一步完全不经过服务器。
+    private const val DISCOVERY_PORT = 47823
+    private const val Q = "SC.Q|"
+    private const val A = "SC.A|"
+
+    @Volatile private var udp: java.net.DatagramSocket? = null
+
+    private fun startDiscovery() {
+        if (udp != null) return
+        val sock = runCatching {
+            java.net.DatagramSocket(null).apply {
+                reuseAddress = true
+                broadcast = true
+                bind(java.net.InetSocketAddress(DISCOVERY_PORT))
+            }
+        }.getOrNull() ?: return
+        udp = sock
+        thread(isDaemon = true, name = "seed-discovery") {
+            val buf = ByteArray(1024)
+            while (udp != null) {
+                val pkt = runCatching {
+                    val p = java.net.DatagramPacket(buf, buf.size)
+                    sock.receive(p)
+                    p
+                }.getOrNull() ?: continue
+                val text = runCatching { String(pkt.data, 0, pkt.length) }.getOrDefault("")
+                if (!text.startsWith(Q)) continue
+                val want = text.removePrefix(Q).trim()          // 请求的 hash16；空表示「报个名」
+                val mine = sharedHashes()
+                val hit = if (want.isEmpty()) mine else mine.filter { it == want }
+                if (hit.isEmpty()) continue
+                val addr = candidates(port) ?: continue
+                val reply = (A + hit.joinToString(",") + "|" + addr).toByteArray()
+                runCatching { sock.send(java.net.DatagramPacket(reply, reply.size, pkt.address, pkt.port)) }
+            }
+        }
+    }
+
+    /**
+     * 在局域网里广播找「谁有这份文件」。返回候选地址列表（可能为空）。
+     * timeoutMs 给 400ms 是实测值：同一台路由器内往返不到 30ms，400ms 足够覆盖丢包。
+     */
+    suspend fun lanPeers(hash: String, timeoutMs: Int = 400): List<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (hash.length < 16) return@withContext emptyList()
+            if (localIp() == null) return@withContext emptyList()      // 不在局域网就别喊了
+            startDiscovery()
+            val sock = udp ?: return@withContext emptyList()
+            val out = mutableListOf<String>()
+            val probe = (Q + hash.take(16)).toByteArray()
+            runCatching {
+                sock.send(java.net.DatagramPacket(probe, probe.size,
+                    java.net.InetAddress.getByName("255.255.255.255"), DISCOVERY_PORT))
+            }
+            val deadline = System.currentTimeMillis() + timeoutMs
+            val buf = ByteArray(1024)
+            while (System.currentTimeMillis() < deadline) {
+                val p = java.net.DatagramPacket(buf, buf.size)
+                val left = (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(1)
+                sock.soTimeout = left
+                val got = runCatching { sock.receive(p); true }.getOrDefault(false)
+                if (!got) break
+                val text = runCatching { String(p.data, 0, p.length) }.getOrDefault("")
+                if (!text.startsWith(A)) continue
+                val body = text.removePrefix(A)
+                val hashes = body.substringBefore('|')
+                if (!hashes.split(',').contains(hash.take(16))) continue
+                val addr = body.substringAfter('|', "")
+                for (c in addr.split(',')) {
+                    val one = c.trim()
+                    if (one.isNotEmpty() && !out.contains(one)) out.add(one)
+                }
+            }
+            out
+        }
+
     private fun handle(client: java.net.Socket) {
         runCatching {
             client.soTimeout = 15_000
