@@ -1463,6 +1463,48 @@ if ($action === 'seed') {
     json_out(array('ok' => true));
 }
 
+// ---- 打洞信令 ----------------------------------------------------------------
+// 下载方登记「我要 hash X，来连我这个地址」；做种方取走这条请求后主动外连，
+// 这样做种方这一侧是出站、下载方这一侧收到的入站来自一个刚建立的连接。
+// 两边同时发起就构成一次打洞：任一方向握手成功即可传。
+if ($action === 'want') {
+    $d    = get_input();
+    $hash = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($d['hash'] ?? '')));
+    $addr = substr(trim((string) ($d['addr'] ?? '')), 0, 255);
+    if (strlen($hash) < 16 || $addr === '') json_out(['error' => '参数不全'], 400);
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_wants (
+        hash CHAR(64) NOT NULL,
+        user_id INT NOT NULL,
+        addr VARCHAR(255) NOT NULL,
+        created_at DATETIME NOT NULL,
+        PRIMARY KEY (hash, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->prepare('INSERT INTO chat_wants (hash, user_id, addr, created_at) VALUES (?,?,?,NOW())
+                   ON DUPLICATE KEY UPDATE addr = VALUES(addr), created_at = NOW()')
+        ->execute([$hash, $uid, $addr]);
+    // 顺手清掉 3 分钟前的旧请求
+    $pdo->exec("DELETE FROM chat_wants WHERE created_at < (NOW() - INTERVAL 3 MINUTE)");
+    json_out(['ok' => true]);
+}
+
+// 做种方取待办：我有这些 hash，谁要我？只返回 2 分钟内、且不是自己的请求。
+if ($action === 'wants') {
+    $raw = strtolower((string) ($_GET['hash'] ?? ''));
+    $want = preg_split('/[,\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
+    $want = array_slice(array_values(array_filter(array_map(function ($h) {
+        return preg_replace('/[^a-f0-9]/', '', $h);
+    }, $want), function ($h) { return strlen($h) >= 16; })), 0, 50);
+    if (!$want) json_out(['ok' => true, 'wants' => []]);
+    $in = implode(',', array_fill(0, count($want), '?'));
+    $args = $want;
+    $args[] = $uid;
+    $st = $pdo->prepare("SELECT hash, addr FROM chat_wants
+                         WHERE hash IN ($in) AND user_id <> ? AND created_at > (NOW() - INTERVAL 2 MINUTE)
+                         LIMIT 50");
+    $st->execute($args);
+    json_out(['ok' => true, 'wants' => $st->fetchAll(PDO::FETCH_ASSOC)]);
+}
+
 if ($action === 'seeds') {
     $hash = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($_GET['hash'] ?? '')));
     if (strlen($hash) < 16) json_out(array('error' => 'bad hash'), 400);

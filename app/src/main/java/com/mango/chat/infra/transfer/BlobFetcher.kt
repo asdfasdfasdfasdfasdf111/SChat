@@ -1,5 +1,7 @@
 package com.mango.chat.infra.transfer
 
+import kotlinx.coroutines.runBlocking
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -91,7 +93,19 @@ object BlobFetcher {
     suspend fun fetch(hash: String, dest: File, onProgress: (Int) -> Unit = {}): Boolean {
         // 先在本机局域网里喊一声（同一路由器 2.4G/5G 属于同一子网，跨频段也通），
         // 有人有就直接从他那儿取；这一步不经过服务器。
+        // 0) 已经被人推过来了？直接收下，连信令都不用问
+        PeerServer.takePushed(hash)?.let { pushed ->
+            dest.parentFile?.mkdirs()
+            if (runCatching { pushed.copyTo(dest, overwrite = true); pushed.delete() }.isSuccess) {
+                onProgress(100)
+                android.util.Log.d("SChatSwarm", "收到对方推送：hash=$hash ${dest.length()}B")
+                return true
+            }
+        }
+
         val lanPeers = PeerServer.lanPeers(hash.take(16))
+        // 同时登记「我要这份，来连我」——做种方在下一轮轮询里会主动推过来（打洞的另一半）
+        PeerServer.candidates(PeerServer.port)?.let { mine -> ChatApi.wantPush(hash, mine) }
         val plan = ChatApi.seeds(hash) ?: return false
         val size = probeSize(plan)
         if (size <= 0) {
@@ -110,6 +124,25 @@ object BlobFetcher {
         dest.parentFile?.mkdirs()
         dest.delete()
         RandomAccessFile(dest, "rw").use { it.setLength(size) }
+
+        // 登记完 want 之后给做种方一点时间主动推过来（推送是出站，穿透希望更大）。
+        // 抢在服务器分块下载之前拿到的整份文件，完全不占服务器带宽。
+        runBlocking {
+            var waited = 0
+            while (waited < 1500) {
+                PeerServer.takePushed(hash)?.let { pushed ->
+                    dest.parentFile?.mkdirs()
+                    if (runCatching { pushed.copyTo(dest, overwrite = true); pushed.delete() }.isSuccess) {
+                        onProgress(100)
+                        android.util.Log.d("SChatSwarm", "等到推送：hash=$hash ${dest.length()}B")
+                        return@runBlocking
+                    }
+                }
+                kotlinx.coroutines.delay(150)
+                waited += 150
+            }
+        }
+        if (dest.exists() && dest.length() == size) return true
 
         val total = size
         val chunk = chunkSize()

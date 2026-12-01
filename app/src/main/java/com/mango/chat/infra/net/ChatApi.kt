@@ -368,6 +368,30 @@ object ChatApi {
         )
     }
 
+    /** 打洞信令：登记「我要这份，来连我这个地址」。 */
+    suspend fun wantPush(hash: String, addr: String): Boolean {
+        if (hash.length < 16 || addr.isBlank()) return false
+        val payload = JSONObject().put("hash", hash).put("addr", addr)
+        val root = json(HPlus.call("POST", action("want"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
+    /** 做种方取待办：返回 (hash, addr) 列表。 */
+    suspend fun pendingWants(hashes: List<String>): List<Pair<String, String>> {
+        if (hashes.isEmpty()) return emptyList()
+        val root = json(HPlus.call("GET", action("wants") + "&hash=" + hashes.joinToString(","), null))
+            ?: return emptyList()
+        val arr = root.optJSONArray("wants") ?: return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val h = o.optString("hash")
+            val a = o.optString("addr")
+            if (h.length >= 16 && a.isNotBlank()) out.add(h to a)
+        }
+        return out
+    }
+
     /** 告诉 tracker「我这儿有这份文件」。 */
     suspend fun announceSeed(hash: String, addr: String): Boolean {
         if (hash.length < 16 || addr.isBlank()) return false

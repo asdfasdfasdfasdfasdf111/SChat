@@ -85,6 +85,62 @@ object PeerServer {
         port = 0
     }
 
+    // ---------------- 反向推送（打洞的另一半） ----------------
+    //
+    // 打洞需要两个方向都发起：下载方拉、做种方推。
+    // 做种方这一侧是出站（不受入站防火墙限制），下载方只要有一侧端口开着就能收到。
+    // 推过来的字节落到 cacheDir/push/<hash>.push，BlobFetcher 直接取用。
+    private var pushDir: File? = null
+
+    fun configure(cacheDir: File) {
+        val d = File(cacheDir, "push")
+        if (!d.exists()) d.mkdirs()
+        pushDir = d
+    }
+
+    private fun pushFile(hash: String): File? {
+        val d = pushDir ?: return null
+        if (hash.length < 16) return null
+        return File(d, hash.take(16) + ".push")
+    }
+
+    /** 有人推过来了吗？有就交出文件（调用方负责搬走）。 */
+    fun takePushed(hash: String): File? {
+        val f = pushFile(hash) ?: return null
+        if (!f.exists() || f.length() <= 0) return null
+        val age = System.currentTimeMillis() - f.lastModified()
+        if (age > 10 * 60_000L) { runCatching { f.delete() }; return null }
+        return f
+    }
+
+    /** 把本机持有的某份文件推给 addr（做种方用）。返回是否成功。 */
+    suspend fun pushTo(addr: String, hash: String): Boolean =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = shared[hash.take(16)] ?: return@withContext false
+            if (!file.exists()) return@withContext false
+            val key = hash.take(16)
+            for (cand in orderCandidates(addr)) {
+                val ok = runCatching {
+                    val conn = (java.net.URL("http://$cand/push/$key").openConnection()
+                        as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = if (cand.startsWith("[")) 2500 else 1200
+                        readTimeout = 15000
+                        setFixedLengthStreamingMode(file.length().toInt())
+                        setRequestProperty("Content-Type", "application/octet-stream")
+                        setRequestProperty("Connection", "close")
+                    }
+                    try {
+                        conn.outputStream.use { out -> file.inputStream().use { it.copyTo(out, 64 * 1024) } }
+                        conn.responseCode in 200..299
+                    } finally { conn.disconnect() }
+                }.getOrDefault(false)
+                if (ok) return@withContext true
+            }
+            false
+        }
+
     // ---------------- 局域网发现（UDP 广播） ----------------
     //
     // 家里 2.4G 和 5G 两个频段用同一个密码，设备就在同一个子网里，
@@ -172,16 +228,52 @@ object PeerServer {
             val reader = client.getInputStream().bufferedReader()
             val requestLine = reader.readLine() ?: return@runCatching
             var rangeHeader: String? = null
+            var contentLength = 0L
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isEmpty()) break
                 if (line.startsWith("Range:", ignoreCase = true)) {
                     rangeHeader = line.substringAfter(':').trim()
+                } else if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                    contentLength = line.substringAfter(':').trim().toLongOrNull() ?: 0L
                 }
             }
 
             val path = requestLine.split(" ").getOrNull(1) ?: ""
             val out = client.getOutputStream()
+
+            // POST /push/<hash前16位>：对方推过来的整份文件
+            if (requestLine.startsWith("POST") && path.startsWith("/push/")) {
+                val key0 = path.removePrefix("/push/").trim('/')
+                val target = pushFile(key0)
+                if (target == null) {
+                    client.getOutputStream().write(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    return@runCatching
+                }
+                val len = contentLength
+                var left = len
+                val buf = ByteArray(64 * 1024)
+                java.io.FileOutputStream(target).use { fos ->
+                    val ins = client.getInputStream()
+                    while (left > 0) {
+                        val want = minOf(buf.size.toLong(), left).toInt()
+                        val n = ins.read(buf, 0, want)
+                        if (n <= 0) break
+                        fos.write(buf, 0, n)
+                        left -= n
+                    }
+                }
+                val out0 = client.getOutputStream()
+                if (left == 0L) {
+                    out0.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+                } else {
+                    runCatching { target.delete() }
+                    out0.write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                }
+                out0.flush()
+                return@runCatching
+            }
 
             // 约定：GET /h/<hash前16位>
             val key = when {

@@ -99,6 +99,7 @@ class ChatService : Service() {
      * 这是「只要有一个人在线，文件就还在」的基础——发送者关屏了，别人还能从他这儿拿。
      */
     private suspend fun keepSeeding() {
+        PeerServer.configure(cacheDir)
         val addr = PeerServer.ensureUp() ?: return
         val hashes = PeerServer.sharedHashes()
         if (hashes.isEmpty()) return
@@ -109,6 +110,16 @@ class ChatService : Service() {
             if (ChatApi.announceSeed(h, addr)) ok++
         }
         android.util.Log.d("SChatSwarm", "续期 $ok/${hashes.size} 个种子 @ $addr")
+
+        // 打洞的另一半：有人登记了「我要这份，来连我」就主动推过去。
+        // 推送是出站，不受本机入站防火墙限制，成功的概率比等对方来拉更高。
+        runCatching {
+            val wants = ChatApi.pendingWants(hashes)
+            for ((hash, target) in wants) {
+                val sent = PeerServer.pushTo(target, hash)
+                if (sent) android.util.Log.d("SChatSwarm", "推到 $target 成功：$hash")
+            }
+        }
     }
 
     /** 后台静默预取：串行、低并发，不跟用户抢带宽，也不吵醒 CPU 太久。 */
