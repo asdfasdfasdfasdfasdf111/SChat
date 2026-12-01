@@ -103,14 +103,21 @@ object BlobFetcher {
             }
         }
 
-        val lanPeers = PeerServer.lanPeers(hash.take(16))
-        // 同时登记「我要这份，来连我」——做种方在下一轮轮询里会主动推过来（打洞的另一半）
-        PeerServer.candidates(PeerServer.port)?.let { mine -> ChatApi.wantPush(hash, mine) }
         val plan = ChatApi.seeds(hash) ?: return false
         val size = probeSize(plan)
         if (size <= 0) {
             android.util.Log.d("SChatSwarm", "拿不到大小，放弃：hash=$hash")
             return false
+        }
+
+        // 只有「服务器说有人在供源」时才值得做局域网探测与推送登记；
+        // 平时对方根本不在线，这两个动作纯属白等（各 400ms / 1500ms）。
+        val hasPeers = plan.peers.isNotEmpty()
+        val lanPeers = if (hasPeers && PeerServer.localIp() != null) {
+            PeerServer.lanPeers(hash.take(16))
+        } else emptyList()
+        if (hasPeers) {
+            PeerServer.candidates(PeerServer.port)?.let { mine -> ChatApi.wantPush(hash, mine) }
         }
 
         // 供源清单：服务器（如果还在）+ 所有做种的人
@@ -129,7 +136,7 @@ object BlobFetcher {
         // 抢在服务器分块下载之前拿到的整份文件，完全不占服务器带宽。
         runBlocking {
             var waited = 0
-            while (waited < 1500) {
+            while (hasPeers && waited < 700) {
                 PeerServer.takePushed(hash)?.let { pushed ->
                     dest.parentFile?.mkdirs()
                     if (runCatching { pushed.copyTo(dest, overwrite = true); pushed.delete() }.isSuccess) {
