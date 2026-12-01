@@ -351,7 +351,12 @@ object ChatApi {
         root.optJSONArray("peers")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val a = arr.optJSONObject(i)?.optString("addr") ?: continue
-                if (a.isNotBlank()) peers.add(a)
+                if (a.isBlank()) continue
+                // addr 可能形如 "192.168.1.5:4321,[2408:...]:4321"（双栈通告），拆成独立候选
+                for (part in a.split(',')) {
+                    val one = part.trim()
+                    if (one.isNotEmpty() && !peers.contains(one)) peers.add(one)
+                }
             }
         }
         return SeedPlan(

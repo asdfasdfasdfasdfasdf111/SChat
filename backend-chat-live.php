@@ -586,7 +586,7 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
     }
     $pdo->exec("CREATE TABLE IF NOT EXISTS chat_peers (
       user_id INT PRIMARY KEY,
-      addr VARCHAR(120) NOT NULL,
+      addr VARCHAR(255) NOT NULL,
       updated_at DATETIME NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $pdo->exec("CREATE TABLE IF NOT EXISTS chat_blocks (
@@ -611,7 +611,7 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
     $pdo->exec("CREATE TABLE IF NOT EXISTS chat_seeds (
       hash CHAR(64) NOT NULL,
       user_id INT NOT NULL,
-      addr VARCHAR(120) NOT NULL,
+      addr VARCHAR(255) NOT NULL,
       updated_at DATETIME NOT NULL,
       PRIMARY KEY (hash, user_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
@@ -712,6 +712,15 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
       created_at DATETIME NOT NULL,
       KEY conv_id_id (conv_id, id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+// chat_seeds.addr 放宽到 255：双栈通告会带 "ipv4:port,[ipv6]:port" 两个地址，120 不够。
+$seedMark = __DIR__ . '/backend/uploads/.mig_seed_addr_v1';
+if (!is_file($seedMark)) {
+    $done = true;
+    try { $pdo->exec('ALTER TABLE chat_seeds MODIFY addr VARCHAR(255) NOT NULL'); }
+    catch (Throwable $e) { $done = false; }
+    if ($done) { try { @file_put_contents($seedMark, date('c')); } catch (Throwable $e) { } }
 }
 
 // 一次性补索引：chat_messages(user_id, client_id)。

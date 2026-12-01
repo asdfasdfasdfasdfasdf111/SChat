@@ -43,13 +43,20 @@ object PeerServer {
     /** 当前在供源的所有 hash（16 位）。种子登记有 10 分钟有效期，需要定期重新通告。 */
     fun sharedHashes(): List<String> = shared.keys.toList()
 
-    /** 起监听（只起一次）。返回本机内网地址的 host:port，或 null。 */
+    /**
+     * 起监听（只起一次）。返回本机可被访问的地址列表，逗号分隔：
+     *   192.168.1.5:43210,[2408:8207:...:1e2f]:43210
+     *
+     * 为什么绑 "::"：Android 上裸 ServerSocket(0) 绑的是 0.0.0.0（仅 IPv4），
+     * 绑到 "::" 才是双栈，IPv6 直连才可能连进来。绑不上再退回 IPv4。
+     */
     fun ensureUp(): String? {
-        socket?.let { srv ->
-            val ip = localIp() ?: return null
-            return "$ip:${srv.localPort}"
+        socket?.let { return candidates(it.localPort) }
+        val srv = runCatching {
+            ServerSocket(0, 50, java.net.InetAddress.getByName("::"))
+        }.getOrElse {
+            runCatching { ServerSocket(0) }.getOrNull() ?: return null
         }
-        val srv = runCatching { ServerSocket(0) }.getOrNull() ?: return null
         socket = srv
         port = srv.localPort
         thread(isDaemon = true, name = "seed-accept") {
@@ -58,8 +65,17 @@ object PeerServer {
                 thread(isDaemon = true, name = "seed-serve") { handle(client) }
             }
         }
-        val ip = localIp() ?: run { stop(); return null }
-        return "$ip:$port"
+        val list = candidates(port)
+        if (list == null) { stop(); return null }
+        return list
+    }
+
+    /** 本机可被访问的候选地址，IPv4 在前、全局 IPv6 在后；都没有则 null。 */
+    fun candidates(p: Int): String? {
+        val out = mutableListOf<String>()
+        localIp()?.let { out.add("$it:$p") }
+        publicIpv6()?.let { out.add("[$it]:$p") }
+        return if (out.isEmpty()) null else out.joinToString(",")
     }
 
     fun stop() {
@@ -144,6 +160,29 @@ object PeerServer {
         runCatching { client.close() }
     }
 
+    /**
+     * 本机的**全局** IPv6（2000::/3）。链路本地 fe80:: 和运营商级 NAT 都不算，
+     * ULA（fc00::/7）也不带出去——它们跨网不可达。
+     */
+    fun publicIpv6(): String? = runCatching {
+        java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())
+            .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
+            .flatMap { iface -> java.util.Collections.list(iface.inetAddresses) }
+            .filterIsInstance<java.net.Inet6Address>()
+            .mapNotNull { a ->
+                val h = a.hostAddress ?: return@mapNotNull null
+                if (a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress) {
+                    return@mapNotNull null
+                }
+                if (!h.contains(":")) return@mapNotNull null
+                h.substringBefore('%')          // 去掉 %wlan0 这种 zone 后缀
+            }
+            .firstOrNull { ip ->
+                val head = ip.substringBefore(':').lowercase()
+                head.toIntOrNull(16)?.let { it in 0x2000..0x3fff } == true   // 2000::/3 全局单播
+            }
+    }.getOrNull()
+
     /** 本机局域网 IPv4，优先常见私网段。 */
     fun localIp(): String? = runCatching {
         val all = java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())
@@ -161,23 +200,45 @@ object PeerServer {
             ?: all.firstOrNull()
     }.getOrNull()
 
-    /** 从某台机器取一段字节（用于多源拼块）。 */
+    private fun isLan(host: String): Boolean =
+        host.startsWith("192.168.") || host.startsWith("10.") ||
+            (host.startsWith("172.") && (host.split(".").getOrNull(1)?.toIntOrNull() ?: 0) in 16..31)
+
+    /** 候选串 "a:1,b:2" → 局域网优先，其次 IPv6，最后其它。 */
+    private fun orderCandidates(addr: String): List<String> {
+        val parts = addr.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val lan = parts.filter { !it.startsWith("[") && isLan(it.substringBefore(':')) }
+        val v6 = parts.filter { it.startsWith("[") }
+        val rest = parts - lan.toSet() - v6.toSet()
+        return lan + v6 + rest
+    }
+
+    /**
+     * 从某个做种端取一段字节。addr 可能是逗号分隔的多个候选
+     * （局域网 IPv4 + 全局 IPv6），按顺序试，谁先通就用谁。
+     * 局域网给 1.2 秒、IPv6 给 2.5 秒——公网握手比局域网慢一个量级。
+     */
     suspend fun fetchRange(addr: String, key: String, start: Long, end: Long): ByteArray? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             if (addr.isBlank() || key.isBlank()) return@withContext null
-            runCatching {
-                val conn = (URL("http://$addr/h/$key").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 1500
-                    readTimeout = 20000
-                    setRequestProperty("Range", "bytes=$start-$end")
-                    setRequestProperty("Connection", "close")
-                }
-                try {
-                    if (conn.responseCode !in 200..299) null
-                    else conn.inputStream.use { it.readBytes() }
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrNull()
+            for (cand in orderCandidates(addr)) {
+                val timeout = if (cand.startsWith("[")) 2500 else 1200
+                val got = runCatching {
+                    val conn = (URL("http://$cand/h/$key").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = timeout
+                        readTimeout = 20000
+                        setRequestProperty("Range", "bytes=$start-$end")
+                        setRequestProperty("Connection", "close")
+                    }
+                    try {
+                        if (conn.responseCode !in 200..299) null
+                        else conn.inputStream.use { it.readBytes() }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+                if (got != null) return@withContext got
+            }
+            null
         }
 }
