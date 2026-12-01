@@ -101,6 +101,12 @@ class ChatService : Service() {
     private suspend fun keepSeeding() {
         PeerServer.configure(cacheDir)
         val addr = PeerServer.ensureUp() ?: return
+        // 进程被杀过就重建一次做种表，否则别人再也取不到我已经收下的文件
+        if (PeerServer.sharedHashes().isEmpty()) {
+            val media = java.io.File(filesDir, "media")
+            val rebuilt = PeerServer.rebuildFromDir(if (media.exists()) media else filesDir)
+            if (rebuilt > 0) android.util.Log.d("SChatSwarm", "做种表重建 $rebuilt 个文件")
+        }
         val hashes = PeerServer.sharedHashes()
         if (hashes.isEmpty()) return
         // 种子登记 10 分钟就过期，以前这里只是 ensureUp + 打一行日志，从不重新通告。

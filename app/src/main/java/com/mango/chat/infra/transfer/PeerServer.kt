@@ -104,6 +104,40 @@ object PeerServer {
         return File(d, hash.take(16) + ".push")
     }
 
+    /**
+     * 启动时重建做种表：进程被杀后内存表就空了，别人再要这份文件会永远取不到。
+     * 按文件内容算 sha256 登记（发送端现在就是用内容哈希做 key），
+     * 所以不需要再依赖消息表里的字段。
+     */
+    fun rebuildFromDir(dir: File, maxFiles: Int = 200, maxBytes: Long = 300L * 1024 * 1024): Int {
+        if (!dir.exists() || !dir.isDirectory) return 0
+        var n = 0
+        var bytes = 0L
+        val list = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return 0
+        for (f in list) {
+            if (n >= maxFiles || bytes > maxBytes) break
+            if (!f.isFile || f.length() <= 0) continue
+            val h = sha256Of(f) ?: continue
+            shared[h.take(16)] = f
+            n++
+            bytes += f.length()
+        }
+        return n
+    }
+
+    private fun sha256Of(file: File): String? = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { ins ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val r = ins.read(buf)
+                if (r <= 0) break
+                md.update(buf, 0, r)
+            }
+        }
+        md.digest().joinToString("") { b -> "%02x".format(b) }
+    }.getOrNull()
+
     /** 有人推过来了吗？有就交出文件（调用方负责搬走）。 */
     fun takePushed(hash: String): File? {
         val f = pushFile(hash) ?: return null
