@@ -93,6 +93,9 @@ class ChatService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private var idleRounds = 0
+    private var failRounds = 0
+
     /** 静默把历史读到底，之后只对「比它新」的消息提醒。 */
     /**
      * 后台做种常驻：只要 App 活着（哪怕在后台），这台手机就继续对外提供它手上的文件。
@@ -208,16 +211,21 @@ class ChatService : Service() {
             }
 
             drainPrefetch(java.io.File(getFilesDir(), "media"))
-            // 自适应间隔：单请求实测 1.1–6 秒，固定 3 秒只会一直排队（还会耗电）。
-            val t0 = System.nanoTime()
-            val msgs = ChatApi.sync(last) ?: run {
-                delay(15_000)
-                null
-            } ?: continue
-            val spent = (System.nanoTime() - t0) / 1_000_000
-            interval = (spent * 2).coerceIn(5_000L, 30_000L)   // 免费主机每日 hits 有限，别轮询太密
-            // 后台本来就该慢一点，省电
-            delay(interval * 2)
+            // 后台按「心跳」而不是「轮询」：这台免费主机命中数按请求数计，
+            // 10 秒一轮 = 8,640 次/天/设备，5 台在线就撞 5 万上限（账号被停用过两次）。
+            val msgs = ChatApi.sync(last)
+            if (msgs == null) {
+                // 失败退避：15s → 30 → 60 … 上限 300s，别再对着挂掉的服务器猛打
+                failRounds = (failRounds + 1).coerceAtMost(5)
+                delay(minOf(15_000L * (1L shl (failRounds - 1)), 300_000L))
+                continue
+            }
+            failRounds = 0
+            // 有消息就快点跟进，没消息就退回 60 秒心跳，连续空闲再拉长到 210 秒
+            idleRounds = if (msgs.isEmpty()) (idleRounds + 1).coerceAtMost(5) else 0
+            val wait = if (msgs.isNotEmpty()) 15_000L else 60_000L + idleRounds * 30_000L
+            interval = wait
+            delay(wait)
             if (msgs.isNotEmpty()) {
                 android.util.Log.d("ChatService", "拉回 ${msgs.size} 条，me=$me appVisible=$appVisible")
             }

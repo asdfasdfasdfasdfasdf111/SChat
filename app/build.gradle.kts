@@ -12,8 +12,8 @@ android {
         applicationId = "com.mango.chat"
         minSdk = 21          // Android 5.0：Compose 和 AGP 能接受的最低值
         targetSdk = 36
-        versionCode = 62
-        versionName = "Beta 4.3"
+        versionCode = 63
+        versionName = "Beta 4.4"
     }
 
     // 签名密钥随项目一起分发（keystore/debug.keystore），
