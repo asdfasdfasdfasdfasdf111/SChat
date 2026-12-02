@@ -67,6 +67,14 @@ object PeerServer {
         }
         val list = candidates(port)
         if (list == null) { stop(); return null }
+        // 起完监听立刻尝试让路由开一个入站口子（不阻塞主流程）
+        thread(isDaemon = true, name = "nat-open") {
+            val r = runCatching { NatTraversal.tryOpen(port) }.getOrNull()
+            if (r != null) {
+                android.util.Log.d("SChatNat",
+                    "v4=${r.ipv4Mapped} v6服务=${r.v6Service} pinhole=${r.v6PinholeOk} — ${r.note}")
+            }
+        }
         return list
     }
 
