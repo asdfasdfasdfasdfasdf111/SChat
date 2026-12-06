@@ -447,10 +447,10 @@ if ($action === 'version') {
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
     json_out([
-        'versionCode' => 59,
-        'versionName' => 'Beta 4.0',
+        'versionCode' => 64,
+        'versionName' => 'Beta 4.5',
         'url'         => 'backend/uploads/attachments/' . $APK_FILE,
-        'size'        => 2274210,
+        'size'        => 2274132,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],

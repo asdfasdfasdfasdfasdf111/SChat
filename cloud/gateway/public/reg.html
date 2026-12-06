@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>注册 SChat 账号</title>
+<style>
+  :root{color-scheme:light}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f7f9;
+       font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#1b1f24}
+  .card{width:min(460px,calc(100vw - 40px));background:#fff;border:1px solid #e6e8eb;border-radius:16px;
+        padding:28px;box-shadow:0 8px 28px rgba(20,26,38,.06)}
+  h1{margin:0 0 14px;font-size:20px}
+  p{margin:0 0 12px;font-size:14px;color:#3c4149}
+  ol{margin:0 0 16px;padding-left:20px;font-size:14px;color:#3c4149}
+  li{margin-bottom:6px}
+  a{color:#1b1f24;font-weight:600}
+  .hint{margin-top:16px;padding-top:14px;border-top:1px solid #f0f1f3;font-size:12px;color:#9aa0a6;line-height:1.6}
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>注册账号</h1>
+    <p>SChat 的账号在客户端内创建，网页端暂不提供填写表单的自助注册。</p>
+    <ol>
+      <li>下载并打开客户端</li>
+      <li>首次启动时按提示填写用户名与密码</li>
+      <li>注册成功后账号自动登录，无需回来这里</li>
+    </ol>
+    <p><a href="/dl">前往下载</a></p>
+    <p class="hint">这一页是静态占位页。若后续接入云端账号体系（Auth），会在这里换成真正的注册表单，路径仍保持 /reg。</p>
+  </main>
+</body>
+</html>

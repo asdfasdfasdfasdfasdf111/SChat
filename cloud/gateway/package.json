@@ -1,0 +1,13 @@
+{
+  "name": "schat-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SChat ?action= 路由层：把客户端 GET/POST 形状翻译成 WorkBuddy 云数据面 rpc 调用",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

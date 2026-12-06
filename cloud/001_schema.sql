@@ -1,6 +1,6 @@
 -- SChat 云环境 · 建表迁移（WorkBuddy Cloud Service / PostgreSQL）
 --
--- 应用：闪聊  applicationId = wbapp_YF0Flrjv46w70IYdZPd0YY
+-- 应用：SChat（云环境注册名暂为「闪聊」）  applicationId = wbapp_YF0Flrjv46w70IYdZPd0YY
 -- 数据面：https://schat.app.workbuddy.host
 -- 已在本环境执行通过（2026-12-06）。逐条对应 CONTRACT.md 第二节，
 -- 但有三处**刻意的偏离**，都写在下面各表注释里 —— 契约原文那三处会让客户端坏掉。
