@@ -3,35 +3,38 @@
 // SChat HTTP 路由层。
 //
 // 只做协议翻译：把客户端 `?action=boot&since=…` 翻成云数据面
-// `/.cloud/database/rest/rpc/boot?since=…`。不碰数据库、不做业务判断、不缓存。
+// `/.cloud/database/rest/rpc/boot?since=…`。不碰数据库、不做业务判断。
+//
+// 唯一有状态的东西是「版本信息」：从 GitHub Release 取（缓存 5 分钟），
+// 因为安装包与版本号的真源在 GitHub，不在这里。
 //
 // 三条硬约束（不要在这里改回去）：
-//   1. 路由只挂 /api，根路径不挂任何东西 —— 根路径归平台与既有页面。
+//   1. 路由只挂 /api（外加 /dl/SChat.apk 一条下载直链），根路径不挂任何东西。
 //   2. 静态页只允许 /dl 与 /reg 两处。
 //   3. 访问密钥只从环境变量 SCHAT_CLOUD_KEY 读，源码里不留默认值，更不许进客户端。
 
 const http = require('node:http')
 const https = require('node:https')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const { pipeline } = require('node:stream')
 
 const PORT = Number(process.env.PORT || 3000)
 const UPSTREAM = process.env.SCHAT_UPSTREAM || 'https://schat.app.workbuddy.host'
 const RPC_PREFIX = '/.cloud/database/rest/rpc/'
 const KEY = process.env.SCHAT_CLOUD_KEY || ''
 
+const GITHUB_REPO = process.env.SCHAT_GH_REPO || 'asdfasdfasdfasdfasdf111/SChat'
+const GITHUB_TOKEN = process.env.SCHAT_GH_TOKEN || ''
+const APK_ASSET = 'SChat.apk'
+const APK_PATH = '/dl/SChat.apk'
+const RELEASE_TTL = 5 * 60 * 1000
+const UA = 'SChat-gateway/1.0'
+
 if (!KEY) {
   console.error('[schat] 缺少环境变量 SCHAT_CLOUD_KEY，拒绝启动（密钥不写进源码）')
   process.exit(1)
-}
-
-// 版本信息：action=version / action=apk 用，和现网 backend-chat-live.php 的 release 一致。
-const RELEASE = {
-  versionCode: 52,
-  versionName: 'Beta 3.3',
-  url: 'backend/uploads/attachments/SChat-bate3.3.apk.bin',
-  size: 2248665,
-  notes: '',
 }
 
 // action -> 上游函数名 + 允许透传的参数（顺序无关，只做白名单）
@@ -47,20 +50,22 @@ const STATIC = {
   '/reg': 'reg.html',
 }
 
-function send(res, code, body, type) {
+function send(res, code, body, type, extraHeaders) {
   const payload = typeof body === 'string' ? body : JSON.stringify(body)
   res.writeHead(code, {
     'content-type': type || 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
     'access-control-allow-headers': '*',
-    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-methods': 'GET,POST,HEAD,OPTIONS',
     'cache-control': 'no-store',
     'content-length': Buffer.byteLength(payload),
+    ...(extraHeaders || {}),
   })
   res.end(payload)
 }
 
-const json = (res, code, obj) => send(res, code, obj, 'application/json; charset=utf-8')
+const json = (res, code, obj, extraHeaders) =>
+  send(res, code, obj, 'application/json; charset=utf-8', extraHeaders)
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -143,6 +148,401 @@ function callUpstream(fn, args) {
   })
 }
 
+// ---------------------------------------------------------------- GitHub 版本信息
+
+// 边缘到 GitHub 的链路会间歇性重置 TLS 握手（线上实测约一半请求在 ~10s 后断）。
+// 应对有三层：连接池复用（少握手）、失败重试、以及下载走已解析出的 CDN 直链。
+const GH_AGENT = new https.Agent({ keepAlive: true, maxSockets: 8, keepAliveMsecs: 10000 })
+
+/** 小体积 GET：自动跟 3 层重定向，最多读 maxBytes，防止被一个大响应拖死。 */
+function httpsGet(url, { headers = {}, timeout = 12000, maxBytes = 256 * 1024, depth = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (depth > 3) return reject(new Error('重定向层数过多'))
+    const req = https.request(
+      url,
+      { method: 'GET', headers: { 'user-agent': UA, ...headers }, timeout, agent: GH_AGENT },
+      (r) => {
+        const code = r.statusCode || 0
+        if ([301, 302, 303, 307, 308].includes(code) && r.headers.location) {
+          r.resume()
+          const next = new URL(r.headers.location, url).toString()
+          return httpsGet(next, { headers, timeout, maxBytes, depth: depth + 1 }).then(resolve, reject)
+        }
+        const chunks = []
+        let n = 0
+        r.on('data', (c) => {
+          n += c.length
+          if (n > maxBytes) {
+            req.destroy(new Error('响应超过上限'))
+            return
+          }
+          chunks.push(c)
+        })
+        r.on('end', () => resolve({ status: code, headers: r.headers, body: Buffer.concat(chunks) }))
+        r.on('error', reject)
+      }
+    )
+    req.on('timeout', () => req.destroy(new Error('GitHub 超时')))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** 握手被重置是常态，不是异常：最多 3 次，间隔递增，仍失败才算真失败。 */
+async function httpsGetRetry(url, opts) {
+  let last
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await httpsGet(url, opts)
+    } catch (e) {
+      last = e
+      await sleep(150 * (i + 1))
+    }
+  }
+  throw last
+}
+
+/**
+ * 取资产字节时必须带 `accept: application/octet-stream`，否则 API 会把资产当 JSON 元数据返回。
+ * 重定向到 CDN 后这个头已经没用，但同一条链路里带着无害。
+ */
+function assetHeaders(extra) {
+  const h = {
+    'user-agent': UA,
+    accept: 'application/octet-stream',
+    'accept-encoding': 'identity',
+    ...(extra || {}),
+  }
+  if (GITHUB_TOKEN) h.authorization = 'Bearer ' + GITHUB_TOKEN
+  return h
+}
+
+/**
+ * 资产没有 digest 时的兜底：把包整条流过去只算哈希、不留内存。
+ * 只有 GitHub 上较早（digest 上线前）上传的 release 会走到这里。
+ */
+function hashAsset(url) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256')
+    const go = (u, depth = 0) => {
+      if (depth > 4) return reject(new Error('重定向层数过多'))
+      const req = https.request(
+        u,
+        { method: 'GET', headers: assetHeaders(), timeout: 60000, agent: GH_AGENT },
+        (r) => {
+          const code = r.statusCode || 0
+          if ([301, 302, 303, 307, 308].includes(code) && r.headers.location) {
+            r.resume()
+            return go(new URL(r.headers.location, u).toString(), depth + 1)
+          }
+          if (code !== 200) {
+            r.resume()
+            return reject(new Error(`资产 ${code}`))
+          }
+          r.on('data', (c) => h.update(c))
+          r.on('end', () => resolve(h.digest('hex')))
+          r.on('error', reject)
+        }
+      )
+      req.on('timeout', () => req.destroy(new Error('资产超时')))
+      req.on('error', reject)
+      req.end()
+    }
+    go(url)
+  })
+}
+
+const relCache = { at: 0, data: null, inflight: null }
+
+async function refreshRelease() {
+  const api = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
+  const headers = { accept: 'application/vnd.github+json' }
+  if (GITHUB_TOKEN) headers.authorization = 'Bearer ' + GITHUB_TOKEN
+
+  const r = await httpsGetRetry(api, { headers })
+  if (r.status !== 200) throw new Error(`GitHub releases/latest 返回 ${r.status}`)
+  const rel = JSON.parse(r.body.toString('utf8'))
+
+  const asset = (rel.assets || []).find((a) => a.name === APK_ASSET)
+  if (!asset) throw new Error(`latest(${rel.tag_name || '?'}) 里没有 ${APK_ASSET}`)
+
+  // GitHub 现在直接在资产上给 digest，省掉一次整包下载。
+  let sha = String(asset.digest || '')
+    .replace(/^sha256:/i, '')
+    .toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(sha)) sha = await hashAsset(asset.browser_download_url)
+
+  // versionCode/versionName 不在 Release 元数据里，唯一真源是 tag 处的 build.gradle.kts。
+  // 优先走 api.github.com 的 contents 接口（base64），因为 raw.githubusercontent.com
+  // 在部分边缘环境不可达（线上实测：releases/latest 通、raw 不通，versionCode 会退化成 0）。
+  let versionCode = 0
+  let versionName = ''
+  const ref = String(rel.tag_name || '')
+  const gradlePath = 'app/build.gradle.kts'
+  const sources = [
+    `https://api.github.com/repos/${GITHUB_REPO}/contents/${gradlePath}?ref=${encodeURIComponent(ref)}`,
+    `https://raw.githubusercontent.com/${GITHUB_REPO}/${encodeURIComponent(ref)}/${gradlePath}`,
+  ]
+  for (const src of sources) {
+    try {
+      const t = await httpsGetRetry(src, { headers, maxBytes: 128 * 1024, timeout: 15000 })
+      if (t.status !== 200) continue
+      const text = t.body.toString('utf8')
+      // contents 接口返回 {"content":"<base64>",...}，raw 直接是文本。
+      let src_text = text
+      if (text.trimStart().startsWith('{')) {
+        try {
+          const j = JSON.parse(text)
+          if (typeof j.content === 'string') {
+            src_text = Buffer.from(j.content.replace(/\s/g, ''), 'base64').toString('utf8')
+          }
+        } catch {
+          // 不是 JSON 就按纯文本用
+        }
+      }
+      const vc = src_text.match(/versionCode\s*=\s*(\d+)/)
+      const vn = src_text.match(/versionName\s*=\s*"([^"]+)"/)
+      if (vc) versionCode = Number(vc[1])
+      if (vn) versionName = vn[1]
+      if (versionCode && versionName) break
+    } catch {
+      // 换下一个源；都失败就退到 tag 名，且不硬猜 versionCode
+    }
+  }
+  if (!versionName) versionName = String(rel.tag_name || rel.name || '').replace(/^v/i, '')
+
+  return {
+    versionCode,
+    versionName,
+    url: APK_PATH,
+    size: Number(asset.size || 0),
+    sha256: sha,
+    notes: typeof rel.body === 'string' ? rel.body : '',
+    // 下面三项只服务端用，不出现在响应里
+    _tag: String(rel.tag_name || ''),
+    // 不用 browser_download_url：那条要经过 github.com，而 github.com 在部分网络里
+    // 直连不通（api.github.com / raw 通、github.com 不通，实测踩过，表现为下载卡到超时）。
+    // API 资产端点 302 直接落到 release-assets.githubusercontent.com，少一跳且更稳。
+    _assetUrl: `https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${asset.id}`,
+    _at: Date.now(),
+  }
+}
+
+/** 5 分钟缓存 + 同一时刻只刷新一次 + 刷新失败用旧值兜底（stale），不让一次抖动把下载打成 502。 */
+async function getRelease(force = false) {
+  const now = Date.now()
+  if (!force && relCache.data && now - relCache.at < RELEASE_TTL) {
+    return { data: relCache.data, cache: 'hit' }
+  }
+
+  if (!relCache.inflight) {
+    relCache.inflight = refreshRelease()
+      .then((d) => {
+        relCache.data = d
+        relCache.at = Date.now()
+        return d
+      })
+      .finally(() => {
+        relCache.inflight = null
+      })
+  }
+
+  try {
+    return { data: await relCache.inflight, cache: 'miss' }
+  } catch (e) {
+    if (relCache.data) return { data: relCache.data, cache: 'stale', error: e }
+    throw e
+  }
+}
+
+/**
+ * boot 里的 `release` 是库函数里写死的旧值（52 / Beta 3.3），和 action=version 打架，
+ * 客户端若按 boot.release 判更新就会提示装旧包。这里用同一份缓存覆写掉。
+ * 只在缓存已热时覆写（启动预热保证了这一点）；解析失败就原样返回，绝不阻断 boot。
+ */
+function withFreshRelease(text) {
+  if (!relCache.data) return text
+  try {
+    const obj = JSON.parse(text)
+    if (!obj || typeof obj !== 'object' || !obj.release) return text
+    obj.release = publicRelease(relCache.data)
+    return JSON.stringify(obj)
+  } catch {
+    return text
+  }
+}
+
+/** 对外的六个键，顺序固定；内部字段一律不外泄。 */
+const publicRelease = (d) => ({
+  versionCode: d.versionCode,
+  versionName: d.versionName,
+  url: d.url,
+  size: d.size,
+  sha256: d.sha256,
+  notes: d.notes,
+})
+
+// ---------------------------------------------------------------- 安装包直链
+
+// GitHub 的资产端点 302 出去的是一个带 se=<过期时间> 的签名直链（约 1 小时有效）。
+// 把它缓存下来，下载就不必每次都先跟 api.github.com 握手 —— 那个域名最容易被打断，
+// 而 CDN 域名（release-assets.githubusercontent.com）明显更稳。
+const cdnCache = { key: '', url: '', exp: 0 }
+
+function signedExpiry(u) {
+  try {
+    const se = new URL(u).searchParams.get('se')
+    const t = se ? Date.parse(se) : NaN
+    return Number.isFinite(t) ? t : 0
+  } catch {
+    return 0
+  }
+}
+
+/** 只取 302 的 Location，不读资产内容。 */
+function assetRedirect(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method: 'GET',
+        headers: assetHeaders({ range: 'bytes=0-0' }),
+        agent: GH_AGENT,
+        timeout: 15000,
+      },
+      (r) => {
+        const code = r.statusCode || 0
+        const loc = r.headers.location
+        r.resume()
+        if ([301, 302, 303, 307, 308].includes(code) && loc) {
+          return resolve(new URL(loc, url).toString())
+        }
+        // 没有 302 说明这个 URL 本身就能当字节源用
+        if (code === 200 || code === 206) return resolve(url)
+        reject(new Error(`资产解析 ${code}`))
+      }
+    )
+    req.on('timeout', () => req.destroy(new Error('资产解析超时')))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+async function resolveAssetUrl(data) {
+  const key = data._tag + ':' + data.size + ':' + data.sha256.slice(0, 12)
+  if (cdnCache.key === key && cdnCache.url && cdnCache.exp - Date.now() > 120000) {
+    return cdnCache.url
+  }
+  for (let i = 0; i < 3; i++) {
+    try {
+      const u = await assetRedirect(data._assetUrl)
+      cdnCache.key = key
+      cdnCache.url = u
+      // 没给 se 就保守按 10 分钟算
+      cdnCache.exp = signedExpiry(u) || Date.now() + 10 * 60 * 1000
+      return u
+    } catch {
+      await sleep(200 * (i + 1))
+    }
+  }
+  // 解析不出来就直接打资产端点，让它在流式那一层自己跟 302。
+  return data._assetUrl
+}
+
+const APK_HEADERS = {
+  'content-type': 'application/vnd.android.package-archive',
+  'content-disposition': 'attachment; filename="SChat.apk"',
+  'accept-ranges': 'bytes',
+  'cache-control': 'public, max-age=300',
+  'access-control-allow-origin': '*',
+}
+
+/**
+ * 流式转发 GitHub Release 资产：边收边发，2.2MB 也不会整包进内存。
+ * HEAD 直接按缓存里的 size 回，不惊动 GitHub（-I 探活因此很快）。
+ * Range 头透传，断点续传交给 GitHub，206/Content-Range 原样带回。
+ */
+async function handleApk(req, res) {
+  let data
+  try {
+    ;({ data } = await getRelease())
+  } catch (e) {
+    return json(res, 503, { error: '安装包暂不可用', detail: String(e.message || e).slice(0, 200) })
+  }
+
+  if (req.method === 'HEAD') {
+    res.writeHead(200, {
+      ...APK_HEADERS,
+      'content-length': String(data.size || 0),
+      'x-schat-release': data._tag,
+      'x-schat-sha256': data.sha256,
+    })
+    return res.end()
+  }
+
+  const go = (u, depth, tries) => {
+    if (depth > 4) {
+      if (!res.headersSent) json(res, 502, { error: '资产重定向层数过多' })
+      return
+    }
+    const headers = assetHeaders()
+    if (req.headers.range) headers.range = req.headers.range
+
+    let done = false
+    const up = https.request(
+      u,
+      { method: 'GET', headers, timeout: 30000, agent: GH_AGENT },
+      (r) => {
+        const code = r.statusCode || 0
+        if ([301, 302, 303, 307, 308].includes(code) && r.headers.location) {
+          r.resume()
+          done = true
+          return go(new URL(r.headers.location, u).toString(), depth + 1, tries)
+        }
+        if (code !== 200 && code !== 206) {
+          r.resume()
+          done = true
+          return json(res, 502, { error: 'GitHub 资产不可用', status: code })
+        }
+
+        done = true
+        const h = { ...APK_HEADERS, 'x-schat-release': data._tag, 'x-schat-sha256': data.sha256 }
+        // 长度以 GitHub 实际答复为准；Range 请求是分片长度；都没有才退回缓存里的整包大小。
+        const len = r.headers['content-length'] || (code === 200 ? String(data.size || '') : '')
+        if (len) h['content-length'] = String(len)
+        if (r.headers['content-range']) h['content-range'] = r.headers['content-range']
+        if (r.headers.etag) h.etag = r.headers.etag
+        if (r.headers['last-modified']) h['last-modified'] = r.headers['last-modified']
+
+        res.writeHead(code, h)
+        pipeline(r, res, (err) => {
+          if (err) res.destroy()
+        })
+      }
+    )
+
+    up.on('timeout', () => up.destroy(new Error('资产超时')))
+    up.on('error', (e) => {
+      if (done || res.headersSent) return res.destroy()
+      // 握手被重置就整条链路重来（换一次签名直链），最多 3 轮。
+      if (tries < 2) {
+        return resolveAssetUrl(data)
+          .then((fresh) => go(fresh, 0, tries + 1))
+          .catch(() => go(data._assetUrl, 0, tries + 1))
+      }
+      console.error('[schat] 资产转发失败：' + e.message)
+      json(res, 502, { error: 'GitHub 资产连接失败' })
+    })
+    up.end()
+  }
+
+  go(await resolveAssetUrl(data), 0, 0)
+}
+
+// ---------------------------------------------------------------- 其它路由
+
 async function handleApi(req, res, url) {
   if (req.headers['x-schat-hop']) {
     return json(res, 200, {
@@ -160,10 +560,19 @@ async function handleApi(req, res, url) {
 
   if (action === 'ping') return json(res, 200, { ok: true, upstream: UPSTREAM })
 
-  if (action === 'version') return json(res, 200, RELEASE)
+  // 版本：不查库、不要 token。远程配置（GitHub）读不到时才 502。
+  if (action === 'version') {
+    try {
+      const { data, cache } = await getRelease()
+      return json(res, 200, publicRelease(data), { 'x-schat-release-cache': cache })
+    } catch (e) {
+      return json(res, 502, { error: '版本信息暂不可用', detail: String(e.message || e).slice(0, 200) })
+    }
+  }
+
   if (action === 'apk') {
-    // 安装包还在旧站，先 302 过去；迁到 Storage 后改成直链。
-    res.writeHead(302, { location: 'https://h-plus.gt.tc/' + RELEASE.url })
+    // 302 到本站直链，不再跳旧站。
+    res.writeHead(302, { location: APK_PATH, 'cache-control': 'no-store' })
     return res.end()
   }
 
@@ -174,7 +583,8 @@ async function handleApi(req, res, url) {
   if (!token) return json(res, 200, { error: '请先登录', action })
 
   try {
-    const text = await callUpstream(route.fn, buildArgs(route, url.searchParams, body, token))
+    let text = await callUpstream(route.fn, buildArgs(route, url.searchParams, body, token))
+    if (route.fn === 'boot') text = withFreshRelease(text)
     return send(res, 200, text, 'application/json; charset=utf-8')
   } catch (e) {
     return json(res, 502, { error: '上游失败', detail: String(e.message || e).slice(0, 200) })
@@ -194,13 +604,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, {
       'access-control-allow-origin': '*',
       'access-control-allow-headers': '*',
-      'access-control-allow-methods': 'GET,POST,OPTIONS',
+      'access-control-allow-methods': 'GET,POST,HEAD,OPTIONS',
     })
     return res.end()
   }
 
   const url = new URL(req.url, 'http://localhost')
   const p = url.pathname
+
+  // 安装包直链：公开，不需要 token（平台那道分享口令仍挡在前面）。
+  if (p.toLowerCase() === APK_PATH.toLowerCase()) return handleApk(req, res)
 
   // 静态页只有这两个，别的地方不加。
   if (STATIC[p]) return serveStatic(res, STATIC[p])
@@ -214,5 +627,21 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log('schat gateway on 0.0.0.0:' + PORT + ' -> ' + UPSTREAM + ' (api only at /api)')
+  console.log(
+    '[schat] gateway 0.0.0.0:' +
+      PORT +
+      ' -> ' +
+      UPSTREAM +
+      ' | release: ' +
+      GITHUB_REPO +
+      ' | api at /api, apk at ' +
+      APK_PATH
+  )
+  // 预热 + 后台续杯：边缘到 GitHub 一次要 1-10 秒（且可能失败），
+  // 不能让用户等。每 4 分钟在后台刷新一次，缓存（5 分钟）几乎永远是热的，
+  // 刷新失败也只会停在旧值上，下载链接不会因此断掉。
+  const warm = () =>
+    getRelease(true).catch((e) => console.error('[schat] 版本信息刷新失败（沿用旧值）：' + e.message))
+  warm()
+  setInterval(warm, 4 * 60 * 1000).unref()
 })

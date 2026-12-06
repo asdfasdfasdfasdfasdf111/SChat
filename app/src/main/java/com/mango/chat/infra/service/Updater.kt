@@ -55,6 +55,66 @@ object Updater {
         }
     }.getOrDefault(0)
 
+    // ---- 更新源：三处兜底 --------------------------------------------------
+    // ① 老站 touch.php（已在线，最稳）  ② 新站 /api（腾讯云，函数读 GitHub）
+    // ③ GitHub Release 直连（国外网络可用）
+    // 每个源返回同一份数据，谁先通就用谁；下载 URL 一律由服务端给，客户端不硬编码。
+    private const val NEW_BASE = "https://schat.app.workbuddy.host"
+    private const val GH_LATEST =
+        "https://api.github.com/repos/asdfasdfasdfasdfasdf111/SChat/releases/latest"
+
+    private suspend fun fromUrl(url: String, headers: Map<String, String> = emptyMap()): Release? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 6000; readTimeout = 8000
+                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                }
+                val body = try {
+                    if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().readText()
+                } finally { c.disconnect() }
+                if (body.isNullOrBlank()) return@runCatching null
+                val o = JSONObject(body)
+                val code = o.optInt("versionCode", 0)
+                val u = o.optString("url")
+                if (code <= 0 || u.isBlank()) return@runCatching null
+                val abs = if (u.startsWith("http")) u else NEW_BASE.trimEnd('/') + "/" + u.trimStart('/')
+                Release(code, o.optString("versionName"), abs, o.optLong("size"), o.optString("notes"))
+            }.getOrNull()
+        }
+
+    /** GitHub Release：versionCode 从发布说明里的 versionCode=NN 读（CI 写入）。 */
+    private suspend fun fromGitHub(): Release? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = (java.net.URL(GH_LATEST).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 6000; readTimeout = 8000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "SChat-Updater")
+            }
+            val body = try {
+                if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().readText()
+            } finally { c.disconnect() } ?: return@runCatching null
+            val root = JSONObject(body)
+            val notes = root.optString("body")
+            val code = Regex("versionCode\\s*=\\s*(\\d+)").find(notes)?.groupValues?.get(1)?.toIntOrNull()
+                ?: return@runCatching null
+            val assets = root.optJSONArray("assets") ?: return@runCatching null
+            for (i in 0 until assets.length()) {
+                val a = assets.optJSONObject(i) ?: continue
+                if (a.optString("name") == "SChat.apk") {
+                    return@runCatching Release(
+                        code = code,
+                        name = root.optString("tag_name").removePrefix("v"),
+                        url = a.optString("browser_download_url"),
+                        size = a.optLong("size"),
+                        notes = notes.lineSequence().firstOrNull { it.isNotBlank() } ?: "",
+                    )
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
     /** 服务端没配 version 接口时返回 null —— 不是错误，就是没有更新。 */
     suspend fun check(): Release? {
         // 优先用 boot 顺路带回来的版本信息：这台主机每个请求要 1 秒多，
@@ -64,19 +124,21 @@ object Updater {
                 return Release(r.code, r.name, r.url, r.size, r.notes)
             }
         }
-        val body = HPlus.call("GET", ChatApi.action("version"), null)
-        if (body.isBlank()) return null
-        val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        val code = o.optInt("versionCode", 0)
-        val url = o.optString("url")
-        if (code <= 0 || url.isBlank()) return null
-        return Release(
-            code = code,
-            name = o.optString("versionName"),
-            url = url,
-            size = o.optLong("size"),
-            notes = o.optString("notes"),
-        )
+        // ① 老站（现网，已验证可用，且请求体最小）
+        run {
+            val body = HPlus.call("GET", ChatApi.action("version"), null)
+            val o = runCatching { JSONObject(body) }.getOrNull()
+            val code = o?.optInt("versionCode", 0) ?: 0
+            val url = o?.optString("url") ?: ""
+            if (code > 0 && url.isNotBlank()) {
+                return Release(code, o!!.optString("versionName"), url,
+                    o.optLong("size"), o.optString("notes"))
+            }
+        }
+        // ② 新站（腾讯云）  ③ GitHub 直连
+        fromUrl("$NEW_BASE/api?action=version")?.let { return it }
+        fromGitHub()?.let { return it }
+        return null
     }
 
     suspend fun download(
@@ -91,7 +153,9 @@ object Updater {
         }
 
         ChatApi.endpoint()   // 先 ping 一次，把 __test cookie 弄热；静态文件也要过这道门
-        val source = HPlus.base + "/" + release.url.trimStart('/')
+        // url 可能是绝对地址（GitHub / 新站），也可能还是相对路径（老站）
+        val source = if (release.url.startsWith("http")) release.url
+                     else HPlus.base + "/" + release.url.trimStart('/')
 
         val probe = probe(source)
         android.util.Log.d("SChatUpdate", "range probe: 206=${probe.second} total=${probe.first} expect=${release.size}")

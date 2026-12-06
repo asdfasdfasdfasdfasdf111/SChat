@@ -446,10 +446,18 @@ jobs:
           cp "$(ls arts/android/*.apk | head -1)" SChat.apk
           ls -l SChat-WP.zip SChat-Setup.exe SChat.apk
 
+      - name: 读 versionCode
+        id: ver
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "code=$(grep -oE 'versionCode *= *[0-9]+' app/build.gradle.kts | grep -oE '[0-9]+' | head -1)" >> "$GITHUB_OUTPUT"
+
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body: |
+            versionCode=${{ steps.ver.outputs.code }}
+            安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。
           files: |
             SChat整合包.zip
             SChat-WP.zip

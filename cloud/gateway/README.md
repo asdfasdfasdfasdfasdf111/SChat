@@ -8,6 +8,18 @@
 线上：`https://schat.app.workbuddy.host/api`
 （与该应用的云数据面同域；平台按路径把 `/.cloud/*` 分给云网关、其余交给本服务 —— 已实测两边同时可用。）
 
+## 两条可直接跑的验证命令
+
+```bash
+# 版本（六键）
+curl 'https://schat.app.workbuddy.host/api?action=version&sharecode=XCKN4N4XCB'
+
+# 安装包响应头（Content-Length / Content-Disposition / Accept-Ranges）
+curl -sI 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB'
+```
+
+`sharecode` 带一次就会下发 30 天有效的 `__wb_rsc` cookie，之后可省（见下文「分享口令」）。
+
 ## 一句话清单（客户端逐字段比对用）
 
 **`/api?action=boot` 恒返回 11 个顶层键**，一个都不能少：
@@ -24,21 +36,22 @@
 | `remarks` | 备注映射 `{"2": "老李"}`，键是对方 id 的字符串 |
 | `blocks` | 我拉黑的 id 数组 `[3]`，客户端读的是这个 |
 | `blocked` | 与 `blocks` **同内容**，兼容旧调用 |
-| `release` | 版本与安装包 `{versionCode, versionName, url, size, notes}` |
+| `release` | 版本与安装包 `{versionCode, versionName, url, size, sha256, notes}`。**库函数里原本写死 52/Beta 3.3，网关转发时用 GitHub 那份缓存覆写**，保证与 `action=version` 一致（缓存未热时原样透传，不阻断 boot） |
 
 **静态页只有两个：**
 
 | 页面 | 用途 |
 |---|---|
-| `/dl` | 下载页：显示版本号与包大小，按钮走 `/api?action=apk`（302 到旧站托管，迁 Storage 后改直链即可，页面不用动） |
+| `/dl` | 下载页：显示版本号、包大小与 SHA-256（读 `/api?action=version`），按钮指向 `/dl/SChat.apk` |
 | `/reg` | 注册占位页：说明注册在客户端内完成；路径保留，将来接 Auth 时原地换成真表单 |
 
-## 路径（只有这三个，别加）
+## 路径（只有这四个，别加）
 
 | 路径 | 用途 |
 |---|---|
 | `/api` | 全部接口，`/api?action=boot` 与 `/api/boot` 两种写法都认 |
 | `/dl` / `/reg` | 见上表 |
+| `/dl/SChat.apk` | 安装包直链：流式转发 GitHub Release 资产，公开（不要 token） |
 | 其它 | 一律 404 JSON `{"error":"未开放"}`，**根路径不挂任何东西** |
 
 ### `/api` 支持的动作
@@ -48,9 +61,51 @@
 | `boot` | `/rpc/boot?since=&token=` | |
 | `poll` | `/rpc/poll?since=&conv=&full=&token=` | `recalled` 恒存在 |
 | `recalls` | `/rpc/recalls?conv=&token=` | 客户端 `ChatApi.kt:172` 单独调用 |
-| `version` / `apk` | 本地常量 / 302 | 不查库、不需要 token |
+| `version` | GitHub Release（缓存 5 分钟） | 不查库、不要 token；见下节 |
+| `apk` | 302 到 `/dl/SChat.apk` | 不查库、不要 token |
 | `ping` | `{"ok":true}` | 探活 |
 | 其他 | `{"error":"暂未实现：…"}` HTTP 200 | 让客户端降级而不是卡住 |
+
+## 更新服务：版本真源在 GitHub，不在数据库
+
+**`GET /api?action=version`** 恒返回六个键，顺序固定：
+
+```json
+{"versionCode":64,"versionName":"Beta 4.5","url":"/dl/SChat.apk",
+ "size":2274203,"sha256":"b50515e6…fd94","notes":""}
+```
+
+| 键 | 来源 |
+|---|---|
+| `versionCode` / `versionName` | `latest` 这个 tag 处的 `app/build.gradle.kts`（Release 元数据里没有） |
+| `size` / `sha256` | 资产 `SChat.apk` 的 `size` 与 `digest`（GitHub 直接给，不用整包下载） |
+| `notes` | Release body（空则 `""`） |
+| `url` | 恒为本站 `/dl/SChat.apk`（相对路径） |
+
+缓存：内存 5 分钟，**每 4 分钟后台刷新一次**（启动时预热），刷新失败沿用旧值并打日志。
+响应头 `x-schat-release-cache: hit|miss|stale` 可看命中情况。
+
+**`GET/HEAD /dl/SChat.apk`**：边收边发（`stream.pipeline`，不整包进内存），
+带 `Content-Length`、`Content-Type: application/vnd.android.package-archive`、
+`Content-Disposition: attachment; filename="SChat.apk"`、`Accept-Ranges: bytes`。
+`Range` 请求透传，返回 206 + `Content-Range`。
+
+两个路径都不需要 token，只需过平台那道 sharecode 门（或它下发的 `__wb_rsc` cookie）。
+
+### 三个必须记住的坑（都已经踩过）
+
+1. **不要用 `browser_download_url`**：那条走 `github.com`，本机和边缘都可能直连不通，
+   表现是下载卡到 30 秒超时。改用 API 资产端点（`/releases/assets/<id>` + `Accept: application/octet-stream`），
+   302 直接落到 `release-assets.githubusercontent.com`。
+2. **不要用 `raw.githubusercontent.com` 读 gradle**：本机通、边缘不通，
+   表现是 `versionCode` 退化成 `0`（客户端因此不会提示更新）。改走 `api.github.com/contents`（base64）。
+3. **握手会被间歇重置**：边缘到 `api.github.com` 约一半请求在 ~10 秒后 TLS 断开。
+   所以有：keep-alive 连接池、最多 3 次重试、以及**把 302 出来的签名直链缓存下来**
+   （约 1 小时有效，下载直接打 CDN，绕开 `api.github.com`）。
+   实测效果：连续 10 次 Range 请求 10/10 成功（改之前 5 次里有 3 次 502）。
+
+匿名调用 `api.github.com` 限 60 次/小时/IP；缓存 + 后台刷新后约 36 次/小时，
+需要余量就设 `SCHAT_GH_TOKEN`（只加 `Authorization`，不外泄）。
 
 token 三来源，优先级：query `token` → 请求头 `X-SChat-Token` → cookie `schat_token`/`PHPSESSID`。
 
@@ -101,3 +156,5 @@ SCHAT_CLOUD_KEY=… PORT=3000 node server.js
 - `/api/boot` 路径写法 → 200；token 放 `X-SChat-Token` 可用；无 token → `{"error":"请先登录"}`
 - `/` → 平台 403 门（未被本服务接管）；`/dl`、`/reg` 带 cookie → 200
 - `/.cloud/database/rest/rpc/boot` 仍 200 —— 数据面未被整段接管
+- `/api?action=version` → 六键齐全，`versionCode=64`、`sha256` 与 Release digest 一致，缓存命中 0.39s
+- `/dl/SChat.apk` → HEAD 200/`content-length: 2274203`；整包 0.62s、sha 与 digest 一致；Range 连测 10/10 得 206

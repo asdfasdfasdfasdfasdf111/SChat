@@ -9,12 +9,14 @@
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f7f9;
        font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#1b1f24}
-  .card{width:min(420px,calc(100vw - 40px));background:#fff;border:1px solid #e6e8eb;border-radius:16px;
+  .card{width:min(440px,calc(100vw - 40px));background:#fff;border:1px solid #e6e8eb;border-radius:16px;
         padding:28px;box-shadow:0 8px 28px rgba(20,26,38,.06)}
   h1{margin:0 0 4px;font-size:20px;letter-spacing:.2px}
   .sub{margin:0 0 20px;color:#6b7280;font-size:13px}
-  .meta{display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid #f0f1f3;font-size:14px}
-  .meta span:first-child{color:#6b7280}
+  .meta{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid #f0f1f3;font-size:14px}
+  .meta span:first-child{color:#6b7280;white-space:nowrap}
+  .meta strong{font-weight:600;text-align:right;word-break:break-all}
+  code{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#4b5563}
   a.btn{display:block;margin-top:18px;padding:12px 16px;text-align:center;border-radius:10px;
         background:#1b1f24;color:#fff;text-decoration:none;font-weight:600}
   a.btn:active{opacity:.85}
@@ -27,14 +29,15 @@
     <p class="sub">Android 客户端</p>
     <div class="meta"><span>版本</span><strong id="ver">—</strong></div>
     <div class="meta"><span>大小</span><strong id="size">—</strong></div>
-    <a class="btn" href="/api?action=apk" id="dl">下载安装包</a>
-    <p class="note">安装包暂由旧站托管，点击后跳转。迁入云存储后会换成直链，页面不用改。</p>
+    <div class="meta"><span>SHA-256</span><strong><code id="sha">—</code></strong></div>
+    <a class="btn" href="/dl/SChat.apk" id="dl">下载安装包</a>
+    <p class="note">安装包由 GitHub Release 直供，经本站流式转发；版本信息 5 分钟同步一次。下载后可用上面的 SHA-256 校验完整性。</p>
   </main>
 <script>
-  fetch('/api?action=version').then(r => r.json()).then(v => {
+  fetch('/api?action=version').then(function (r) { return r.json() }).then(function (v) {
     document.getElementById('ver').textContent = v.versionName + ' (' + v.versionCode + ')'
-    var mb = (v.size / 1048576).toFixed(1)
-    document.getElementById('size').textContent = mb + ' MB'
+    document.getElementById('size').textContent = (v.size / 1048576).toFixed(2) + ' MB'
+    document.getElementById('sha').textContent = v.sha256 || '—'
   }).catch(function () {})
 </script>
 </body>
