@@ -206,6 +206,9 @@ Accept: application/octet-stream
 // 自动更新：客户端拿版本号和自己比，有新的就弹窗下载。不需要登录。
 // 线上 APK 的文件名（放 backend/uploads/attachments/）。发版时只改这一行。
 $APK_FILE = 'SChat.apk.bin';
+// 更新源：新站（腾讯云）流式转发 GitHub Release。sharecode 是平台分享口令门，
+// 写在这里是服务端配置——换码只改这一行，不进 APK。
+$APK_URL = 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB';
 $WIN_FILE = 'SChat-Setup.exe.bin';   // Windows 安装程序（Win10/11）；文件名里不能带 .exe，主机侧会被清掉
 
 // 扫码落地页：一码两用。手机给安卓包，电脑给 Windows 安装程序。
@@ -449,8 +452,8 @@ if ($action === 'version') {
     json_out([
         'versionCode' => 65,
         'versionName' => 'Beta 4.6',
-        'url'         => 'backend/uploads/attachments/' . $APK_FILE,
-        'size'        => 2275371,
+        'url'         => $APK_URL,   // 新站（绝对地址 + sharecode）：≤4.5 的客户端点更新会下新站的包
+        'size'        => 2275363,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
