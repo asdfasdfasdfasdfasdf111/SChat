@@ -381,6 +381,8 @@ private fun LoginGate(
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         ChatService.start(context)
+        // 先拉远程开关（sharecode 等），失败就静默跳过；不阻塞任何现有流程
+        runCatching { com.mango.chat.infra.net.HPlus.loadRemoteConfig() }
         // 立刻问一次版本（action=version 不需要登录态）。
         // 以前这里先等 boot 落地才查，结果是「没登录的旧版用户永远看不到更新弹窗」。
         val release = Updater.check() ?: return@LaunchedEffect

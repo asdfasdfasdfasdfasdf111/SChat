@@ -34,6 +34,18 @@ object HPlus {
     @Volatile
     var base: String = PROD
 
+    /** 新站（腾讯云）。base 切过去之前先把它留在这里，便于 A/B 与回滚。 */
+    const val NEW_STATION = "https://schat.app.workbuddy.host"
+
+    /**
+     * 平台分享口令门的口令。为空则完全按老站逻辑走，不受影响。
+     * 由远程配置下发（改配置文件即可换码，不必发版），绝不写死进包。
+     */
+    @Volatile var shareCode: String = ""
+
+    /** 会话 token：新站数据面用它认人（老站仍走 cookie，两者并存不冲突）。 */
+    @Volatile var sessionToken: String = ""
+
     private val cookies = linkedMapOf<String, String>()
 
     private const val PREF = "schat_session"
@@ -259,6 +271,26 @@ object HPlus {
      * 端点探测（详见 ChatApi.endpoint）用它：探测只是确认「哪个文件在跑」，
      * 走候选里的死路径时不该按正常请求的 15s×3 硬等 —— 那会让冷启动卡住 45 秒。
      */
+    /**
+     * 远程开关：从 GitHub 上的一个静态 JSON 读 sharecode / 新站地址。
+     * 好处是换口令、切域名都不用重新打包（APK 是公开分发的，写死等于把口令公开且无法回收）。
+     * 读不到就保持默认，不影响任何现有功能。
+     */
+    suspend fun loadRemoteConfig() = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://raw.githubusercontent.com/asdfasdfasdfasdfasdf111/SChat/main/config/client.json"
+            val c = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000; readTimeout = 6000
+                setRequestProperty("User-Agent", "SChat/1.0")
+            }
+            val body = try {
+                if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().readText()
+            } finally { c.disconnect() } ?: return@runCatching
+            val o = JSONObject(body)
+            o.optString("shareCode").takeIf { it.isNotBlank() }?.let { shareCode = it }
+        }
+    }
+
     internal suspend fun call(method: String, path: String, body: String?, timeoutMs: Int = 0): String =
         withContext(Dispatchers.IO) {
             val maxAttempts = if (timeoutMs > 0) 1 else 3
@@ -276,6 +308,16 @@ object HPlus {
                     setRequestProperty("User-Agent", "SChat/1.0 (Android)")
                     // 告诉服务端「这个请求来自聊天客户端，不是论坛网页」——验证码邮件要分开写
                     setRequestProperty("X-Client", "schat")
+                    // 新站数据面靠这个头认人；老站忽略它，无害
+                    if (sessionToken.isNotEmpty()) setRequestProperty("X-SChat-Token", sessionToken)
+                    // 分享口令门：只在配置了口令、且还没拿到 __wb_rsc 时补一次
+                    if (shareCode.isNotEmpty() && base.startsWith(NEW_STATION) &&
+                        !retryPath.contains("sharecode=") &&
+                        synchronized(cookies) { !cookies.containsKey("__wb_rsc") }
+                    ) {
+                        retryPath = retryPath + (if (retryPath.contains("?")) "&" else "?") +
+                            "sharecode=" + shareCode
+                    }
                     // 挑战页那一次请求的 body 服务器不会读；若复用这条 keep-alive 连接，
                     // 第二个请求会被 openresty 判 400（残留请求体）。每次都用新连接。
                     setRequestProperty("Connection", "close")

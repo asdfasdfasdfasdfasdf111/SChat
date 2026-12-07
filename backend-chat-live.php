@@ -450,10 +450,10 @@ if ($action === 'version') {
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
     json_out([
-        'versionCode' => 65,
-        'versionName' => 'Beta 4.6',
+        'versionCode' => 66,
+        'versionName' => 'Beta 4.7',
         'url'         => $APK_URL,   // 新站（绝对地址 + sharecode）：≤4.5 的客户端点更新会下新站的包
-        'size'        => 2275363,
+        'size'        => 2276064,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
