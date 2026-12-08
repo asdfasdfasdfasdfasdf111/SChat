@@ -453,7 +453,7 @@ if ($action === 'version') {
         'versionCode' => 66,
         'versionName' => 'Beta 4.7',
         'url'         => $APK_URL,   // 新站（绝对地址 + sharecode）：≤4.5 的客户端点更新会下新站的包
-        'size'        => 2276064,
+        'size'        => 2275979,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
@@ -1313,6 +1313,23 @@ if ($action === 'upload') {
     json_out(['ok' => true, 'path' => $rel, 'size' => (int) $f['size'], 'dedup' => false, 'hash' => $hash]);
 }
 
+// 接收方取完文件后调一次：立刻删掉服务器上的副本，语义变成"取完即删"。
+// 老客户端不调也没事，12 小时的兜底清理照样会删。
+if ($action === 'blob_done') {
+    $d = get_input();
+    $hash = preg_replace('/[^a-f0-9]/', '', strtolower((string) ($d['hash'] ?? '')));
+    if (strlen($hash) < 16) json_out(['error' => 'bad hash'], 400);
+    $st = $pdo->prepare('SELECT path FROM chat_blobs WHERE hash LIKE CONCAT(?, "%") LIMIT 1');
+    $st->execute([$hash]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if ($row) {
+        $f = __DIR__ . '/' . ltrim($row['path'], '/');
+        if (is_file($f)) @unlink($f);
+        $pdo->prepare('DELETE FROM chat_blobs WHERE path = ?')->execute([$row['path']]);
+    }
+    json_out(['ok' => true]);
+}
+
 // 会话背景：单聊谁都能改，群聊只有群主能改；bg 存 "#RRGGBB" 或图片相对路径
 if ($action === 'setbg') {
     $d = get_input();
@@ -1545,7 +1562,7 @@ if ($action === 'seeds') {
 // ---- 存储回收：文件留 5 天，块留 20 分钟 ----
 if (mt_rand(1, 40) === 1) {
     try {
-        $dead = $pdo->query("SELECT hash, path FROM chat_blobs WHERE created_at < (NOW() - INTERVAL 5 DAY) LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        $dead = $pdo->query("SELECT hash, path FROM chat_blobs WHERE created_at < (NOW() - INTERVAL 12 HOUR) LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
         foreach ($dead as $d) {
             $f = __DIR__ . '/' . ltrim($d['path'], '/');
             if (is_file($f)) @unlink($f);
