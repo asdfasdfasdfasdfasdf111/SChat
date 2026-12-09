@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Deployment xmlns="http://schemas.microsoft.com/windowsphone/2014/deployment" AppPlatformVersion="8.1">
+  <DefaultLanguage xmlns="" code="zh-CN" />
+  <App xmlns="" ProductID="{A7C5F120-6B44-4E1D-9C33-8F0D2B41E5A1}"
+       Title="SChat" RuntimeType="Silverlight" Version="4.7.0.0" Genre="apps.normal"
+       Author="SChat" Description="聊天，本该这么轻。" Publisher="SChat"
+       PublisherID="{B8D6E231-7C55-4F2E-AD44-9A1E3C52F6B2}">
+    <IconPath IsRelative="true" IsResource="false">Assets\ApplicationIcon.png</IconPath>
+    <Capabilities>
+      <Capability Name="ID_CAP_NETWORKING" />
+      <Capability Name="ID_CAP_WEBBROWSERCOMPONENT" />
+    </Capabilities>
+    <Tasks>
+      <DefaultTask Name="_default" NavigationPage="MainPage.xaml" />
+    </Tasks>
+    <Tokens>
+      <PrimaryToken TokenID="SChatToken" TaskName="_default">
+        <TemplateFlip>
+          <SmallImageURI IsRelative="true" IsResource="false">Assets\FlipCycleTileSmall.png</SmallImageURI>
+          <Count>0</Count>
+          <BackgroundImageURI IsRelative="true" IsResource="false">Assets\FlipCycleTileMedium.png</BackgroundImageURI>
+          <Title>SChat</Title>
+          <BackContent></BackContent>
+          <BackBackgroundImageURI IsRelative="true" IsResource="false"></BackBackgroundImageURI>
+          <BackTitle></BackTitle>
+          <LargeBackgroundImageURI IsRelative="true" IsResource="false">Assets\FlipCycleTileLarge.png</LargeBackgroundImageURI>
+          <LargeBackContent></LargeBackContent>
+          <LargeBackBackgroundImageURI IsRelative="true" IsResource="false"></LargeBackBackgroundImageURI>
+        </TemplateFlip>
+      </PrimaryToken>
+    </Tokens>
+    <ScreenResolution Name="ID_RESOLUTION_WVGA" />
+    <ScreenResolution Name="ID_RESOLUTION_WXGA" />
+    <ScreenResolution Name="ID_RESOLUTION_HD720P" />
+  </App>
+</Deployment>

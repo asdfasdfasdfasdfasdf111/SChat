@@ -1,0 +1,51 @@
+<phone:PhoneApplicationPage
+    x:Class="SChat.WP81.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:phone="clr-namespace:Microsoft.Phone.Controls;assembly=Microsoft.Phone"
+    FontFamily="{StaticResource PhoneFontFamilyNormal}"
+    Background="{StaticResource WpBg}"
+    SupportedOrientations="Portrait"
+    shell:SystemTray.IsVisible="False">
+  <Grid Margin="18,30,18,0">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0">
+      <TextBlock Text="SChat" FontSize="56" FontWeight="Light" Foreground="{StaticResource WpFg}" />
+      <TextBlock Text="聊天，本该这么轻。" FontSize="16" Foreground="{StaticResource WpSub}" Margin="0,-6,0,0"/>
+      <TextBlock x:Name="StatusText" Text="未连接" FontSize="13" Margin="0,10,0,0"
+                 Foreground="{StaticResource WpAccent}" TextWrapping="Wrap"/>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Margin="0,24,0,0">
+      <TextBox x:Name="UserBox" Height="72" InputScope="EmailSmtpAddress"
+               BorderBrush="{StaticResource WpSub}" Foreground="{StaticResource WpFg}"/>
+      <TextBlock Text="账号" FontSize="12" Foreground="{StaticResource WpSub}" Margin="8,-4,0,8"/>
+      <PasswordBox x:Name="PassBox" Height="72" Foreground="{StaticResource WpFg}"/>
+      <TextBlock Text="密码" FontSize="12" Foreground="{StaticResource WpSub}" Margin="8,-4,0,8"/>
+      <Button Content="登录" Height="72" HorizontalAlignment="Stretch" Margin="0,8,0,0"
+              Background="{StaticResource WpAccent}" Foreground="Black" Click="OnLogin"/>
+    </StackPanel>
+
+    <ListBox x:Name="ChatList" Grid.Row="2" Margin="0,18,0,0"
+             Background="Transparent" BorderThickness="0">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <StackPanel Margin="0,10,0,10">
+            <TextBlock Text="{Binding Title}" FontSize="20" Foreground="{StaticResource WpFg}"/>
+            <TextBlock Text="{Binding Preview}" FontSize="14" Foreground="{StaticResource WpSub}"
+                       TextTrimming="WordEllipsis"/>
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <TextBlock Grid.Row="3" Text="WP8.1 客户端 · 与安卓/Windows 同一后端" FontSize="11"
+               Foreground="{StaticResource WpSub}" Margin="0,6,0,14"/>
+  </Grid>
+</phone:PhoneApplicationPage>
