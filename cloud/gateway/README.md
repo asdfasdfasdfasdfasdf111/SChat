@@ -120,6 +120,44 @@ UPDATE users SET pass_hash = '' WHERE username = 'amani';   -- 演示哈希 h_de
 DELETE FROM sessions WHERE token NOT LIKE 'tok_%';         -- 联调签出来的 token
 ```
 
+## 批量导入（`008_import_bulk.sql`）
+
+老库导出 → 新库，一个函数一次事务：`import_bulk(payload jsonb, import_key text)`。
+硬错误（外键、CHECK、类型）整批回滚；脏值（`'0000-00-00'`、字符串型数字）走容错版
+`schat_big` / `schat_ts` 降级成 `NULL`，不拖垮整批。
+
+| 对象 | 作用 |
+|---|---|
+| `conv_map(old_id PK, new_id UNIQUE)` | 老会话 id → 新会话 id |
+| `schat_secret(name, val_hash)` | 存 sha256，明文口令不进库、不进仓库 |
+| `msgs.import_quote` | 迁移期存旧引用消息的 **seq**，回填完 `quote_id` 就没用了 |
+| `import_bulk(payload, import_key)` | 主函数，`EXECUTE` 只给 `anon` |
+
+payload 五个数组，键都可缺省：`users / convs / members / msgs / remarks / friends`。
+
+```bash
+curl -X POST 'https://schat.app.workbuddy.host/.cloud/database/rest/rpc/import_bulk' \
+  -H "x-wb-webapp-access-key: $SCHAT_CLOUD_KEY" \
+  -H 'content-type: application/json' \
+  -d "{\"import_key\":\"$(cat ~/.schat_import_key)\",\"payload\":$(cat dump.json)}"
+# → {"ok":true,"users":2,"convs":1,"members":2,"msgs":2,"remarks":1,"friends":1,"quotes":1,"warnings":[]}
+```
+
+**幂等**：用户/会话靠 `user_map` / `conv_map` 短路，成员/好友靠 `ON CONFLICT DO NOTHING`，
+消息靠 `msgs_conv_seq(conv_id, seq)`，备注靠 `DO UPDATE ... WHERE name IS DISTINCT FROM`。
+同一份 payload 跑第二遍，所有计数都是 `0`，行数一个不变。计数就是「本次真写进去的行数」。
+
+**`quote_id` 填旧库同一会话内的 `seq`**，不是旧库的消息主键：payload 里没有旧消息 id，
+只有 seq 能表达引用关系。回填分两步（先按 0 插、再按 `(conv_id, seq)` 更新），
+所以引用可以指向同一批里更靠后的消息。
+
+`members` 的计数含「会话主人兜底」那几行：老导出里 owner 有时不在 members 里，
+缺了他 `boot` 就看不到这个会话，函数会补一条 `role='owner'` 的 membership。
+
+口令：`~/.schat_import_key`（600，只在本机与老站配置里）；库里只有它的 sha256。
+换口令 = `UPDATE schat_secret SET val_hash = ... WHERE name = 'import_bulk';`
+
+
 
 ## 更新服务：版本真源在 GitHub，不在数据库
 

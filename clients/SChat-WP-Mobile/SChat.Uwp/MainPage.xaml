@@ -1,0 +1,39 @@
+<Page
+    x:Class="SChat.Uwp.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WpBg}"
+    RequestedTheme="Dark">
+  <Grid Padding="18,26,18,0">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0">
+      <TextBlock Text="SChat" FontSize="44" FontWeight="Light"
+                 Foreground="{StaticResource WpFg}" CharacterSpacing="-20"/>
+      <TextBlock Text="聊天，本该这么轻。" FontSize="15"
+                 Foreground="{StaticResource WpSub}" Margin="0,2,0,0"/>
+      <TextBlock x:Name="StatusText" FontSize="12" Margin="0,10,0,0"
+                 Foreground="{StaticResource WpAccent}" Text="未连接"/>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Margin="0,22,0,0" Spacing="8">
+      <TextBox x:Name="UserBox" PlaceholderText="账号" />
+      <PasswordBox x:Name="PassBox" PlaceholderText="密码" />
+      <Button x:Name="LoginBtn" Content="登录" HorizontalAlignment="Stretch"
+              Background="{StaticResource WpAccent}" Foreground="Black"
+              Click="OnLogin" />
+    </StackPanel>
+
+    <ListView x:Name="ChatList" Grid.Row="2" Margin="0,18,0,0"
+              SelectionMode="None" />
+
+    <TextBlock Grid.Row="3" FontSize="11" Margin="0,8,0,10"
+               Foreground="{StaticResource WpSub}"
+               Text="Win10 Mobile 客户端 · 与安卓/Windows 同一后端" />
+  </Grid>
+</Page>

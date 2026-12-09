@@ -1,0 +1,12 @@
+<Application
+    x:Class="SChat.Uwp.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedTheme="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="WpBg" Color="#000000" />
+    <SolidColorBrush x:Key="WpFg" Color="#F5F5F7" />
+    <SolidColorBrush x:Key="WpSub" Color="#86868B" />
+    <SolidColorBrush x:Key="WpAccent" Color="#1BA1E2" />
+  </Application.Resources>
+</Application>

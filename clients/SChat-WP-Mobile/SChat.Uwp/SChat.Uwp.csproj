@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Windows 10 Mobile（WP10）客户端。
+    关键：这是一个 UWP 工程，不是 WinUI 3。
+      · MinVersion 10.0.14393 → Win10 Mobile 1607(红石1) 起就能装
+      · MaxVersionTested 10.0.19041 → 在 GitHub 托管 runner 上能编（旧 SDK 目标包不需要另装）
+      · 产物是 .appx（Win10M 不支持 .msix），架构 ARM / ARM64 / x86 / x64 全出
+    WP8/8.1 的 XAP 无法再构建（工具链已下架），能覆盖的最老手机是 Win10M 1607。
+  -->
+  <PropertyGroup>
+    <OutputType>AppContainerExe</OutputType>
+    <TargetFramework>uap10.0.19041</TargetFramework>
+    <TargetPlatformMinVersion>10.0.14393.0</TargetPlatformMinVersion>
+    <TargetPlatformVersion>10.0.19041.0</TargetPlatformVersion>
+    <RootNamespace>SChat.Uwp</RootNamespace>
+    <AssemblyName>SChat</AssemblyName>
+    <ApplicationId>com.mango.chat.wm</ApplicationId>
+    <ApplicationDisplayVersion>4.7.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>66</ApplicationVersion>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <AppxAutoIncrementPackageRevision>false</AppxAutoIncrementPackageRevision>
+    <AppxBundle>Always</AppxBundle>
+    <AppxBundlePlatforms>arm;arm64;x86;x64</AppxBundlePlatforms>
+    <RuntimeIdentifiers>win-arm;win-arm64;win-x86;win-x64</RuntimeIdentifiers>
+    <UseWinUI>false</UseWinUI>
+    <EnableDefaultXamlItems>true</EnableDefaultXamlItems>
+    <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETCore.UniversalWindowsPlatform" Version="6.2.14" />
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="App.xaml" />
+    <Page Include="MainPage.xaml" />
+  </ItemGroup>
+</Project>

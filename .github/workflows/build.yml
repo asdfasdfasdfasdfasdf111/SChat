@@ -245,6 +245,55 @@ jobs:
           name: windows-wp
           path: out/pkg
 
+  windows-wm:
+    # Windows 10 Mobile（WP10）客户端：UWP → .appx（ARM/ARM64/x86/x64）
+    # 和 windows-wp（WinUI 3 桌面版）是两个不同的东西，别混。
+    needs: changes
+    if: always()
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: 检查 UWP 构建目标是否可用
+        shell: pwsh
+        run: |
+          $p = "C:\Program Files (x86)\MSBuild\Microsoft\VisualStudio\v17.0\Appx\Microsoft.Build.AppxPackage.dll"
+          if (Test-Path $p) { Write-Host "Appx 目标存在: $p" }
+          else { Write-Host "::warning::没找到 Appx 构建目标，下面这一步大概率失败" }
+
+      - name: Build UWP (.appx bundle)
+        shell: pwsh
+        run: |
+          $proj = "clients/SChat-WP-Mobile/SChat.Uwp/SChat.Uwp.csproj"
+          if (-not (Test-Path $proj)) { Write-Host "没有 UWP 工程，跳过"; exit 0 }
+          msbuild $proj /restore `
+            /p:Configuration=Release `
+            /p:AppxBundle=Always `
+            /p:AppxBundlePlatforms="arm;arm64;x86;x64" `
+            /p:AppxPackageSigningEnabled=false `
+            /p:GenerateAppxPackageOnBuild=true `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /v:minimal
+
+      - name: 收集 appx
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/wm | Out-Null
+          Get-ChildItem -Recurse -Include *.appx,*.appxbundle,*.msix,*.msixbundle |
+            Where-Object { $_.FullName -match 'AppPackages' } |
+            ForEach-Object { Copy-Item $_.FullName out/wm -Force; Write-Host $_.Name, $_.Length }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SChat-WM
+          path: out/wm/*
+          if-no-files-found: warn
+
+
   windows-win7:
     needs: changes
     if: needs.changes.outputs.win7 == 'true'

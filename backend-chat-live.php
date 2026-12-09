@@ -209,6 +209,11 @@ $APK_FILE = 'SChat.apk.bin';
 // 更新源：新站（腾讯云）流式转发 GitHub Release。sharecode 是平台分享口令门，
 // 写在这里是服务端配置——换码只改这一行，不进 APK。
 $APK_URL = 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB';
+// 版本号的**唯一来源**：version 接口和扫码下载页都读这两个变量，改一处即可。
+$VER_CODE = 66;
+$VER_NAME = 'Beta 4.7';
+// 包体大小按磁盘实际文件算，永远不会和真实文件不同步（以前手写数字差 8 字节就白下 2.2MB）。
+$APK_BYTES = @filesize(__DIR__ . '/backend/uploads/attachments/' . $APK_FILE) ?: 0;
 $WIN_FILE = 'SChat-Setup.exe.bin';   // Windows 安装程序（Win10/11）；文件名里不能带 .exe，主机侧会被清掉
 
 // 扫码落地页：一码两用。手机给安卓包，电脑给 Windows 安装程序。
@@ -259,8 +264,9 @@ if ($action === 'dl') {
   <p class="eyebrow">WP7 – WP10 · ANDROID</p>
   <h1>SChat</h1>
   <p class="sub">聊天，本该这么轻。</p>
+  <p style="margin-top:10px;font-size:13px;color:#86868b;letter-spacing:.02em">当前版本 <?= htmlspecialchars($VER_NAME) ?>（<?= (int) $VER_CODE ?>）</p>
 
-  <div class="spec"><b>2 MB</b><span>别人装 2000 MB</span></div>
+  <div class="spec"><b><?= $APK_BYTES > 0 ? number_format($APK_BYTES / 1048576, 1) . ' MB' : '2 MB' ?></b><span>别人装 2000 MB</span></div>
 
   <h2>下载</h2>
 
@@ -270,7 +276,7 @@ if ($action === 'dl') {
       <div class="t">安卓版<span class="tag">推荐</span></div>
       <div class="s">Android 5.0 及以上 · APK</div>
     </div>
-    <a class="btn" href="touch.php?action=apk">下载</a>
+    <a class="btn" href="<?= htmlspecialchars($APK_URL) ?>">下载</a>
   </div>
 
   <div class="row" id="r-w">
@@ -450,10 +456,10 @@ if ($action === 'version') {
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
     json_out([
-        'versionCode' => 66,
-        'versionName' => 'Beta 4.7',
+        'versionCode' => $VER_CODE,
+        'versionName' => $VER_NAME,
         'url'         => $APK_URL,   // 新站（绝对地址 + sharecode）：≤4.5 的客户端点更新会下新站的包
-        'size'        => 2275979,
+        'size'        => $APK_BYTES,
         'wpCode'      => (int) $wp['code'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
