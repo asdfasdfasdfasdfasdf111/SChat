@@ -87,3 +87,5 @@ UWP 有、WinUI 3 没带过来），所以「照 WP 做」只指这一个观感�
 > 顺带澄清：Android 端用的 `metro-1.0.1.aar`（`com.metrocompose`）是 **Jetpack Compose**
 > 的组件库，和这个工程**一行代码关系都没有**。Android 和 Windows 是两个独立工程，
 > 共享的只有后端接口 + `ui/screens.json` 里的样式数字。
+
+<!-- build trigger 2026-12-09: WP 客户端走 GitHub Actions 重新打包，产物 SChat-WP.zip（WinUI 3，win-x64 自包含） -->

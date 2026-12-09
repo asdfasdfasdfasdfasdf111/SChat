@@ -24,6 +24,9 @@ const PORT = Number(process.env.PORT || 3000)
 const UPSTREAM = process.env.SCHAT_UPSTREAM || 'https://schat.app.workbuddy.host'
 const RPC_PREFIX = '/.cloud/database/rest/rpc/'
 const KEY = process.env.SCHAT_CLOUD_KEY || ''
+// 迁移口令：auth_migrate 会建用户、会往 users.pass_hash 里写值，绝不能裸奔在公网。
+// 老站（PHP）调它时带这个头；APK 永远拿不到，也不需要。
+const MIGRATE_KEY = process.env.SCHAT_MIGRATE_KEY || ''
 
 const GITHUB_REPO = process.env.SCHAT_GH_REPO || 'asdfasdfasdfasdfasdf111/SChat'
 const GITHUB_TOKEN = process.env.SCHAT_GH_TOKEN || ''
@@ -38,10 +41,15 @@ if (!KEY) {
 }
 
 // action -> 上游函数名 + 允许透传的参数（顺序无关，只做白名单）
+// open=true 表示不要 session token（登录/迁移发生在拿到 token 之前）。
 const ROUTES = {
   boot: { fn: 'boot', args: ['since', 'token'] },
   poll: { fn: 'poll', args: ['since', 'conv', 'full', 'token'] },
   recalls: { fn: 'recalls', args: ['conv', 'token'] },
+  // 登录：只比对哈希，不签发 token，所以不需要 token。
+  auth_login: { fn: 'auth_login', args: ['username', 'pass_hash'], open: true, text: true },
+  // 迁移：建用户 + 写 user_map，必须带 X-SChat-Migrate-Key（见 handleAuthMigrate）。
+  auth_migrate: { fn: 'auth_migrate', args: ['username', 'old_uid', 'profile'], open: true, migrate: true },
 }
 
 const STATIC_DIR = path.join(__dirname, 'public')
@@ -116,6 +124,55 @@ function buildArgs(route, query, body, token) {
   }
   if (token) args.token = token
   return args
+}
+
+/**
+ * 文本参数版：username / pass_hash 是字符串，走不了 buildArgs 的数字白名单。
+ * 只接受白名单内的键，值长度设上限，避免被当成注入的搬运工。
+ */
+function buildTextArgs(route, query, body, token) {
+  const args = {}
+  for (const name of route.args) {
+    if (name === 'token') continue
+    let v = query.get(name)
+    if (v === null && body[name] !== undefined && body[name] !== null) v = String(body[name])
+    if (v === null || v === '') continue
+    args[name] = String(v).slice(0, 4000)
+  }
+  if (token) args.token = token
+  return args
+}
+
+/** POST 版：auth_migrate 的 profile 是 jsonb，放 body 里比塞 query 稳。 */
+function callUpstreamPost(fn, payload) {
+  const body = JSON.stringify(payload)
+  const url = new URL(UPSTREAM + RPC_PREFIX + fn)
+  const opts = {
+    method: 'POST',
+    headers: {
+      'x-wb-webapp-access-key': KEY,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'content-length': Buffer.byteLength(body),
+      'x-schat-hop': '1',
+    },
+    timeout: 20000,
+  }
+  return new Promise((resolve, reject) => {
+    const req = https.request(url, opts, (r) => {
+      const chunks = []
+      r.on('data', (c) => chunks.push(c))
+      r.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
+        if (r.statusCode >= 200 && r.statusCode < 300) return resolve(text)
+        reject(new Error(`上游 ${r.statusCode}: ${text.slice(0, 200)}`))
+      })
+    })
+    req.on('timeout', () => req.destroy(new Error('上游超时')))
+    req.on('error', reject)
+    req.write(body)
+    req.end()
+  })
 }
 
 function callUpstream(fn, args) {
@@ -576,6 +633,10 @@ async function handleApi(req, res, url) {
     return res.end()
   }
 
+  // 登录与迁移都发生在「还没有 session token」的时刻，所以必须排在 token 校验之前。
+  if (action === 'auth_login') return handleAuthLogin(req, res, url, body)
+  if (action === 'auth_migrate') return handleAuthMigrate(req, res, url, body)
+
   const route = ROUTES[action]
   if (!route) return json(res, 200, { error: '暂未实现：' + action, action, stage: 1 })
 
@@ -585,6 +646,66 @@ async function handleApi(req, res, url) {
   try {
     let text = await callUpstream(route.fn, buildArgs(route, url.searchParams, body, token))
     if (route.fn === 'boot') text = withFreshRelease(text)
+    return send(res, 200, text, 'application/json; charset=utf-8')
+  } catch (e) {
+    return json(res, 502, { error: '上游失败', detail: String(e.message || e).slice(0, 200) })
+  }
+}
+
+/**
+ * auth_login：用户名 + 老站那串哈希，命中返回 {user:{id,username}}。
+ * 参数缺失时和「没这个人」返回同一个形状 —— 不给枚举用户名的机会。
+ */
+async function handleAuthLogin(req, res, url, body) {
+  const args = buildTextArgs(ROUTES.auth_login, url.searchParams, body, '')
+  if (!args.username || !args.pass_hash) return json(res, 200, { error: 'user_not_found' })
+
+  try {
+    const text = await callUpstream('auth_login', args)
+    return send(res, 200, text, 'application/json; charset=utf-8')
+  } catch (e) {
+    return json(res, 502, { error: '上游失败', detail: String(e.message || e).slice(0, 200) })
+  }
+}
+
+/**
+ * auth_migrate：建用户 / 认领已有用户 / 记录 old_uid → new_id。
+ *
+ * 必须带口令：这个接口能建账号、能往 users.pass_hash 写值，裸奔等于给所有人
+ * 一把「认领任意用户」的钥匙。口令只存在网关环境变量与老站配置里，APK 拿不到。
+ */
+async function handleAuthMigrate(req, res, url, body) {
+  if (!MIGRATE_KEY) return json(res, 503, { error: '迁移接口未启用' })
+
+  const given = String(req.headers['x-schat-migrate-key'] || url.searchParams.get('migrate_key') || '')
+  const ok =
+    given.length === MIGRATE_KEY.length &&
+    crypto.timingSafeEqual(Buffer.from(given), Buffer.from(MIGRATE_KEY))
+  if (!ok) return json(res, 403, { error: '迁移口令不对' })
+
+  const payload = {}
+  const un = body.username !== undefined ? body.username : url.searchParams.get('username')
+  if (un) payload.username = String(un).slice(0, 64)
+
+  const rawUid = body.old_uid !== undefined ? body.old_uid : url.searchParams.get('old_uid')
+  const uid = Number(rawUid)
+  if (Number.isFinite(uid) && uid > 0) payload.old_uid = Math.trunc(uid)
+
+  let prof = body.profile !== undefined ? body.profile : url.searchParams.get('profile')
+  if (typeof prof === 'string' && prof) {
+    try {
+      prof = JSON.parse(prof)
+    } catch {
+      return json(res, 400, { error: 'profile 不是合法 JSON' })
+    }
+  }
+  if (prof && typeof prof === 'object' && !Array.isArray(prof)) payload.profile = prof
+
+  if (!payload.username) return json(res, 400, { error: 'username_required' })
+  if (!payload.old_uid) return json(res, 400, { error: 'old_uid_invalid' })
+
+  try {
+    const text = await callUpstreamPost('auth_migrate', payload)
     return send(res, 200, text, 'application/json; charset=utf-8')
   } catch (e) {
     return json(res, 502, { error: '上游失败', detail: String(e.message || e).slice(0, 200) })

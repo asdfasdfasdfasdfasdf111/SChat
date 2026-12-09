@@ -61,10 +61,65 @@ curl -sI 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB'
 | `boot` | `/rpc/boot?since=&token=` | |
 | `poll` | `/rpc/poll?since=&conv=&full=&token=` | `recalled` 恒存在 |
 | `recalls` | `/rpc/recalls?conv=&token=` | 客户端 `ChatApi.kt:172` 单独调用 |
+| `auth_login` | `/rpc/auth_login?username=&pass_hash=` | 不要 token；命中 `{user:{id,username}}`，否则 `{error:"user_not_found"}` |
+| `auth_migrate` | POST `/rpc/auth_migrate` | 不要 token，但**必须带 `X-SChat-Migrate-Key`**；见下节 |
 | `version` | GitHub Release（缓存 5 分钟） | 不查库、不要 token；见下节 |
 | `apk` | 302 到 `/dl/SChat.apk` | 不查库、不要 token |
 | `ping` | `{"ok":true}` | 探活 |
 | 其他 | `{"error":"暂未实现：…"}` HTTP 200 | 让客户端降级而不是卡住 |
+
+## 登录与迁移（`006_auth.sql`）
+
+数据库里两张表 + 两个函数，表依旧零 GRANT、零 POLICY，唯一入口是 `SECURITY DEFINER` 函数；
+两个函数的 `EXECUTE` 只给 `anon`（`authenticated` / `service_role` 也一并收回，
+这个环境给新对象配了 DEFAULT PRIVILEGES，光 revoke PUBLIC 是不够的）。
+
+| 对象 | 作用 |
+|---|---|
+| `user_map(old_uid, new_id, created_at)` | 老 uid → 新 id 的永久映射，`old_uid` 主键保证一个老账号只迁一次 |
+| `users.pass_hash` | 老站原样那串哈希（`$2y$10$…`），服务端不解析、只做等值比对 |
+| `auth_migrate(username, old_uid, profile)` | 幂等建号/认领；profile 认 `pass_hash`/`avatar`/`bio`/`email`/`auth_uid` |
+| `auth_login(username, pass_hash)` | 比对哈希，命中回 `{user:{id,username}}`，否则 `{error:"user_not_found"}` |
+| `auth_token(username, pass_hash)`（`007`） | 校验通过签发 30 天 session token：`{ok,token,user_id}`，否则 `{error:"bad_credentials"}` |
+
+`auth_token` **只挂在数据面**（`/.cloud/database/rest/rpc/auth_token`），没有 `/api` 路由：
+它是「老站服务端登录成功后换 token」的入口，调用方本来就持有应用密钥，多绕一层没有意义。
+每次登录插一行新 token（旧 token 不失效），两台设备互不踢线；退出登录要删自己那行，
+同样得再补一个 `auth_logout` —— `sessions` 零 GRANT，PHP 直接 DELETE 不了。
+
+**`auth_migrate` 必须带口令**：它能把任意 `old_uid` 绑到某个用户名上，裸奔等于给所有人
+一把「认领账号」的钥匙。口令只在网关环境变量 `SCHAT_MIGRATE_KEY` 和老站配置里，
+APK 永远拿不到，也不需要。
+
+```bash
+# 幂等：同一个 old_uid 调两次，new_id 不变
+curl -X POST 'https://schat.app.workbuddy.host/api?action=auth_migrate&sharecode=XCKN4N4XCB' \
+  -H 'X-SChat-Migrate-Key: <SCHAT_MIGRATE_KEY>' \
+  -H 'content-type: application/json' \
+  -d '{"username":"someuser","old_uid":12345,"profile":{"pass_hash":"$2y$10$..."}}'
+```
+
+`profile` 里的 `pass_hash` **只在新建号时写入**；同名已存在（新站先注册过）只补空字段，
+绝不覆盖已有哈希 —— 否则就是一条改密码的越权路径。
+
+```bash
+# 签 token（老站登录成功后调；同一账号调两次拿到两个不同 token，都可用）
+curl -X POST 'https://schat.app.workbuddy.host/.cloud/database/rest/rpc/auth_token' \
+  -H "x-wb-webapp-access-key: $SCHAT_CLOUD_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"username":"amani","pass_hash":"$2y$10$..."}'
+# → {"ok":true,"token":"<64 hex>","user_id":1}；失败 {"error":"bad_credentials"}
+```
+
+**迁完记得清演示数据**（我这轮联调留下的，别带进生产）：
+
+```sql
+DELETE FROM user_map WHERE old_uid IN (1001, 2001, 3001, 4001);
+DELETE FROM users WHERE username IN ('lin_migrate', 'lin_gw', 'lin_live');
+UPDATE users SET pass_hash = '' WHERE username = 'amani';   -- 演示哈希 h_demo_amani
+DELETE FROM sessions WHERE token NOT LIKE 'tok_%';         -- 联调签出来的 token
+```
+
 
 ## 更新服务：版本真源在 GitHub，不在数据库
 
