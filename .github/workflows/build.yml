@@ -270,14 +270,13 @@ jobs:
         run: |
           $proj = "clients/SChat-WP-Mobile/SChat.Uwp/SChat.Uwp.csproj"
           if (-not (Test-Path $proj)) { Write-Host "没有 UWP 工程，跳过"; exit 0 }
-          msbuild $proj /restore `
-            /p:Configuration=Release `
-            /p:AppxBundle=Always `
-            /p:AppxBundlePlatforms="arm;arm64;x86;x64" `
-            /p:AppxPackageSigningEnabled=false `
-            /p:GenerateAppxPackageOnBuild=true `
-            /p:UapAppxPackageBuildMode=SideloadOnly `
-            /v:minimal
+          # 整条命令写在一行，别用反引号续行——YAML 块里带行尾空格会让 MSBuild 把续行当成参数（MSB1006）
+          $args = @($proj, '/restore', '/p:Configuration=Release', '/p:AppxBundle=Always',
+                    '/p:AppxBundlePlatforms=arm;arm64;x86;x64', '/p:AppxPackageSigningEnabled=false',
+                    '/p:GenerateAppxPackageOnBuild=true', '/p:UapAppxPackageBuildMode=SideloadOnly',
+                    '/v:minimal')
+          Write-Host "msbuild $($args -join ' ')"
+          & msbuild @args
 
       - name: 收集 appx
         shell: pwsh
