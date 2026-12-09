@@ -1,0 +1,9 @@
+<Deployment xmlns="http://schemas.microsoft.com/client/2007/deployment"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            RuntimeVersion="8.1"
+            EntryPointAssembly="SChat"
+            EntryPointType="SChat.App">
+  <Deployment.Parts>
+    <AssemblyPart x:Name="SChat" Source="SChat.dll" />
+  </Deployment.Parts>
+</Deployment>
