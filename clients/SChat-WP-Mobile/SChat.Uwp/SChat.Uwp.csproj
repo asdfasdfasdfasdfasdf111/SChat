@@ -9,9 +9,9 @@
   -->
   <PropertyGroup>
     <OutputType>AppContainerExe</OutputType>
-    <TargetFramework>uap10.0.19041</TargetFramework>
+    <TargetFramework>uap10.0.26100</TargetFramework>
     <TargetPlatformMinVersion>10.0.14393.0</TargetPlatformMinVersion>
-    <TargetPlatformVersion>10.0.19041.0</TargetPlatformVersion>
+    <TargetPlatformVersion>10.0.26100.0</TargetPlatformVersion>
     <RootNamespace>SChat.Uwp</RootNamespace>
     <AssemblyName>SChat</AssemblyName>
     <ApplicationId>com.mango.chat.wm</ApplicationId>

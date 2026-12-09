@@ -265,22 +265,6 @@ jobs:
           if (Test-Path $p) { Write-Host "Appx 目标存在: $p" }
           else { Write-Host "::warning::没找到 Appx 构建目标，下面这一步大概率失败" }
 
-      - name: 安装 UWP 工作负载（提供 UAP 参考程序集）
-        shell: pwsh
-        run: |
-          $inst = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe"
-          if (-not (Test-Path $inst)) { Write-Host "::error::vs_installer.exe 不存在"; exit 1 }
-          $ip = (Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\MSBuild\Current\Bin\MSBuild.exe" -ErrorAction SilentlyContinue |
-                 Select-Object -First 1).FullName
-          $root = if ($ip) { Split-Path (Split-Path (Split-Path (Split-Path $ip))) } else { "C:\Program Files\Microsoft Visual Studio\18\Enterprise" }
-          Write-Host "install path = $root"
-          $args = @('modify','--installPath', $root, '--add','Microsoft.VisualStudio.Workload.Universal',
-                    '--quiet','--norestart','--nocache','--wait')
-          $p = Start-Process -FilePath $inst -ArgumentList $args -Wait -PassThru
-          Write-Host "vs_installer exit = $($p.ExitCode)"
-          $uap = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\References" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-          Write-Host "Windows Kits References: $($uap -join ', ')"
-
       - name: Build UWP (.appx bundle)
         shell: pwsh
         run: |
