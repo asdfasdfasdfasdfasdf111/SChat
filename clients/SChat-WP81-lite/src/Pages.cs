@@ -173,17 +173,45 @@ namespace SChat
             return b;
         }
 
-        /// 页面骨架：标题 + 可滚动内容 + 底部可选栏
-        public static Grid Scaffold(string title, out ScrollViewer scroll, out StackPanel body, FrameworkElement bottom = null, string subtitle = null)
+        /// 页面骨架：与安卓 SubPage(overline, title, onBack) 一致
+        /// 第一行是「← + 小分类(13sp)」，第二行是大标题，然后是滚动内容
+        public static Grid Scaffold(string overline, string title, out ScrollViewer scroll, out StackPanel body, FrameworkElement bottom = null)
         {
             var root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var head = new StackPanel { Margin = new Thickness(18, 26, 18, 6) };
-            head.Children.Add(Label(title, Theme.Headline, Theme.Text));
-            if (!string.IsNullOrEmpty(subtitle)) head.Children.Add(Label(subtitle, Theme.Micro, Theme.Dim));
+            var head = new StackPanel { Margin = new Thickness(10, 26, 18, 6) };
+
+            // 行 1：返回箭头 + 分类（SubPage 的 overline 行，高 44dp→58）
+            var topRow = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                Height = 58,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var back = new TextBlock
+            {
+                Text = "\u2190", FontSize = 30, Foreground = Theme.Text,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 14, 0)
+            };
+            back.MouseLeftButtonUp += (s2, e2) => Nav.Back();
+            topRow.Children.Add(back);
+            topRow.Children.Add(new TextBlock
+            {
+                Text = overline, FontSize = 17, Foreground = Theme.Text,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            head.Children.Add(topRow);
+
+            // 行 2：大标题（padding start 22 / bottom 20）
+            head.Children.Add(new TextBlock
+            {
+                Text = title, FontSize = 69, Foreground = Theme.Text,
+                Margin = new Thickness(22, 0, 0, 20), TextWrapping = TextWrapping.Wrap
+            });
             Grid.SetRow(head, 0);
             root.Children.Add(head);
 
@@ -1457,7 +1485,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("新的朋友", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("联系人", "新消息", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             body.Children.Add(Ui.Ghost("发起群聊", () => Nav.To(new CreateGroupPage())));
             body.Children.Add(Ui.Ghost("好友申请", () => Nav.To(new RequestsPage())));
@@ -1536,7 +1564,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("发起群聊", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("群聊", "新建群聊", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             body.Children.Add(Ui.Label("群名称", Theme.Micro, Theme.Dim));
             var name = Ui.Input("给这个群起个名字");
@@ -1652,7 +1680,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("群信息", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("群聊", "群信息", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             var st = Ui.Status(body);
 
@@ -1744,7 +1772,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("搜索", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("搜索", "搜索", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             var q = Ui.Input("搜会话、联系人、消息");
             body.Children.Add(q);
@@ -1846,7 +1874,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("好友申请", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("联系人", "好友申请", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
             var st = Ui.Status(body);
             Content = root;
             Loaded += (s, e) => Load(body, st);
@@ -2162,7 +2190,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("个人资料", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("个人资料", "我", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             var me = Api.Me;
             body.Children.Add(new TextBlock
@@ -2225,7 +2253,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("动态", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("动态", "详情", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             var st = Ui.Status(body);
             var detail = new StackPanel();
@@ -2335,7 +2363,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold(string.IsNullOrEmpty(UserName) ? "联系人" : UserName,
+            var root = Ui.Scaffold("联系人", string.IsNullOrEmpty(UserName) ? "资料" : UserName,
                 out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             var st = Ui.Status(body);
@@ -2399,7 +2427,7 @@ namespace SChat
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("公共频道", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
+            var root = Ui.Scaffold("公共频道", "帖子", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
             var st = Ui.Status(body);
 
