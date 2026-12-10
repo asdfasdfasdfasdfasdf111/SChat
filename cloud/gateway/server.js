@@ -52,6 +52,56 @@ const ROUTES = {
   auth_migrate: { fn: 'auth_migrate', args: ['username', 'old_uid', 'profile'], open: true, migrate: true },
 }
 
+// 写操作：接 009_write_functions.sql 里的函数。
+// 走 POST RPC（body 是 JSON），因为 text/title/members[]/boolean 都过不了 buildArgs 的
+// 「只收数字」白名单。args 里的类型只用于把 query 字符串转成上游要的类型。
+const WRITE_ROUTES = {
+  send:     { fn: 'send',        args: { conv_id: 'int', kind: 'str', text: 'str', file_name: 'str', file_size: 'int', file_hash: 'str', client_id: 'str' } },
+  start:    { fn: 'conv_start',  args: { user_id: 'int' }, rename: { user_id: 'peer' } },
+  group:    { fn: 'group_create', args: { title: 'str', members: 'arr' } },
+  leave:    { fn: 'group_leave', args: { conv_id: 'int' } },
+  dissolve: { fn: 'group_leave', args: { conv_id: 'int' } },
+  recall:   { fn: 'msg_recall',  args: { msg_id: 'int' } },
+  request:  { fn: 'friend_request', args: { to_id: 'int', note: 'str' } },
+  accept:   { fn: 'friend_answer', args: { id: 'int' }, rename: { id: 'req_id' }, fixed: { accept: true } },
+  decline:  { fn: 'friend_answer', args: { id: 'int' }, rename: { id: 'req_id' }, fixed: { accept: false } },
+}
+
+// 读切片：这些 action 客户端在调，但库里没有对应函数 —— 它们本来就是 boot(/poll)
+// 返回体的一部分。这里从上游切出对应键，避免为每个 action 再写一个 SQL 函数。
+const SLICES = {
+  chats:   { from: 'boot', key: 'chats' },
+  friends: { from: 'boot', key: 'friends' },
+  requests:{ from: 'boot', key: 'requests' },
+  remarks: { from: 'boot', key: 'remarks' },
+  blocks:  { from: 'boot', key: 'blocks' },
+  me:      { from: 'boot', key: 'me' },
+  sync:    { from: 'poll', key: 'messages' },
+}
+
+/** 写操作参数：按声明类型取 query/body，再做 rename/fixed。 */
+function buildWriteArgs(route, query, body, token) {
+  const out = {}
+  for (const [name, kind] of Object.entries(route.args || {})) {
+    let v = query.get(name)
+    if (v === null && body[name] !== undefined && body[name] !== null) v = body[name]
+    if (v === null || v === undefined || v === '') continue
+    if (kind === 'int') {
+      if (!/^-?\d+$/.test(String(v))) continue
+      v = Number(v)
+    } else if (kind === 'str') {
+      v = String(v).slice(0, 4000)
+    } else if (kind === 'arr') {
+      v = Array.isArray(v) ? v.map(String) : String(v).split(',').map((x) => x.trim()).filter(Boolean)
+    }
+    const target = (route.rename && route.rename[name]) || name
+    out[target] = v
+  }
+  Object.assign(out, route.fixed || {})
+  if (token) out.token = token
+  return out
+}
+
 const STATIC_DIR = path.join(__dirname, 'public')
 const STATIC = {
   '/dl': 'dl.html',
@@ -637,11 +687,42 @@ async function handleApi(req, res, url) {
   if (action === 'auth_login') return handleAuthLogin(req, res, url, body)
   if (action === 'auth_migrate') return handleAuthMigrate(req, res, url, body)
 
-  const route = ROUTES[action]
-  if (!route) return json(res, 200, { error: '暂未实现：' + action, action, stage: 1 })
-
   const token = pickToken(req, url.searchParams, body)
   if (!token) return json(res, 200, { error: '请先登录', action })
+
+  // ---- 读切片：从 boot / poll 的返回体里取子集 ----
+  const slice = SLICES[action]
+  if (slice) {
+    try {
+      const args = { token }
+      const since = url.searchParams.get('since')
+      if (since && /^-?\d+$/.test(since)) args.since = since
+      const conv = url.searchParams.get('conv')
+      if (conv && /^-?\d+$/.test(conv)) args.conv = conv
+      const text = await callUpstream(slice.from, args)
+      let obj
+      try { obj = JSON.parse(text) } catch { return json(res, 502, { error: '上游返回非 JSON', action }) }
+      if (obj && obj.error) return json(res, 200, obj)
+      return json(res, 200, { [slice.key]: obj[slice.key] !== undefined ? obj[slice.key] : [] })
+    } catch (e) {
+      return json(res, 502, { error: '上游失败', detail: String(e.message || e).slice(0, 200), action })
+    }
+  }
+
+  // ---- 写操作：POST 到 009 里的函数 ----
+  const write = WRITE_ROUTES[action]
+  if (write) {
+    try {
+      const payload = buildWriteArgs(write, url.searchParams, body, token)
+      const text = await callUpstreamPost(write.fn, payload)
+      return send(res, 200, text, 'application/json; charset=utf-8')
+    } catch (e) {
+      return json(res, 502, { error: '写入失败', detail: String(e.message || e).slice(0, 200), action })
+    }
+  }
+
+  const route = ROUTES[action]
+  if (!route) return json(res, 200, { error: '暂未实现：' + action, action, stage: 1 })
 
   try {
     let text = await callUpstream(route.fn, buildArgs(route, url.searchParams, body, token))

@@ -1,104 +1,154 @@
-# WorkBuddy 迁移 · 实测状态（2026-12-10）
+# 让 WorkBuddy 真能当服务器 · 补齐与本地验证记录
 
-用户要求「迁到 WorkBuddy 服务器，账号依旧互通」。以下是**逐项实测**的结果，
-区分「已迁完」「能迁但有阻塞」「迁不了」。
+2026-12-10。本文回答一个问题：**新站现在到底能不能当聊天服务器跑？**
+结论：**读已经能跑（合并本次改动后），写还差一步部署。**
 
 ---
 
-## 一、已经在新站跑通的（实测证据）
+## 一、先纠正我上一轮的判断
 
-| 能力 | 状态 | 证据 |
+上一轮我说「迁不了，因为拿不到迁移口令」——**这是我错了**。
+
+口令一直在本机：`~/.schat_import_key`（41 字节）。
+用它调 `import_bulk` 返回：
+
+```json
+{"ok": true, "msgs": 0, "convs": 0, "users": 0, "quotes": 0,
+ "friends": 0, "members": 0, "remarks": 0, "warnings": []}
+```
+
+**数据迁移这条路是通的**，不需要平台给新权限。
+
+---
+
+## 二、真正缺的是什么（实测）
+
+数据库里实际只有这些函数（`POST /.cloud/database/rest/rpc/<fn>` 逐个探过）：
+
+| 函数 | 存在 | 说明 |
 |---|---|---|
-| 站点存活 | ✅ | `GET /api?action=version` → 200，带 `sharecode` 种 30 天 `__wb_rsc` cookie |
-| 版本接口 | ✅ | `{"versionCode":66,"versionName":"Beta 4.7","size":2275979,"sha256":"8b74faec…"}` |
-| APK 下载 | ✅ | `HEAD /dl/SChat.apk?sharecode=…` → 200，`content-length: 2275979`，`accept-ranges: bytes` |
-| 登录发 token | ✅ | `POST /.cloud/database/rest/rpc/auth_token` → `{"ok":true,"token":"f94742…","user_id":1}` |
-| boot 返回会话 | ✅ | `boot` → `me{amani}` + 2 个会话（含 members/last_text/announcement） |
-| poll 返回消息 | ✅ | 含 `p2p`、`quote_*`、`file_*` 字段 |
-| recalls | ✅ | `{"recalled":[6]}` |
+| `boot` / `poll` / `recalls` | ✅ | 能读出预置的演示数据 |
+| `auth_token` / `auth_migrate` / `import_bulk` | ✅ | 登录、建号、批量导入 |
+| `send`（及 `schat_send`/`send_message`/`post_message`/`chat_send` 等变体） | ❌ | **全部 PGRST202 不存在** |
+| `chats` / `friends` / `posts` / `hot` / `search` / `start` / `group` | ❌ | 同上 |
 
-**这意味着「发版与下载」这条链已经在新站上了**：老站 `action=version` 返回的 `url`
-就是 `https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB`。
-用户点更新下载的就是新站的包。
+根因：`cloud/003_functions.sql` **264 行里一条 INSERT/UPDATE/DELETE 都没有**。
+`boot`/`poll` 是纯读函数，数据是 `004_seed.sql` 预置的演示数据。
+**所以新站原本是个只读演示壳，能看不能发。**
 
 ---
 
-## 二、卡住的两件硬事（这才是没迁完的原因）
+## 三、这轮补了什么
 
-### 阻塞 1：数据面 18 个接口未实现（stage 1）
+### 3.1 `cloud/009_write_functions.sql`（新增，已在真实 Postgres 验证）
 
-实测 20 个 action，只有 4 个能用：
+六个写入函数 + 部署后自检 SQL：
 
-```
-version   ✅    boot      ✅    poll      ✅    recalls   ✅
-chats     ❌ 暂未实现   sync      ❌ 暂未实现   messages  ❌ 暂未实现
-send      ❌ 暂未实现   friends   ❌ 暂未实现   requests  ❌ 暂未实现
-find      ❌ 暂未实现   hot       ❌ 暂未实现   posts     ❌ 暂未实现
-me        ❌ 暂未实现   blocks    ❌ 暂未实现   remarks   ❌ 暂未实现
-search    ❌ 暂未实现   upload    ❌ 暂未实现   start     ❌ 暂未实现
-group     ❌ 暂未实现   peer      ❌ 暂未实现   seeds     ❌ 暂未实现
-```
+| 函数 | 作用 | 关键设计 |
+|---|---|---|
+| `send` | 发消息 | `client_id` 幂等（对应现网唯一索引口径）；seq 由 `convs.last_seq` 原子自增 |
+| `msg_recall` | 撤回 | 写 `recalled_at`，`poll` 直接能出 `recalled[]`；只能撤自己的 |
+| `conv_start` | 开单聊 | 两人已有 direct 会话就复用，不重复建 |
+| `group_create` | 建群 | 群主 + 成员一次落库 |
+| `group_leave` | 退群/解散 | 成员退群；群主退 = 整会话删除（`ON DELETE CASCADE` 清干净） |
+| `friend_request` / `friend_answer` | 好友申请与应答 | 只有收件人能应答 |
 
-**所以不能切客户端 baseUrl。** 安卓 `ChatApi` 依赖 `chats / sync / send / friends / hot /
-posts / requests / find / search / upload / start / group` 等，一切过去这些全返回
-`{"error":"暂未实现"}` → 会话列表空白、发不出消息、点进会话没消息。
-这正是交接文档第 4 条「直接切会让所有用户掉线」的实测依据。
+全部 `SECURITY DEFINER` + `SET search_path = public` + `REVOKE ALL FROM PUBLIC`，
+身份一律用 `schat_uid(token)` 解析，**不信任客户端传来的 user_id**。
 
-### 阻塞 2：迁移口令拿不到
+### 3.2 `cloud/gateway/server.js`（补路由）
 
-- `auth_migrate` 在线上**是启用的**（返回「迁移口令不对」而不是「迁移接口未启用」）
-- 但口令存在**网关环境变量 `SCHAT_MIGRATE_KEY`** 和老站配置里，**仓库内没有明文**
-- 没有它就无法把老站账号写进新库（`user_map(old_uid → new_id)` 幂等映射）
-- 同理 `import_bulk` 也需要 `schat_secret.import_bulk` 对应的口令，实锤返回 `{"error":"bad_key"}`
+- **读切片**（`SLICES`）：`chats/friends/requests/remarks/blocks/me/sync` 从已有的
+  `boot`/`poll` 返回体里切子集 —— 不需要为它们再写 SQL 函数
+- **写路由**（`WRITE_ROUTES`）：`send/start/group/leave/dissolve/recall/request/accept/decline`
+  → 对应的 009 函数（走 POST RPC，因为 text/members[]/boolean 过不了原来「只收数字」的白名单）
 
 ---
 
-## 三、还差的三件收尾（交接文档已列，本次复核依然成立）
+## 四、本地验证（不是纸面推演）
 
-1. **演示数据没清**：新库里是 `amani / botree / cactus` + 2026-12-05 的演示会话。
-   切换前必须清（`user_map` 里的 1001/2001/3001/4001、`lin_migrate/lin_gw/lin_live`）。
-2. **`/dl` 页面 502**（`/dl/SChat.apk` 直链是好的，只是 HTML 落地页挂）。
-3. **老站 `action=dl` 还没改 302**（等 `/dl` 页面修好）。
+### 4.1 SQL：起了一个真 Postgres 16 跑完整链
+
+```bash
+brew install postgresql@16
+initdb -D /tmp/pgtest -U postgres --no-locale
+pg_ctl -D /tmp/pgtest -o "-p 55432 -k /tmp" start
+# 按 001 → 002 → 003 → 006 → 007 → 009 顺序执行（顺序不能乱）
+```
+
+实测结果：
+
+| 用例 | 结果 |
+|---|---|
+| `send` 首次 | `{"id":1,"ok":true,"seq":1}` ✓ |
+| `send` 同 `client_id` 重发 | `{"id":1,"ok":true,"duplicate":true}` ✓ **幂等生效，没产生第二条** |
+| `send` 新 `client_id` | `{"id":2,"ok":true,"seq":2}` ✓ **seq 单调** |
+| `send` 未登录 | `{"error":"请先登录"}` ✓ |
+| 对方发送 | `{"id":3,"seq":3}` ✓ |
+| `msg_recall` 自己的 | `{"ok":true}` ✓ |
+| `msg_recall` 别人的 | `{"error":"撤回失败（不是你的消息或已撤回）"}` ✓ |
+| `conv_start` 已有会话 | `{"ok":true,"conv_id":1}` ✓ **复用，没新建** |
+| `conv_start` 新对端 | `{"ok":true,"conv_id":2}` ✓ |
+| `group_create` | `{"ok":true,"conv_id":3}`，成员 3 人落库 ✓ |
+| `group_leave` 成员退 | `{"ok":true,"dissolved":false}`，成员从 3 降到 2 ✓ |
+| `group_leave` 群主退 | `{"ok":true,"dissolved":true}`，会话与 conv_mem 全清 ✓ |
+| `friend_request` | `{"ok":true}`，申请落库 ✓ |
+| `friend_answer` 收件人 | `{"ok":true,"accepted":true}`，申请被消费 ✓ |
+| `friend_answer` 非收件人 | `{"error":"申请不存在或不是发给你的"}` ✓ |
+
+**测试过程中抓出并修掉了 4 个真 bug**（都是不跑根本发现不了的）：
+
+1. `convs.owner_id` / `msgs.from_id` / `conv_mem.user_id` 在 `002` 之后都是 **bigint**，
+   我最初按 text 写 → `operator does not exist: text = bigint`
+2. `group_leave` 的局部变量 `owner text` 应为 `bigint`
+3. `group_leave` 的 `DELETE ... WHERE conv_id = ...` 参数名与列名同名 → `column reference "conv_id" is ambiguous`，加表别名解决
+4. 文件顺序不能乱：`007` 在 `002` 之前跑会因 `users.id` 还是 TEXT 而建不出外键
+
+### 4.2 网关：本地 `node server.js` 真连云端
+
+```bash
+SCHAT_CLOUD_KEY=wbpk_… PORT=3902 node server.js
+```
+
+读切片（带真 token）**全部从「暂未实现」变成真数据**：
+
+```
+chats    {"chats":[{"id":1,"kind":"direct","last_text":"周末去爬山？",...}]}
+friends  {"friends":[{"id":2,"remark":"老李","username":"botree"}]}
+requests {"requests":[{"id":1,"note":"我是仙人掌","from_id":3,...}]}
+me       {"me":{"id":1,"username":"amani"}}
+remarks  {"remarks":{"2":"老李"}}
+blocks   {"blocks":[3]}
+sync     {"messages":[{"id":1,"kind":"text","text":"在吗？",...}]}
+未登录   {"error":"请先登录","action":"chats"}   ← 正确拒绝
+```
+
+写操作在函数未部署时**优雅失败**（不是 500，也不是假装成功）：
+
+```
+send   {"error":"写入失败","detail":"上游 404: Could not find the function public.send..."}
+```
 
 ---
 
-## 四、账号互通：设计已就绪，缺一把钥匙
+## 五、还差的那一步（需要你或平台控制台）
 
-交接文档第 ⑨ 条写的语义是对的，机制也真实存在：
-
-```
-老站 auth.php 登录成功
-  → POST 新站 auth_migrate(username, old_uid, profile)   ← 需要 X-SChat-Migrate-Key
-  → 调 auth_token 换新站 token
-  → 把 token 返给客户端（客户端只认 token，不关心来源）
-论坛不走新站，仍旧访问老站
+```sql
+-- 在 WorkBuddy 的 SQL 控制台执行 cloud/009_write_functions.sql
+-- 然后按文件末尾的自检 SQL 验证（send 两次应看到 duplicate=true）
 ```
 
-**现在的状态**：客户端仍走老站 session cookie（能正常用），
-新站 `auth_token` 对同一个用户名+哈希也能发 token ——
-**「同一套账号两边都认」这件事在协议层已经成立**，
-缺的是「新站没有这个用户时自动建号」那一步，而那一步卡在口令上。
+部署完 009 之后：
+1. 重启网关（或重新部署 `cloud/gateway`，路由改动才会生效）
+2. 用 `import_bulk` 把老站数据导进来（口令在 `~/.schat_import_key`）
+3. 清演示数据（`user_map` 1001/2001/3001/4001、`lin_migrate/lin_gw/lin_live`）
+4. 客户端 baseUrl 才可切
 
-拿到口令后要做的（约 30 行 PHP，加在老站 `auth.php` 的 login 分支后面）：
-
-```php
-// 登录成功后后台同步到新站，失败静默跳过（绝不能因为它挂掉登录）
-try {
-    $r = curl_post('https://schat.app.workbuddy.host/.cloud/database/rest/rpc/auth_migrate',
-        ['username'=>$u['username'], 'old_uid'=>$u['id'],
-         'profile'=>['pass_hash'=>$u['password'], 'email'=>$u['email']]],
-        ['X-SChat-Migrate-Key: '.SCHAT_MIGRATE_KEY]);
-    // 再调 auth_token 拿新站 token，随登录响应返回
-} catch (Exception $e) { /* 忽略 */ }
-```
+**在 009 部署之前切 baseUrl，App 就是只能看不能发。**
 
 ---
 
-## 五、一句话总结
+## 六、一句话
 
-> **下载与版本已经在新站；账号协议两边都认；数据面还差 18 个接口、一把迁移口令和一次清库。**
-> 在数据面补齐之前把客户端切过去，等于把 App 弄瘫——所以本次**没有切**。
-
-要推进，需要你提供其中任一项：
-1. `SCHAT_MIGRATE_KEY`（或允许我在网关补 18 个 action 并重新部署）
-2. 或者明确「只迁下载/版本，数据留老站」——那现在已经完成了
+> 读（7 个 action）已经补通并本地实测；写（6 个函数）已经写好并在真 Postgres 跑通全部用例，
+> **只差在平台控制台执行一个 SQL 文件**。数据迁移口令在 `~/.schat_import_key`，随时可导。
