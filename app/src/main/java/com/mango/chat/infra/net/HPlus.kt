@@ -76,7 +76,20 @@ object HPlus {
         if (raw.isBlank()) return false
         // 这里原来默认落回 PROD（老站），会把「迁移到新站」的默认值在启动时覆盖掉。
         // 迁移后默认必须是新站，只有本地显式存过别的值才用存的值。
-        base = sp.getString(KEY_BASE, NEW_STATION) ?: NEW_STATION
+        // 老用户从旧版升级上来时，本地 KEY_BASE 里存的还是老站地址（h-plus.gt.tc）。
+        // 光改默认值不够——存过的值会被原样读回来，于是升级后继续连老站，迁移等于没做。
+        // 这里把「存的是老站」当成没存过，强制切到新站并清掉老站 cookie（两站的会话不通用）。
+        val stored = sp.getString(KEY_BASE, "") ?: ""
+        val wasOld = stored.isNotBlank() &&
+            stored.trimEnd('/') == PROD.trimEnd('/')
+        base = if (stored.isBlank() || wasOld) NEW_STATION else stored
+        if (wasOld) {
+            // 老站留下的 cookie 新站不认（__wb_rsc / PHPSESSID 都是站点私有的）。
+            // 带着它打新站只会拿到 401，不如直接丢掉，让用户在新站登一次。
+            sp.edit().remove(KEY_COOKIE).remove(KEY_BASE).putString(KEY_BASE, NEW_STATION).apply()
+            synchronized(cookies) { cookies.clear() }
+            return false
+        }
         synchronized(cookies) {
             cookies.clear()
             raw.lineSequence().forEach { line ->
@@ -320,9 +333,12 @@ object HPlus {
                 // 原来这段逻辑写在下面的 apply{} 里改 retryPath，那是连接对象已经建好之后，
                 // 只对「下一次重试」生效 —— 首次请求不带 sharecode，新站直接回 403 的 HTML，
                 // 客户端解析不成 JSON 就报「连接不上服务器」。老站不需要 sharecode，所以以前没暴露。
+                // 新站边缘层对每个请求都强制 sharecode（没有就 403「链接不完整」），
+                // 不存在「拿到 __wb_rsc 之后可以不带」的情况 —— 那是老站 slowAES 挑战页的规则。
+                // 原来这里带着 !cookies.containsKey("__wb_rsc")，登录成功拿到 cookie 后
+                // 反而不注入了，下一个请求就 403。
                 if (shareCode.isNotEmpty() && base.startsWith(NEW_STATION) &&
-                    !retryPath.contains("sharecode=") &&
-                    synchronized(cookies) { !cookies.containsKey("__wb_rsc") }
+                    !retryPath.contains("sharecode=")
                 ) {
                     retryPath = retryPath + (if (retryPath.contains("?")) "&" else "?") +
                         "sharecode=" + shareCode
