@@ -1,13 +1,15 @@
-// 由 tools/transpile-both.py 从 shared/ui/tokens.json 生成，不要手改。
-// 改样式/文案请改 tokens.json 再跑生成器。
+// 由 tools/gen-from-tokens.py 从 shared/ui/tokens.json 生成，不要手改。
+// 定位：直译保一致（控件顺序/文案/尺寸同源），人工保编译（事件由调用方挂）。
 using System;
-using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Navigation;
+using Microsoft.Phone.Controls;
 
 namespace SChat
 {
+    /// <summary>tokens 里的颜色，供生成页直接用。</summary>
     public static class GenTheme
     {
         public static readonly Brush Bg = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
@@ -18,407 +20,355 @@ namespace SChat
         public static readonly Brush TextDim = new SolidColorBrush(Color.FromArgb(255, 134, 134, 139));
         public static readonly Brush Danger = new SolidColorBrush(Color.FromArgb(255, 255, 69, 58));
         public static readonly Brush Success = new SolidColorBrush(Color.FromArgb(255, 50, 215, 75));
-        public const double TitleXl = 64;
-        public const double Title = 48;
-        public const double Headline = 34;
-        public const double Body = 20;
-        public const double Caption = 13;
-        public const double Micro = 12;
-        public static readonly Brush Line = new SolidColorBrush(Color.FromArgb(255, 42, 42, 45));
-
-        public static readonly Brush Transparent = new SolidColorBrush(Colors.Transparent);
-        public const double RadiusCard = 14;
-        public const double Avatar = 48;
     }
 
-    public static class GenUi
+    /// <summary>
+    /// 生成页：login（登录）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenLoginPage : PhoneApplicationPage
     {
-        public static TextBlock Title(string t) => new TextBlock
-        {
-            Text = t, FontSize = GenTheme.Headline, Foreground = GenTheme.Text,
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 24, 18, 6)
-        };
-
-        public static TextBlock Dim(string t) => new TextBlock
-        {
-            Text = t, FontSize = GenTheme.Micro, Foreground = GenTheme.TextDim,
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 2, 18, 2)
-        };
-
-        public static Border Card(UIElement child) => new Border
-        {
-            Background = GenTheme.Card, CornerRadius = new CornerRadius(GenTheme.RadiusCard),
-            Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(14, 4, 14, 4),
-            Child = child
-        };
-
-        public static Border Circle(string initial, double size) => new Border
-        {
-            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
-            Background = GenTheme.Accent,
-            Child = new TextBlock
-            {
-                Text = string.IsNullOrEmpty(initial) ? "?" : initial,
-                FontSize = size * 0.42, Foreground = GenTheme.Text,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
-        };
-
-        /// WP8.1 没有 DataTemplate：整行用 Button 承载，Content 放任意 UIElement
-        public static Button TapRow(UIElement content, Action onClick)
-        {
-            var b = new Button
-            {
-                Content = content, Background = GenTheme.Transparent,
-                BorderThickness = new Thickness(0), Padding = new Thickness(0),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                HorizontalAlignment = HorizontalAlignment.Stretch
-            };
-            if (onClick != null) b.Click += (s, e) => onClick();
-            return b;
-        }
-
-        /// 一行：圆形首字 + 标题 + 副标题
-        public static Button ListRow(string initial, string title, string sub, Action onClick)
-        {
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(GenTheme.Avatar + 10) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var av = Circle(initial, GenTheme.Avatar);
-            Grid.SetColumn(av, 0); g.Children.Add(av);
-            var col = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            col.Children.Add(new TextBlock { Text = title, FontSize = GenTheme.Body, Foreground = GenTheme.Text });
-            if (!string.IsNullOrEmpty(sub))
-                col.Children.Add(new TextBlock
-                {
-                    Text = sub, FontSize = GenTheme.Micro, Foreground = GenTheme.TextDim,
-                    TextTrimming = TextTrimming.WordEllipsis
-                });
-            Grid.SetColumn(col, 1); g.Children.Add(col);
-            return TapRow(Card(g), onClick);
-        }
-    }
-
-    // ---- 生成页：login (form) ----
-    public class GenLoginPage : Microsoft.Phone.Controls.PhoneApplicationPage
-    {
+        public event Action Submit;
+        public event Action Register;
+        public event Action Forgot;
         public GenLoginPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("登录");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("账号"));
-            body.Children.Add(new TextBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.Dim("密码"));
-            body.Children.Add(new PasswordBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.TapRow(GenUi.Card(new TextBlock { Text = "登录", FontSize = GenTheme.Body, Foreground = GenTheme.Text }), null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("SChat", "登录", out scroll, out body);
             Content = root;
+            var account = new MField("用户名或邮箱", false);
+            body.Children.Add(account.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var password = new MField("密码", true);
+            body.Children.Add(password.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var error = Ui.Label("", 17, Theme.Danger);
+            body.Children.Add(error);
+            body.Children.Add(Ui.Primary("登录", () => { if (Submit != null) Submit(); }));
+            var linkRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+                linkRow.Children.Add(Ui.Label("还没有账号？", 19, Theme.Dim));
+                linkRow.Children.Add(Ui.Ghost("注册", () => { if (Register != null) Register(); }, 44));
+                linkRow.Children.Add(Ui.Ghost("忘记密码", () => { if (Forgot != null) Forgot(); }, 44));
+            body.Children.Add(linkRow);
         }
     }
 
-    // ---- 生成页：register (form) ----
-    public class GenRegisterPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：register（注册）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenRegisterPage : PhoneApplicationPage
     {
+        public event Action SendCode;
+        public event Action Submit;
+        public event Action Login;
         public GenRegisterPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("注册");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("账号"));
-            body.Children.Add(new TextBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.Dim("密码"));
-            body.Children.Add(new PasswordBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.TapRow(GenUi.Card(new TextBlock { Text = "register", FontSize = GenTheme.Body, Foreground = GenTheme.Text }), null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("SChat", "注册", out scroll, out body);
             Content = root;
+            var account = new MField("用户名", false);
+            body.Children.Add(account.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var email = new MField("邮箱", false);
+            body.Children.Add(email.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var code = new MField("验证码", false);
+            body.Children.Add(code.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.Ghost("发送验证码", () => { if (SendCode != null) SendCode(); }));
+            var password = new MField("密码", true);
+            body.Children.Add(password.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var error = Ui.Label("", 17, Theme.Danger);
+            body.Children.Add(error);
+            body.Children.Add(Ui.Primary("注册", () => { if (Submit != null) Submit(); }));
+            var linkRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+                linkRow.Children.Add(Ui.Label("已有账号？", 19, Theme.Dim));
+                linkRow.Children.Add(Ui.Ghost("登录", () => { if (Login != null) Login(); }, 44));
+            body.Children.Add(linkRow);
         }
     }
 
-    // ---- 生成页：forgot (form) ----
-    public class GenForgotPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：forgot（找回密码）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenForgotPage : PhoneApplicationPage
     {
+        public event Action SendCode;
+        public event Action Submit;
         public GenForgotPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("找回密码");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("账号"));
-            body.Children.Add(new TextBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.TapRow(GenUi.Card(new TextBlock { Text = "发送", FontSize = GenTheme.Body, Foreground = GenTheme.Text }), null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("SChat", "找回密码", out scroll, out body);
             Content = root;
+            var email = new MField("邮箱", false);
+            body.Children.Add(email.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var code = new MField("验证码", false);
+            body.Children.Add(code.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.Ghost("发送验证码", () => { if (SendCode != null) SendCode(); }));
+            var password = new MField("新密码", true);
+            body.Children.Add(password.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var error = Ui.Label("", 17, Theme.Danger);
+            body.Children.Add(error);
+            body.Children.Add(Ui.Primary("重设密码", () => { if (Submit != null) Submit(); }));
         }
     }
 
-    // ---- 生成页：chat_list (list) ----
-    public class GenChatListPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：chat_list（会话）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenChatListPage : PhoneApplicationPage
     {
+
         public GenChatListPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("会话");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("（列表：chat_list）"));
-            body.Children.Add(GenUi.ListRow("A", "示例条目", "由生成器产出的行结构", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("SChat", "会话", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Label("最近 / 公共频道 / 联系人", 45, Theme.Text, 0));
+            body.Children.Add(Ui.Label("（列表：chat_list）", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：chat (list) ----
-    public class GenChatPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：chat（聊天）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenChatPage : PhoneApplicationPage
     {
+
         public GenChatPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("聊天");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("（列表：chat）"));
-            body.Children.Add(GenUi.ListRow("A", "示例条目", "由生成器产出的行结构", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("", "聊天", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Label("（列表：chat）", 17, Theme.Dim));
+            body.Children.Add(Ui.Label("输入消息", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：contacts (list) ----
-    public class GenContactsPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：contacts（通讯录）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenContactsPage : PhoneApplicationPage
     {
+
         public GenContactsPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("通讯录");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("（列表：contacts）"));
-            body.Children.Add(GenUi.ListRow("A", "示例条目", "由生成器产出的行结构", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("联系人", "通讯录", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Label("最近 / 公共频道 / 联系人", 45, Theme.Text, 0));
+            body.Children.Add(Ui.Label("（列表：contacts）", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：new_chat (form) ----
-    public class GenNewChatPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：new_chat（新的朋友）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenNewChatPage : PhoneApplicationPage
     {
+        public event Action Search;
         public GenNewChatPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("新的朋友");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("账号"));
-            body.Children.Add(new TextBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.TapRow(GenUi.Card(new TextBlock { Text = "search", FontSize = GenTheme.Body, Foreground = GenTheme.Text }), null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("联系人", "新的朋友", out scroll, out body);
             Content = root;
+            var query = new MField("用户名或邮箱", false);
+            body.Children.Add(query.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.Primary("搜索", () => { if (Search != null) Search(); }));
+            body.Children.Add(Ui.Label("（列表：new_chat）", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：create_group (form) ----
-    public class GenCreateGroupPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：create_group（发起群聊）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenCreateGroupPage : PhoneApplicationPage
     {
+        public event Action Create;
         public GenCreateGroupPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("发起群聊");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("账号"));
-            body.Children.Add(new TextBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.TapRow(GenUi.Card(new TextBlock { Text = "create", FontSize = GenTheme.Body, Foreground = GenTheme.Text }), null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("群聊", "发起群聊", out scroll, out body);
             Content = root;
+            var title = new MField("群名称", false);
+            body.Children.Add(title.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.Label("（列表：members）", 17, Theme.Dim));
+            body.Children.Add(Ui.Primary("创建", () => { if (Create != null) Create(); }));
+            var error = Ui.Label("", 17, Theme.Danger);
+            body.Children.Add(error);
         }
     }
 
-    // ---- 生成页：requests (list) ----
-    public class GenRequestsPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：requests（好友申请）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenRequestsPage : PhoneApplicationPage
     {
+
         public GenRequestsPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("好友申请");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("（列表：requests）"));
-            body.Children.Add(GenUi.ListRow("A", "示例条目", "由生成器产出的行结构", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("联系人", "好友申请", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Label("（列表：requests）", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：search (form) ----
-    public class GenSearchPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：search（搜索）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenSearchPage : PhoneApplicationPage
     {
+        public event Action Search;
         public GenSearchPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("搜索");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("账号"));
-            body.Children.Add(new TextBox() { Height = 64, FontSize = GenTheme.Body, Margin = new Thickness(14, 4, 14, 8) });
-            body.Children.Add(GenUi.TapRow(GenUi.Card(new TextBlock { Text = "search", FontSize = GenTheme.Body, Foreground = GenTheme.Text }), null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("搜索", "搜索", out scroll, out body);
             Content = root;
+            var query = new MField("搜索消息或联系人", false);
+            body.Children.Add(query.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.Primary("搜索", () => { if (Search != null) Search(); }));
+            body.Children.Add(Ui.Label("（列表：results）", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：forum (list) ----
-    public class GenForumPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：forum（公共频道）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenForumPage : PhoneApplicationPage
     {
+        public event Action Compose;
         public GenForumPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("公共频道");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("（列表：forum）"));
-            body.Children.Add(GenUi.ListRow("A", "示例条目", "由生成器产出的行结构", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("公共频道", "公共频道", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Primary("发动态", () => { if (Compose != null) Compose(); }));
+            body.Children.Add(Ui.Label("（列表：posts）", 17, Theme.Dim));
         }
     }
 
-    // ---- 生成页：post (list) ----
-    public class GenPostPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：post（动态详情）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenPostPage : PhoneApplicationPage
     {
+        public event Action Comment;
         public GenPostPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("动态详情");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.Dim("（列表：post）"));
-            body.Children.Add(GenUi.ListRow("A", "示例条目", "由生成器产出的行结构", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("动态", "动态详情", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Label("（列表：post）", 17, Theme.Dim));
+            body.Children.Add(Ui.Label("写评论", 17, Theme.Dim));
+            body.Children.Add(Ui.Primary("发送", () => { if (Comment != null) Comment(); }));
         }
     }
 
-    // ---- 生成页：me (profile) ----
-    public class GenMePage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：me（我）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenMePage : PhoneApplicationPage
     {
+        public event Action Save;
+        public event Action Logout;
         public GenMePage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("我");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.ListRow("·", "profile", "", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("个人资料", "我", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Avatar("S", 96));
+            var username = new MField("用户名", false);
+            body.Children.Add(username.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var bio = new MField("签名", false);
+            body.Children.Add(bio.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.SectionTitle(body, "头像颜色"));
+            body.Children.Add(Ui.Label("（头像颜色）", 17, Theme.Dim));
+            body.Children.Add(Ui.Primary("保存", () => { if (Save != null) Save(); }));
+            body.Children.Add(Ui.Ghost("退出登录", () => { if (Logout != null) Logout(); }));
         }
     }
 
-    // ---- 生成页：group_info (profile) ----
-    public class GenGroupInfoPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：group_info（群信息）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenGroupInfoPage : PhoneApplicationPage
     {
+        public event Action Save;
+        public event Action Leave;
         public GenGroupInfoPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("群信息");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.ListRow("·", "profile", "", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("群聊", "群信息", out scroll, out body);
             Content = root;
+            var title = new MField("群名称", false);
+            body.Children.Add(title.Root);
+            body.Children.Add(new Border { Height = 12 });
+            var announce = new MField("群公告", false);
+            body.Children.Add(announce.Root);
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(Ui.Label("（列表：members）", 17, Theme.Dim));
+            body.Children.Add(Ui.Primary("保存", () => { if (Save != null) Save(); }));
+            body.Children.Add(Ui.Ghost("退出群聊", () => { if (Leave != null) Leave(); }));
         }
     }
 
-    // ---- 生成页：settings (profile) ----
-    public class GenSettingsPage : Microsoft.Phone.Controls.PhoneApplicationPage
+    /// <summary>
+    /// 生成页：settings（设置）
+    /// 交互通过事件暴露，页面本身不持有业务状态。
+    /// </summary>
+    public class GenSettingsPage : PhoneApplicationPage
     {
+        public event Action CheckUpdate;
         public GenSettingsPage()
         {
-            Background = GenTheme.Bg;
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var head = GenUi.Title("设置");
-            Grid.SetRow(head, 0); root.Children.Add(head);
-
-            var body = new StackPanel();
-            body.Children.Add(GenUi.ListRow("·", "profile", "", null));
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            ScrollViewer scroll;
+            StackPanel body;
+            var root = Ui.Scaffold("设置", "设置", out scroll, out body);
             Content = root;
+            body.Children.Add(Ui.Label("个性化 / 通知 / 黑名单 / 关于", 45, Theme.Text, 0));
+            body.Children.Add(Ui.SectionTitle(body, "主题色"));
+            body.Children.Add(Ui.Label("（头像颜色）", 17, Theme.Dim));
+            body.Children.Add(Ui.SectionTitle(body, "通知"));
+            body.Children.Add(Ui.Label("新消息提醒", 20, Theme.Text));
+            body.Children.Add(Ui.SectionTitle(body, "关于"));
+            body.Children.Add(Ui.Ghost("检查更新", () => { if (CheckUpdate != null) CheckUpdate(); }));
         }
     }
 

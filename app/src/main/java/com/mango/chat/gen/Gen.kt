@@ -1,249 +1,569 @@
-// 由 tools/transpile-both.py 从 shared/ui/tokens.json 生成，不要手改。
+// 由 tools/gen-from-tokens.py 从 shared/ui/tokens.json 生成，不要手改。
+// 定位：直译保一致（控件顺序/文案/尺寸同源），人工保编译（状态与回调由调用方传入）。
 package com.mango.chat.gen
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mango.chat.ui.MetroField
+import com.metrocompose.Metro
+import com.metrocompose.MetroButton
+import com.metrocompose.MetroLight
+import com.metrocompose.MetroRegular
+import com.metrocompose.MetroSemilight
+import com.metrocompose.MetroTheme
 
+/** tokens 里的颜色，供生成页直接用。 */
 object GenTokens {
-    val Bg = Color(0xFF000000)
-    val Card = Color(0xFF1C1C1E)
-    val Bubble = Color(0xFF262628)
-    val Accent = Color(0xFF1BA1E2)
-    val Text = Color(0xFFFFFFFF)
-    val TextDim = Color(0xFF86868B)
-    val Danger = Color(0xFFFF453A)
-    val Success = Color(0xFF32D74B)
-    const val TitleXl = 64
-    const val Title = 48
-    const val Headline = 34
-    const val Body = 20
-    const val Caption = 13
-    const val Micro = 12
-    val RadiusCard: Dp = 14.dp
-    val Avatar: Dp = 48.dp
+    val Bg = androidx.compose.ui.graphics.Color(0xFF000000)
+    val Card = androidx.compose.ui.graphics.Color(0xFF1C1C1E)
+    val Bubble = androidx.compose.ui.graphics.Color(0xFF262628)
+    val Accent = androidx.compose.ui.graphics.Color(0xFF1BA1E2)
+    val Text = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+    val TextDim = androidx.compose.ui.graphics.Color(0xFF86868B)
+    val Danger = androidx.compose.ui.graphics.Color(0xFFFF453A)
+    val Success = androidx.compose.ui.graphics.Color(0xFF32D74B)
 }
 
+/**
+ * 生成页：login（登录）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenTitle(text: String) {
-    Text(text, color = GenTokens.Text, fontSize = GenTokens.Headline.sp,
-         modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 6.dp))
-}
-
-@Composable
-fun GenDim(text: String) {
-    Text(text, color = GenTokens.TextDim, fontSize = GenTokens.Micro.sp,
-         modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
-}
-
-@Composable
-fun GenCard(content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.Box(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-            .background(GenTokens.Card, RoundedCornerShape(GenTokens.RadiusCard))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) { content() }
-}
-
-@Composable
-fun GenCircle(initial: String, size: Dp = GenTokens.Avatar) {
-    androidx.compose.foundation.layout.Box(
-        Modifier.size(size).background(GenTokens.Accent, CircleShape),
-        contentAlignment = Alignment.Center
-    ) { Text(if (initial.isEmpty()) "?" else initial, color = GenTokens.Text, fontSize = 17.sp) }
-}
-
-@Composable
-fun GenListRow(initial: String, title: String, sub: String, onClick: (() -> Unit)? = null) {
-    val row: @Composable () -> Unit = {
-        Row(
-            Modifier.fillMaxWidth().padding(14.dp, 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GenCircle(initial)
-            Column(Modifier.padding(start = 10.dp)) {
-                Text(title, color = GenTokens.Text, fontSize = GenTokens.Body.sp)
-                if (sub.isNotEmpty()) Text(sub, color = GenTokens.TextDim, fontSize = GenTokens.Micro.sp)
-            }
+fun GenLoginScreen(
+    account: String,
+    onAccountChange: (String) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    error: String,
+    onSubmit: () -> Unit,
+    onRegister: () -> Unit,
+    onForgot: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("SChat", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("登录", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("用 H+ 论坛的账号登录。", color = colors.subtle, fontFamily = MetroRegular, fontSize = 15.sp, modifier = Modifier.padding(bottom = 30.dp))
+        MetroField(
+            value = account,
+            onValueChange = onAccountChange,
+            placeholder = "用户名或邮箱"
+        )
+        Spacer(Modifier.height(12.dp))
+        MetroField(
+            value = password,
+            onValueChange = onPasswordChange,
+            placeholder = "密码", password = true
+        )
+        Spacer(Modifier.height(12.dp))
+        if (error.isNotEmpty()) {
+            Text(error, color = Metro.Red, fontFamily = MetroRegular, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        MetroButton("登录", filled = true) { onSubmit() }
+        Spacer(Modifier.height(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("还没有账号？", color = colors.subtle, fontFamily = MetroRegular, fontSize = 14.sp)
+            Text("注册", color = colors.accent, fontFamily = MetroRegular, fontSize = 14.sp, textDecoration = TextDecoration.Underline, modifier = Modifier.clickable { onRegister() })
+            Text("忘记密码", color = colors.accent, fontFamily = MetroRegular, fontSize = 14.sp, textDecoration = TextDecoration.Underline, modifier = Modifier.clickable { onForgot() })
         }
     }
-    if (onClick != null) {
-        androidx.compose.foundation.layout.Box(Modifier.clickable { onClick() }) { row() }
-    } else row()
 }
 
-/** 生成页：login（form） */
+/**
+ * 生成页：register（注册）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenLoginScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("登录")
-        GenDim("账号")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenDim("密码")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenCard { Text("登录", color = GenTokens.Text, fontSize = GenTokens.Body.sp) }
+fun GenRegisterScreen(
+    account: String,
+    onAccountChange: (String) -> Unit,
+    email: String,
+    onEmailChange: (String) -> Unit,
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onSendCode: () -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    error: String,
+    onSubmit: () -> Unit,
+    onLogin: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("SChat", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("注册", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("注册后就能用同一个账号登录论坛。", color = colors.subtle, fontFamily = MetroRegular, fontSize = 15.sp, modifier = Modifier.padding(bottom = 30.dp))
+        MetroField(
+            value = account,
+            onValueChange = onAccountChange,
+            placeholder = "用户名"
+        )
+        Spacer(Modifier.height(12.dp))
+        MetroField(
+            value = email,
+            onValueChange = onEmailChange,
+            placeholder = "邮箱"
+        )
+        Spacer(Modifier.height(12.dp))
+        MetroField(
+            value = code,
+            onValueChange = onCodeChange,
+            placeholder = "验证码"
+        )
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
+        MetroButton("发送验证码") { onSendCode() }
+        MetroField(
+            value = password,
+            onValueChange = onPasswordChange,
+            placeholder = "密码", password = true
+        )
+        Spacer(Modifier.height(12.dp))
+        if (error.isNotEmpty()) {
+            Text(error, color = Metro.Red, fontFamily = MetroRegular, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        MetroButton("注册", filled = true) { onSubmit() }
+        Spacer(Modifier.height(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("已有账号？", color = colors.subtle, fontFamily = MetroRegular, fontSize = 14.sp)
+            Text("登录", color = colors.accent, fontFamily = MetroRegular, fontSize = 14.sp, textDecoration = TextDecoration.Underline, modifier = Modifier.clickable { onLogin() })
+        }
     }
 }
 
-/** 生成页：register（form） */
+/**
+ * 生成页：forgot（找回密码）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenRegisterScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("注册")
-        GenDim("账号")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenDim("密码")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenCard { Text("register", color = GenTokens.Text, fontSize = GenTokens.Body.sp) }
+fun GenForgotScreen(
+    email: String,
+    onEmailChange: (String) -> Unit,
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onSendCode: () -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    error: String,
+    onSubmit: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("SChat", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("找回密码", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("用注册邮箱收验证码重设密码。", color = colors.subtle, fontFamily = MetroRegular, fontSize = 15.sp, modifier = Modifier.padding(bottom = 30.dp))
+        MetroField(
+            value = email,
+            onValueChange = onEmailChange,
+            placeholder = "邮箱"
+        )
+        Spacer(Modifier.height(12.dp))
+        MetroField(
+            value = code,
+            onValueChange = onCodeChange,
+            placeholder = "验证码"
+        )
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
+        MetroButton("发送验证码") { onSendCode() }
+        MetroField(
+            value = password,
+            onValueChange = onPasswordChange,
+            placeholder = "新密码", password = true
+        )
+        Spacer(Modifier.height(12.dp))
+        if (error.isNotEmpty()) {
+            Text(error, color = Metro.Red, fontFamily = MetroRegular, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        MetroButton("重设密码", filled = true) { onSubmit() }
     }
 }
 
-/** 生成页：forgot（form） */
+/**
+ * 生成页：chat_list（会话）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenForgotScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("找回密码")
-        GenDim("账号")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenCard { Text("发送", color = GenTokens.Text, fontSize = GenTokens.Body.sp) }
+fun GenChatListScreen(
+
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("SChat", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("会话", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("全部已读", color = colors.subtle, fontFamily = MetroRegular, fontSize = 15.sp, modifier = Modifier.padding(bottom = 30.dp))
+        Text("最近 / 公共频道 / 联系人", color = colors.fg, fontFamily = MetroLight, fontSize = 34.sp, modifier = Modifier.padding(bottom = 12.dp))
+        Text("（列表：chat_list）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：chat_list（list） */
+/**
+ * 生成页：chat（聊天）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenChatListScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("会话")
-        GenDim("（列表：chat_list）")
-        GenListRow("A", "示例条目", "由生成器产出的行结构")
+fun GenChatScreen(
+
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("聊天", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("（列表：chat）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("输入消息", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：chat（list） */
+/**
+ * 生成页：contacts（通讯录）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenChatScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("聊天")
-        GenDim("（列表：chat）")
-        GenListRow("A", "示例条目", "由生成器产出的行结构")
+fun GenContactsScreen(
+
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("联系人", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("通讯录", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("最近 / 公共频道 / 联系人", color = colors.fg, fontFamily = MetroLight, fontSize = 34.sp, modifier = Modifier.padding(bottom = 12.dp))
+        Text("（列表：contacts）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：contacts（list） */
+/**
+ * 生成页：new_chat（新的朋友）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenContactsScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("通讯录")
-        GenDim("（列表：contacts）")
-        GenListRow("A", "示例条目", "由生成器产出的行结构")
+fun GenNewChatScreen(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("联系人", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("新的朋友", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("按用户名或邮箱找人。", color = colors.subtle, fontFamily = MetroRegular, fontSize = 15.sp, modifier = Modifier.padding(bottom = 30.dp))
+        MetroField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = "用户名或邮箱"
+        )
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
+        MetroButton("搜索", filled = true) { onSearch() }
+        Text("（列表：new_chat）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：new_chat（form） */
+/**
+ * 生成页：create_group（发起群聊）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenNewChatScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("新的朋友")
-        GenDim("账号")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenCard { Text("search", color = GenTokens.Text, fontSize = GenTokens.Body.sp) }
+fun GenCreateGroupScreen(
+    title: String,
+    onTitleChange: (String) -> Unit,
+    onCreate: () -> Unit,
+    error: String,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("群聊", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("发起群聊", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("选人后建群。", color = colors.subtle, fontFamily = MetroRegular, fontSize = 15.sp, modifier = Modifier.padding(bottom = 30.dp))
+        MetroField(
+            value = title,
+            onValueChange = onTitleChange,
+            placeholder = "群名称"
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("（列表：members）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(24.dp))
+        MetroButton("创建", filled = true) { onCreate() }
+        if (error.isNotEmpty()) {
+            Text(error, color = Metro.Red, fontFamily = MetroRegular, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        }
     }
 }
 
-/** 生成页：create_group（form） */
+/**
+ * 生成页：requests（好友申请）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenCreateGroupScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("发起群聊")
-        GenDim("账号")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenCard { Text("create", color = GenTokens.Text, fontSize = GenTokens.Body.sp) }
+fun GenRequestsScreen(
+
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("联系人", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("好友申请", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("（列表：requests）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：requests（list） */
+/**
+ * 生成页：search（搜索）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenRequestsScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("好友申请")
-        GenDim("（列表：requests）")
-        GenListRow("A", "示例条目", "由生成器产出的行结构")
+fun GenSearchScreen(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("搜索", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("搜索", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        MetroField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = "搜索消息或联系人"
+        )
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
+        MetroButton("搜索", filled = true) { onSearch() }
+        Text("（列表：results）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：search（form） */
+/**
+ * 生成页：forum（公共频道）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenSearchScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("搜索")
-        GenDim("账号")
-        GenCard { BasicTextField(value = "", onValueChange = {}, textStyle = TextStyle(color = GenTokens.Text, fontSize = GenTokens.Body.sp)) }
-        GenCard { Text("search", color = GenTokens.Text, fontSize = GenTokens.Body.sp) }
+fun GenForumScreen(
+    onCompose: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("公共频道", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("公共频道", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Spacer(Modifier.height(24.dp))
+        MetroButton("发动态", filled = true) { onCompose() }
+        Text("（列表：posts）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
     }
 }
 
-/** 生成页：forum（list） */
+/**
+ * 生成页：post（动态详情）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenForumScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("公共频道")
-        GenDim("（列表：forum）")
-        GenListRow("A", "示例条目", "由生成器产出的行结构")
+fun GenPostScreen(
+    onComment: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("动态", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("动态详情", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("（列表：post）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("写评论", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(24.dp))
+        MetroButton("发送", filled = true) { onComment() }
     }
 }
 
-/** 生成页：post（list） */
+/**
+ * 生成页：me（我）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenPostScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("动态详情")
-        GenDim("（列表：post）")
-        GenListRow("A", "示例条目", "由生成器产出的行结构")
+fun GenMeScreen(
+    username: String,
+    onUsernameChange: (String) -> Unit,
+    bio: String,
+    onBioChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("个人资料", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("我", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Spacer(Modifier.height(8.dp))
+        Text("（头像）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        MetroField(
+            value = username,
+            onValueChange = onUsernameChange,
+            placeholder = "用户名"
+        )
+        Spacer(Modifier.height(12.dp))
+        MetroField(
+            value = bio,
+            onValueChange = onBioChange,
+            placeholder = "签名"
+        )
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("头像颜色", color = colors.fg, fontFamily = MetroRegular, fontSize = 20.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("（头像颜色）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(24.dp))
+        MetroButton("保存", filled = true) { onSave() }
+        Spacer(Modifier.height(24.dp))
+        MetroButton("退出登录") { onLogout() }
     }
 }
 
-/** 生成页：me（profile） */
+/**
+ * 生成页：group_info（群信息）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenMeScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("我")
-        GenListRow("·", "profile", "")
+fun GenGroupInfoScreen(
+    title: String,
+    onTitleChange: (String) -> Unit,
+    announce: String,
+    onAnnounceChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("群聊", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("群信息", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        MetroField(
+            value = title,
+            onValueChange = onTitleChange,
+            placeholder = "群名称"
+        )
+        Spacer(Modifier.height(12.dp))
+        MetroField(
+            value = announce,
+            onValueChange = onAnnounceChange,
+            placeholder = "群公告"
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("（列表：members）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(24.dp))
+        MetroButton("保存", filled = true) { onSave() }
+        Spacer(Modifier.height(24.dp))
+        MetroButton("退出群聊") { onLeave() }
     }
 }
 
-/** 生成页：group_info（profile） */
+/**
+ * 生成页：settings（设置）
+ * 状态与回调全部由调用方传入 —— 生成物不持有状态，人工接入时只传参。
+ */
 @Composable
-fun GenGroupInfoScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("群信息")
-        GenListRow("·", "profile", "")
-    }
-}
-
-/** 生成页：settings（profile） */
-@Composable
-fun GenSettingsScreen() {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        GenTitle("设置")
-        GenListRow("·", "profile", "")
+fun GenSettingsScreen(
+    onCheckUpdate: () -> Unit,
+) {
+    val colors = MetroTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 24.dp)
+    ) {
+        Text("设置", color = colors.fg, fontFamily = MetroSemilight, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("设置", color = colors.fg, fontFamily = MetroLight, fontSize = 52.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        Text("个性化 / 通知 / 黑名单 / 关于", color = colors.fg, fontFamily = MetroLight, fontSize = 34.sp, modifier = Modifier.padding(bottom = 12.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("主题色", color = colors.fg, fontFamily = MetroRegular, fontSize = 20.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("（头像颜色）", color = colors.subtle, fontFamily = MetroRegular, fontSize = 13.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("通知", color = colors.fg, fontFamily = MetroRegular, fontSize = 20.sp)
+        Text("新消息提醒", color = colors.fg, fontFamily = MetroRegular, fontSize = 15.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("关于", color = colors.fg, fontFamily = MetroRegular, fontSize = 20.sp)
+        Spacer(Modifier.height(24.dp))
+        MetroButton("检查更新") { onCheckUpdate() }
     }
 }
 
