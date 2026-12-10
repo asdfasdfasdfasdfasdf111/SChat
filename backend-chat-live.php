@@ -445,6 +445,20 @@ if ($action === 'apk') {
     exit;
 }
 
+// WP8.1 的 XAP 下载。文件在磁盘上存成 .xap.bin（主机侧会清掉某些扩展名），
+// 这里用 Content-Disposition 把真正的 .xap 文件名还给浏览器/手机。
+// 注意：XAP 在手机上无法程序内安装，用户下载后仍要手动点安装。
+if ($action === 'wp81') {
+    $f = __DIR__ . '/backend/uploads/attachments/SChat-WP81.xap.bin';
+    if (!is_file($f)) { json_out(['error' => 'WP8.1 包还没上传'], 404); }
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="SChat-WP81.xap"');
+    header('Content-Length: ' . filesize($f));
+    header('Cache-Control: public, max-age=300');
+    readfile($f);
+    exit;
+}
+
 if ($action === 'version') {
     // wp* 是 Windows 端（WinUI 3）的包。它和安卓端共用一个 versionCode，
     // 但包不是同一个东西，所以分开给地址/大小/哈希。
@@ -471,6 +485,11 @@ if ($action === 'version') {
         'url'         => $APK_URL,   // 新站（绝对地址 + sharecode）：≤4.5 的客户端点更新会下新站的包
         'size'        => $APK_BYTES,
         'wpCode'      => (int) $wp['code'],
+        'wp81Code'    => (int) $wp81['code'],
+        'wp81Name'    => (string) $wp81['name'],
+        'wp81Url'     => (string) $wp81['url'],
+        'wp81Size'    => (int) $wp81['size'],
+        'wp81Sha256'  => (string) $wp81['sha256'],
         'wpName'      => (string) $wp['name'],
         'wpUrl'       => (string) $wp['url'],
         'wpSize'      => (int) $wp['size'],

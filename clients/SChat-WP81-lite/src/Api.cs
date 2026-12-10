@@ -236,8 +236,7 @@ namespace SChat
             catch { }
         }
 
-        public static bool RestoreCookies()
-        {
+        public static bool RestoreCookies()        {
             try
             {
                 string raw;
@@ -254,6 +253,17 @@ namespace SChat
                 }
             }
             catch { return false; }
+        }
+
+        public static void ClearCookies()
+        {
+            lock (_lock) { _cookies.Clear(); }
+            try
+            {
+                IsolatedStorageSettings.ApplicationSettings.Remove(PREF_COOKIE);
+                IsolatedStorageSettings.ApplicationSettings.Save();
+            }
+            catch { }
         }
 
         // ---------- slowAES 挑战 ----------
