@@ -411,6 +411,45 @@ namespace SChat
             Http("GET", TOUCH + "?action=" + name, null, ok, fail);
         }
 
+        /// 撤回列表（安卓 ChatApi.recalls → action=recalls&conv=N → {recalled:[ids]}）
+        public static void Recalls(int convId, Action<List<long>> ok, Action<string> fail)
+        {
+            if (convId <= 0) { if (ok != null) ok(new List<long>()); return; }
+            Action("recalls&conv=" + convId, body =>
+            {
+                var ids = new List<long>();
+                try
+                {
+                    var d = Json.ParseObject(body);
+                    foreach (var o in Json.Arr(d, "recalled"))
+                    {
+                        long v;
+                        if (long.TryParse(Convert.ToString(o), out v)) ids.Add(v);
+                    }
+                }
+                catch { }
+                if (ok != null) ok(ids);
+            }, fail);
+        }
+
+        /// 增量同步（安卓 ChatApi.sync → action=sync&since=N[&before=M]）
+        public static void Sync(long since, Action<List<Msg>> ok, Action<string> fail)
+        {
+            Action("sync&since=" + since, body =>
+            {
+                var list = new List<Msg>();
+                try
+                {
+                    var d = Json.ParseObject(body);
+                    var arr = Json.Arr(d, "messages");
+                    if (arr.Count == 0) arr = Json.Arr(d, "msgs");
+                    foreach (var o in arr) { var m = o as Dictionary<string, object>; if (m != null) list.Add(Msg.FromJson(m)); }
+                }
+                catch { }
+                if (ok != null) ok(list);
+            }, fail);
+        }
+
         /// 上传附件（对应安卓 ChatApi.upload）：
         /// multipart/form-data POST 到 /backend/api.php?r=upload-attachment
         /// 返回 JSON {path|file_path, size}，失败返回 null。

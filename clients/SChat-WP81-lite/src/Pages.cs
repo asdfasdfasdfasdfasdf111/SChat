@@ -1416,6 +1416,7 @@ namespace SChat
         private readonly DispatcherTimer _timer = new DispatcherTimer();
         private int _convId;
         private int _lastRenderedMax;   // 上一次渲染到的最大 msg_id（决定哪些是新消息）
+        private readonly HashSet<long> _recalled = new HashSet<long>();   // 安卓 recalls
 
         public ChatPage()
         {
@@ -1599,6 +1600,13 @@ namespace SChat
                         return;
                     }
                     _status.Text = list.Count + " 条消息";
+                    Api.Recalls(_convId, ids =>
+                    {
+                        if (ids == null || ids.Count == 0) return;
+                        // 只登记，不即时重绘 —— 下一轮 Poll 会带着「已撤回」渲染，
+                        // 避免在这里回调触发重入
+                        Dispatcher.BeginInvoke(() => { foreach (var id in ids) _recalled.Add(id); });
+                    }, null);
                     foreach (var m in list)
                     {
                         var ui = Bubble(m);
@@ -1627,7 +1635,14 @@ namespace SChat
             var sp = new StackPanel();
             if (!mine && m.from_name != "")
                 sp.Children.Add(new TextBlock { Text = m.from_name, FontSize = 17, Foreground = Theme.Dim, Margin = new Thickness(0, 0, 0, 3) });
-            sp.Children.Add(new TextBlock { Text = m.DisplayText(), FontSize = 27, Foreground = Theme.Text, TextWrapping = TextWrapping.Wrap });
+            bool isRecalled = _recalled.Contains(m.msg_id);
+            sp.Children.Add(new TextBlock
+            {
+                Text = isRecalled ? "已撤回" : m.DisplayText(),
+                FontSize = 27,
+                Foreground = isRecalled ? Theme.Dim : Theme.Text,
+                TextWrapping = TextWrapping.Wrap
+            });
             sp.Children.Add(new TextBlock
             {
                 Text = ShortTime(m.created_at), FontSize = 16, Foreground = Theme.Dim,
