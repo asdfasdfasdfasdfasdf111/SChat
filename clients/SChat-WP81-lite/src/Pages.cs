@@ -233,6 +233,32 @@ namespace SChat
             return root;
         }
 
+        /// 安卓 Hairline()：1dp 线，fg 12% 透明
+        public static Border Hairline()
+        {
+            return new Border
+            {
+                Height = 1,
+                Background = new SolidColorBrush(Color.FromArgb(31, 255, 255, 255)),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+        }
+
+        /// 安卓 SkeletonRow()：44dp 方块 + 两行占位，形状与真实会话行一致
+        public static UIElement SkeletonRow()
+        {
+            var row = new Grid { Margin = new Thickness(32, 12, 32, 12) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(61) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var box = new Border { Width = 61, Height = 61, Background = Theme.Card };
+            Grid.SetColumn(box, 0); row.Children.Add(box);
+            var col = new StackPanel { Margin = new Thickness(17, 8, 0, 0) };
+            col.Children.Add(new Border { Height = 20, Width = 180, Background = Theme.Card, HorizontalAlignment = HorizontalAlignment.Left });
+            col.Children.Add(new Border { Height = 14, Width = 240, Background = Theme.Card, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) });
+            Grid.SetColumn(col, 1); row.Children.Add(col);
+            return row;
+        }
+
         /// 空态 / 状态行
         public static TextBlock Status(StackPanel body)
         {
@@ -243,6 +269,7 @@ namespace SChat
 
         public static TextBlock SectionTitle(StackPanel body, string text)
         {
+            body.Children.Add(Hairline());          // 安卓在分区之间放 Hairline
             var t = Label(text, Theme.Caption, Theme.Dim, 14);
             body.Children.Add(t);
             return t;
@@ -757,6 +784,7 @@ namespace SChat
         // 安卓：顶部一行「N 条未读 / 全部已读」+ 右侧「N 个会话」；
         //       列表行是**扁平**的（无卡片底色），padding 24/9dp，头像 46dp，
         //       标题 23sp、预览 14sp、右侧时间 12sp + 未读角标 / 「N 人」。
+        private bool _loaded;
         private readonly TextBlock _recentLeft = new TextBlock { FontSize = 17, Foreground = Theme.Dim };
         private readonly TextBlock _recentRight = new TextBlock { FontSize = 17, Foreground = Theme.Dim };
 
@@ -798,6 +826,12 @@ namespace SChat
                     _chatsBody.Children.Add(head);
                     _chatsStatus.Text = "";
 
+                    if (list.Count == 0 && err == null && !_loaded)
+                    {
+                        for (int i = 0; i < 5; i++) _chatsBody.Children.Add(Ui.SkeletonRow());
+                        return;
+                    }
+                    _loaded = true;
                     if (list.Count == 0)
                     {
                         // 空态要区分「没拉到」和「真的没有」，不能都显示同一句
@@ -1284,7 +1318,9 @@ namespace SChat
             root.Children.Add(_scroll);
 
             // 输入栏：与安卓 Composer 对齐（@ / 直角输入框 placeholder「输入消息」/ 发送）
-            var bar = new Grid { Margin = new Thickness(16, 6, 16, 12) };
+            var barWrapper = new StackPanel();
+            barWrapper.Children.Add(Ui.Hairline());   // 列表与输入栏之间（安卓 ChatScreen:1257）
+            var bar = new Grid { Margin = new Thickness(16, 8, 16, 12) };
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1327,8 +1363,9 @@ namespace SChat
             };
             send.Click += (sx, ex) => DoSend();
             Grid.SetColumn(send, 2); bar.Children.Add(send);
-            Grid.SetRow(bar, 2);
-            root.Children.Add(bar);
+            barWrapper.Children.Add(bar);
+            Grid.SetRow(barWrapper, 2);
+            root.Children.Add(barWrapper);
 
             Content = root;
 
