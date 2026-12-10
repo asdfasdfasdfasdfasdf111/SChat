@@ -233,6 +233,81 @@ namespace SChat
             return root;
         }
 
+        /// 安卓 MetroContextMenu：长按弹出一列菜单项，索引回调。
+        /// WP8.1 没有 ContextMenu 引用库，用 Popup 自绘；点空白处关闭。
+        public static void ShowMenu(string[] items, Action<int> onSelect, int disabledIndex = -1)
+        {
+            var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)) };
+            var panel = new StackPanel
+            {
+                Background = Theme.Card,
+                Margin = new Thickness(64, 0, 64, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var popup = new System.Windows.Controls.Primitives.Popup { Child = overlay };
+            overlay.Children.Add(panel);
+
+            for (int i = 0; i < items.Length; i++)
+            {
+                int idx = i;
+                bool off = (idx == disabledIndex);
+                var row = new TextBlock
+                {
+                    Text = items[i], FontSize = 25,
+                    Foreground = off ? Theme.Dim : Theme.Text,
+                    Margin = new Thickness(24, 18, 24, 18),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                if (!off)
+                {
+                    row.MouseLeftButtonUp += (s2, e2) =>
+                    {
+                        popup.IsOpen = false;
+                        if (onSelect != null) onSelect(idx);
+                    };
+                }
+                panel.Children.Add(row);
+                if (i < items.Length - 1) panel.Children.Add(Hairline());
+            }
+
+            // 点菜单外的黑色区域关闭
+            overlay.MouseLeftButtonUp += (s2, e2) => popup.IsOpen = false;
+            popup.IsOpen = true;
+        }
+
+        /// 长按行：按住 550ms 触发 onHold，轻点触发 onTap（安卓 combinedClickable）
+        public static Button HoldRow(UIElement content, Action onTap, Action onHold)
+        {
+            var b = new Button
+            {
+                Content = content, Background = Theme.Transparent,
+                BorderThickness = new Thickness(0), Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            bool held = false;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                held = true;
+                if (onHold != null) onHold();
+            };
+            b.AddHandler(UIElement.ManipulationStartedEvent,
+                new EventHandler<System.Windows.Input.ManipulationStartedEventArgs>((s, e) => { held = false; timer.Start(); }), true);
+            b.AddHandler(UIElement.ManipulationCompletedEvent,
+                new EventHandler<System.Windows.Input.ManipulationCompletedEventArgs>((s, e) => timer.Stop()), true);
+            b.AddHandler(UIElement.ManipulationDeltaEvent,
+                new EventHandler<System.Windows.Input.ManipulationDeltaEventArgs>((s, e) => timer.Stop()), true);
+            b.Click += (s, e) =>
+            {
+                timer.Stop();
+                if (held) { held = false; return; }
+                if (onTap != null) onTap();
+            };
+            return b;
+        }
+
         /// 安卓 Hairline()：1dp 线，fg 12% 透明
         public static Border Hairline()
         {
@@ -730,6 +805,16 @@ namespace SChat
             };
         }
 
+        /// 会话行菜单动作：置顶 / 已读 / 静音（批量更新后刷新列表）
+        private void DoConvAction(string kind, int convId, bool on, string okText)
+        {
+            Api.ActionPost(kind, new Dictionary<string, object>
+            {
+                { "conv_id", convId }, { "on", on }
+            }, r => Dispatcher.BeginInvoke(() => ReloadChats()),
+               err => Dispatcher.BeginInvoke(() => _chatsStatus.Text = "操作失败：" + err));
+        }
+
         /// created_at 固定 'YYYY-MM-DD HH:MM:SS'，按字符串截取（与安卓一致，不解析成时间）
         private static string ShortTime(string s)
         {
@@ -924,13 +1009,47 @@ namespace SChat
 
             g.Children.Add(row);
 
-            int convId = c.conv_id; string title = c.title;
-            return Ui.Row(g, () =>
+            int convId = c.conv_id;
+            string title = c.title;
+            bool pinned = c.pinned, muted = c.muted;
+            int unread = c.unread;
+
+            Action open = () =>
             {
                 ChatPage.CurrentConv = convId;
                 ChatPage.CurrentTitle = string.IsNullOrEmpty(title) ? ("会话 " + convId) : title;
                 Nav.To(new ChatPage());
-            });
+            };
+
+            // 安卓 MetroContextMenu 的四项：置顶/取消置顶 · 标为已读 · 静音/取消静音 · 删除
+            // 没有未读时「标为已读」置灰（disabledItems）
+            Action menu = () =>
+            {
+                var items = new string[]
+                {
+                    pinned ? "取消置顶" : "置顶",
+                    "标为已读",
+                    muted ? "取消静音" : "静音",
+                    "删除"
+                };
+                int disabled = unread == 0 ? 1 : -1;
+                Ui.ShowMenu(items, idx =>
+                {
+                    switch (idx)
+                    {
+                        case 0: DoConvAction("pin", convId, !pinned, "置顶已更新"); break;
+                        case 1: DoConvAction("read", convId, true, "已标为已读"); break;
+                        case 2: DoConvAction("mute", convId, !muted, "静音已更新"); break;
+                        case 3:
+                            if (MessageBox.Show("删除后聊天记录不再显示，确定？", "删除会话", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                            Api.ActionPost("deletechat", new Dictionary<string, object> { { "conv_id", convId } },
+                                r => Dispatcher.BeginInvoke(() => ReloadChats()), null);
+                            break;
+                    }
+                }, disabled);
+            };
+
+            return Ui.HoldRow(g, open, menu);
         }
 
         // ---------- 公共频道（照 PublicChannel 翻）----------
