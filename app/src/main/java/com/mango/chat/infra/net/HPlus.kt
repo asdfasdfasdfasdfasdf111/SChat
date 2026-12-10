@@ -288,6 +288,15 @@ object HPlus {
             } finally { c.disconnect() } ?: return@runCatching
             val o = JSONObject(body)
             o.optString("shareCode").takeIf { it.isNotBlank() }?.let { shareCode = it }
+            // 站点切换也走远程：写 "base":"https://schat.app.workbuddy.host" 即可全量迁移，
+            // 改回老站同理，不必发版 —— 这就是这套远程配置存在的意义。
+            o.optString("base").takeIf { it.isNotBlank() }?.let { b ->
+                if (b.startsWith("https://") && b != base) {
+                    base = b.trimEnd('/')
+                    // 换站后旧的 __wb_rsc / PHPSESSID 都不认了，清掉避免带着脏 cookie 打新站
+                    synchronized(cookies) { cookies.clear() }
+                }
+            }
         }
     }
 

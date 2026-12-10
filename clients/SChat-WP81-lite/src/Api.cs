@@ -195,9 +195,21 @@ namespace SChat
     // 这里复刻 Android HPlus.kt 的那条链：AES-128-CBC 解挑战 → __test cookie → 带 &i=1 重发。
     public static class Api
     {
-        public const string BASE = "https://h-plus.gt.tc";
+        // 已迁移到 WorkBuddy 新站（老站只保留论坛与一个更新中继）。
+        // 网关把 /touch.php 当 /api 处理，/backend/auth.php 是它给老客户端留的兼容口，
+        // 所以这里只换域名，路径一律不动。
+        public const string BASE = "https://schat.app.workbuddy.host";
         public const string TOUCH = BASE + "/touch.php";
         public const string AUTH = BASE + "/backend/auth.php";
+
+        // 平台强制：不带 sharecode 一律 403（不是网关拦的，是它前面的边缘层）。
+        // 所有请求都从这里拼，避免漏加。
+        public const string SHARECODE = "XCKN4N4XCB";
+
+        private static string Q(string action)
+        {
+            return "?action=" + action + "&sharecode=" + SHARECODE;
+        }
 
         private static readonly Dictionary<string, string> _cookies = new Dictionary<string, string>();
         private static readonly object _lock = new object();
@@ -408,7 +420,7 @@ namespace SChat
         // ---------- 业务封装 ----------
         public static void Action(string name, Action<string> ok, Action<string> fail)
         {
-            Http("GET", TOUCH + "?action=" + name, null, ok, fail);
+            Http("GET", TOUCH + Q(name), null, ok, fail);
         }
 
         /// 撤回列表（安卓 ChatApi.recalls → action=recalls&conv=N → {recalled:[ids]}）
@@ -550,7 +562,7 @@ namespace SChat
                 else sb.Append('"').Append(Json.Esc(kv.Value.ToString())).Append('"');
             }
             sb.Append('}');
-            Http("POST", TOUCH + "?action=" + name, sb.ToString(), ok, fail);
+            Http("POST", TOUCH + Q(name), sb.ToString(), ok, fail);
         }
 
         public static void AuthPost(string name, Dictionary<string, object> fields, Action<string> ok, Action<string> fail)
@@ -568,7 +580,7 @@ namespace SChat
                 else sb.Append('"').Append(Json.Esc(kv.Value.ToString())).Append('"');
             }
             sb.Append('}');
-            Http("POST", AUTH + "?action=" + name, sb.ToString(), ok, fail);
+            Http("POST", AUTH + Q(name), sb.ToString(), ok, fail);
         }
 
         // 登出：清空内存与本地持久化的 cookie，并丢掉当前用户

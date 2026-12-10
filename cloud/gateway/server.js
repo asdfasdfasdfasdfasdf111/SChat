@@ -32,6 +32,11 @@ const GITHUB_REPO = process.env.SCHAT_GH_REPO || 'asdfasdfasdfasdfasdf111/SChat'
 const GITHUB_TOKEN = process.env.SCHAT_GH_TOKEN || ''
 const APK_ASSET = 'SChat.apk'
 const APK_PATH = '/dl/SChat.apk'
+const XAP_PATH = '/dl/SChat.xap'
+// 优先从本地文件发安装包：GitHub Release 那条路在没有 token / 没有 release 时是 502，
+// 而老客户端更新必须能下到包。把文件放到 gateway 同级的 public/ 下即可，无需 token。
+const LOCAL_APK = process.env.SCHAT_APK_FILE || path.join(__dirname, 'public', 'SChat.apk')
+const LOCAL_XAP = process.env.SCHAT_XAP_FILE || path.join(__dirname, 'public', 'SChat.xap')
 const RELEASE_TTL = 5 * 60 * 1000
 const UA = 'SChat-gateway/1.0'
 
@@ -65,6 +70,39 @@ const WRITE_ROUTES = {
   request:  { fn: 'friend_request', args: { to_id: 'int', note: 'str' } },
   accept:   { fn: 'friend_answer', args: { id: 'int' }, rename: { id: 'req_id' }, fixed: { accept: true } },
   decline:  { fn: 'friend_answer', args: { id: 'int' }, rename: { id: 'req_id' }, fixed: { accept: false } },
+
+  // ── 011：会话行菜单 ───────────────────────────────────────────
+  pin:       { fn: 'conv_pin',      args: { conv_id: 'int', on: 'bool' }, rename: { on: 'on_' } },
+  read:      { fn: 'conv_read',     args: { conv_id: 'int' } },
+  mute:      { fn: 'conv_mute',     args: { conv_id: 'int', on: 'bool' }, rename: { on: 'on_' } },
+  deletechat:{ fn: 'conv_hide',     args: { conv_id: 'int' } },
+
+  // ── 011：群管理 ───────────────────────────────────────────────
+  rename:    { fn: 'conv_rename',   args: { conv_id: 'int', title: 'str' } },
+  announce:  { fn: 'conv_announce', args: { conv_id: 'int', text: 'str' }, rename: { text: 'text_' } },
+  setbg:     { fn: 'conv_setbg',    args: { conv_id: 'int', bg: 'str' } },
+  setadmin:  { fn: 'conv_setadmin', args: { conv_id: 'int', user_id: 'int', on: 'bool' }, rename: { on: 'on_' } },
+
+  // ── 011：联系人 ───────────────────────────────────────────────
+  block:     { fn: 'block_set',     args: { user_id: 'int', on: 'bool' }, rename: { on: 'on_' } },
+  unfriend:  { fn: 'friend_remove', args: { user_id: 'int' } },
+  remark:    { fn: 'remark_set',    args: { target: 'int', text: 'str' }, rename: { target: 'target_id', text: 'name' } },
+  report:    { fn: 'report_add',    args: { kind: 'str', target: 'str', reason: 'str' } },
+
+  // ── 011：动态 / 公共频道 ──────────────────────────────────────
+  post:      { fn: 'post_create',   args: { text: 'str', image: 'str' }, rename: { text: 'text_' } },
+  like:      { fn: 'post_like',     args: { post_id: 'int' } },
+  comment:   { fn: 'post_comment',  args: { post_id: 'int', text: 'str' }, rename: { text: 'text_' } },
+  comments:  { fn: 'post_comments_list', args: { post_id: 'int' } },
+
+  // ── 011：读（这些函数是 POST 也无妨，PostgREST RPC 统一 POST）──
+  hot:       { fn: 'posts_list',    args: { board: 'str', limit: 'int' } },
+  posts:     { fn: 'posts_list',    args: { board: 'str', limit: 'int' } },
+  find:      { fn: 'user_find',     args: { q: 'str', limit: 'int' } },
+  users:     { fn: 'user_find',     args: { q: 'str', limit: 'int' } },
+  search:    { fn: 'search_messages', args: { q: 'str', conv: 'int', limit: 'int' }, rename: { conv: 'conv_id' } },
+  recalls:   { fn: 'recalled_list', args: { conv: 'int' } },
+  uploadlog: { fn: 'diag_log',      args: { note: 'str', payload: 'str' } },
 }
 
 // 读切片：这些 action 客户端在调，但库里没有对应函数 —— 它们本来就是 boot(/poll)
@@ -86,6 +124,7 @@ function buildWriteArgs(route, query, body, token) {
     let v = query.get(name)
     if (v === null && body[name] !== undefined && body[name] !== null) v = body[name]
     if (v === null || v === undefined || v === '') continue
+    // 注意：false 是有效值，不会被上面这行过滤（'' 只匹配空串）
     if (kind === 'int') {
       if (!/^-?\d+$/.test(String(v))) continue
       v = Number(v)
@@ -93,6 +132,9 @@ function buildWriteArgs(route, query, body, token) {
       v = String(v).slice(0, 4000)
     } else if (kind === 'arr') {
       v = Array.isArray(v) ? v.map(String) : String(v).split(',').map((x) => x.trim()).filter(Boolean)
+    } else if (kind === 'bool') {
+      // 011 新增：客户端可能传 true/false、"1"/"0"、"true"/"false"
+      v = v === true || v === 1 || v === '1' || String(v).toLowerCase() === 'true'
     }
     const target = (route.rename && route.rename[name]) || name
     out[target] = v
@@ -571,7 +613,54 @@ const APK_HEADERS = {
  * HEAD 直接按缓存里的 size 回，不惊动 GitHub（-I 探活因此很快）。
  * Range 头透传，断点续传交给 GitHub，206/Content-Range 原样带回。
  */
+
+/** 发送本地文件，支持 Range（安卓安装器与浏览器都可能带 Range）。 */
+function sendFile(req, res, file, size, type, name) {
+  const headers = {
+    'content-type': type,
+    'content-disposition': 'attachment; filename="' + name + '"',
+    'accept-ranges': 'bytes',
+    'cache-control': 'public, max-age=300',
+    'access-control-allow-origin': '*',
+  }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '')
+  if (m) {
+    let start = m[1] === '' ? null : parseInt(m[1], 10)
+    let end = m[2] === '' ? null : parseInt(m[2], 10)
+    if (start === null && end !== null) { start = Math.max(0, size - end); end = size - 1 }
+    if (start !== null && end === null) end = size - 1
+    if (start === null || start > end || start >= size) {
+      res.writeHead(416, { 'content-range': 'bytes */' + size })
+      return res.end()
+    }
+    end = Math.min(end, size - 1)
+    res.writeHead(206, { ...headers, 'content-range': 'bytes ' + start + '-' + end + '/' + size, 'content-length': String(end - start + 1) })
+    if (req.method === 'HEAD') return res.end()
+    return fs.createReadStream(file, { start, end }).pipe(res)
+  }
+  res.writeHead(200, { ...headers, 'content-length': String(size) })
+  if (req.method === 'HEAD') return res.end()
+  return fs.createReadStream(file).pipe(res)
+}
+
+
+async function handleXap(req, res) {
+  try {
+    const st = fs.statSync(LOCAL_XAP)
+    if (st.isFile() && st.size > 0) {
+      return sendFile(req, res, LOCAL_XAP, st.size, 'application/octet-stream', 'SChat-WP81.xap')
+    }
+  } catch { /* 落空 */ }
+  return json(res, 404, { error: 'WP8.1 包暂未放置', hint: '把 SChat.xap 放到 gateway/public/' })
+}
+
 async function handleApk(req, res) {
+  // 本地文件优先 —— 见 LOCAL_APK 的注释
+  try {
+    const st = fs.statSync(LOCAL_APK)
+    if (st.isFile() && st.size > 0) return sendFile(req, res, LOCAL_APK, st.size, 'application/vnd.android.package-archive', 'SChat.apk')
+  } catch { /* 没有本地文件就走 GitHub */ }
+
   let data
   try {
     ;({ data } = await getRelease())
@@ -665,7 +754,15 @@ async function handleApi(req, res, url) {
 
   if (!action) return json(res, 400, { error: '缺少 action' })
 
-  if (action === 'ping') return json(res, 200, { ok: true, upstream: UPSTREAM })
+  // 安卓 ChatApi.endpoint() 逐个候选打 ?action=ping，只认返回体里含 "build" 的那个。
+  // 所以这里必须带 build，否则客户端会认为新站不可用、继续用老站。
+  if (action === 'ping') {
+    return json(res, 200, {
+      ok: true,
+      build: 'schat-gateway-' + (process.env.SCHAT_BUILD || '2026-12-10'),
+      upstream: UPSTREAM,
+    })
+  }
 
   // 版本：不查库、不要 token。远程配置（GitHub）读不到时才 502。
   if (action === 'version') {
@@ -1146,12 +1243,17 @@ const server = http.createServer(async (req, res) => {
 
   // 安装包直链：公开，不需要 token（平台那道分享口令仍挡在前面）。
   if (p.toLowerCase() === APK_PATH.toLowerCase()) return handleApk(req, res)
+  if (p.toLowerCase() === XAP_PATH.toLowerCase()) return handleXap(req, res)
 
   // 静态页只有这两个，别的地方不加。
   if (STATIC[p]) return serveStatic(res, STATIC[p])
 
   // API 全部挂在 /api 下；/api 后面带不带东西都算。
   if (p === '/api' || p.startsWith('/api/')) return handleApi(req, res, url)
+
+  // 兼容口：老客户端把聊天接口路径写死成 /touch.php（安卓 ChatApi.candidates、
+  // WP8.1 Api.TOUCH 都是）。把它当 /api 处理，客户端就只需要换域名，不必改路径。
+  if (p === '/touch.php' || p === '/touch') return handleApi(req, res, url)
 
   // 老客户端把登录/注册写死在 /backend/auth.php 上（HPlus.kt），
   // 这一条是给它留的兼容口，参数与响应形状都照老 PHP。

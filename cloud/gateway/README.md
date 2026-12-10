@@ -66,6 +66,12 @@ curl -sI 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB'
 | `version` | GitHub Release（缓存 5 分钟） | 不查库、不要 token；见下节 |
 | `apk` | 302 到 `/dl/SChat.apk` | 不查库、不要 token |
 | `ping` | `{"ok":true}` | 探活 |
+| `chats` `friends` `requests` `remarks` `blocks` `me` | `boot` 切出对应键 | 客户端要这些 action，库里没有对应函数 |
+| `sync` | `poll` 切出 `messages` | |
+| `send` | POST `/rpc/send` | `conv_id,kind,text,file_name,file_size,file_hash,client_id` |
+| `start` / `group` / `leave` / `dissolve` / `recall` | 对应 `009` 的写函数 | `start` 的 `user_id` 会重命名成 `peer` |
+| `request` / `accept` / `decline` | 好友申请与应答 | `accept`/`decline` 传 `id`，内部改成 `req_id` + 固定 `accept` |
+| `login` `auth_lookup` `register` `sendCode` `forgot` `reset` | 明文口令那条路 | 见「登录 / 验证码」一节 |
 | 其他 | `{"error":"暂未实现：…"}` HTTP 200 | 让客户端降级而不是卡住 |
 
 ## 登录与迁移（`006_auth.sql`）
@@ -119,6 +125,43 @@ DELETE FROM users WHERE username IN ('lin_migrate', 'lin_gw', 'lin_live');
 UPDATE users SET pass_hash = '' WHERE username = 'amani';   -- 演示哈希 h_demo_amani
 DELETE FROM sessions WHERE token NOT LIKE 'tok_%';         -- 联调签出来的 token
 ```
+
+## 登录 / 验证码（`010_auth_mail.sql`）
+
+老客户端把路径写死在 `/backend/auth.php?action=…`（`HPlus.kt:88-133`），并且发的是**明文密码**。
+所以网关额外接了这一条路径，响应形状照老 PHP；`/api?action=…` 同样可用。
+
+| action | 参数 | 返回 |
+|---|---|---|
+| `login` | `login`(用户名或邮箱) + `password` | `{user:{id,username,avatar,bio}, token, migrated}`，同时 `Set-Cookie: schat_token=…` |
+| `auth_lookup` | `username/login` + `password` | `{ok:true,user:{id,username},migrated:bool,token}` / `{error}` |
+| `sendCode` | `email` | `{message, dev_code}`（`dev_code` 只在 `SCHAT_MAIL_DEV=1` 时有值） |
+| `forgot` | `email` | 同上；邮箱没注册也回同一句话，不给枚举 |
+| `register` | `username,email,password,code` | `{user:{id,username}, token}` + cookie |
+| `reset` | `email,code,password` | `{ok:true,message}`；顺手清掉该用户全部 session |
+
+库里怎么校验：`010` 装了 `pgcrypto`，`schat_verify()` 支持两条路 ——
+传**明文**走 `crypt()`（bcrypt，`$2y$`→`$2a$` 前缀替换），传**库里那串哈希**仍走等值比较，
+所以 007 的老调用方不受影响。`auth_token` 和 `auth_lookup` 都改成调它。
+
+验证码：只存 `sha256(code)`，一条 `addr+scene` 同时只有一条有效，10 分钟过期、60 秒内不许重发、
+错 5 次作废、校验成功即核销（`used_at`）。注册验证码与找回密码验证码用 `scene` 区分，互不通用。
+
+**发信通道**（`SCHAT_MAIL_DRIVER`）：
+
+| 值 | 需要的环境变量 | 说明 |
+|---|---|---|
+| `log`（默认） | — | 不发信，只把验证码打到网关日志；**生产必须换掉** |
+| `resend` | `SCHAT_MAIL_KEY`、`SCHAT_MAIL_FROM` | HTTPS 调 `api.resend.com`，不碰 SMTP 端口 |
+| `http` | `SCHAT_MAIL_URL`、可选 `SCHAT_MAIL_SECRET` | POST `{to,subject,text}` 给自家发信服务（可以直接指老站 `mailer.php`） |
+
+`SCHAT_MAIL_DEV=1` 会把验证码放进响应体的 `dev_code`（对应老站 `MAIL_DRIVER=log` 的行为），
+**只能在本地/灰度开**。
+
+`SCHAT_OLD_AUTH_URL`：新站查不到的账号去这里问一次（老论坛/老站登录接口），
+约定返回 `{user:{id,username,…}}` 或 `{id,username}`；认领时用它的 `id` 当 `old_uid` 调 `auth_migrate`。
+`SCHAT_OLD_AUTH_MODE=form` 时按 `application/x-www-form-urlencoded` 发。
+不配就只认本地账号。
 
 ## 批量导入（`008_import_bulk.sql`）
 
