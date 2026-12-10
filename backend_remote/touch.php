@@ -507,6 +507,106 @@ $pdo = db();
 
 // 诊断：只看不改。用 PUBLISH_KEY 挡住，普通人拿不到。
 // 专门用来量"某条 SQL 到底扫了多少行"，这样优化前后能拿数字对比。
+// 数据迁移导出：把全部用户/会话/成员/消息/备注/好友 一次导成新站 import_bulk 要的 payload。
+// 用 PUBLISH_KEY 挡（与 diag 同一把钥匙），只读不改。
+// 列名按老库真实结构：users(id,username,email,password,avatar)、
+//   chat_conversations(id,kind,title,owner_id,created_at,updated_at)、
+//   chat_members(conv_id,user_id,joined_at)、
+//   chat_messages(id,conv_id,user_id,kind,text,file_name,file_size,file_path,p2p,client_id,quote_id,created_at)、
+//   chat_remarks(owner_uid,target_uid,remark)、chat_friends(user_id,friend_id)、
+//   chat_blocks(user_id,blocked_id)、chat_friend_requests(from_id,to_id,note,status)
+if ($action === 'export_all') {
+    $key = (string) ($_GET['key'] ?? '');
+    $want = defined('PUBLISH_KEY') ? PUBLISH_KEY : '';
+    if ($want === '' || !hash_equals($want, $key)) {
+        json_out(['ok' => false, 'error' => 'key 不对'], 403);
+    }
+    $out = ['ok' => true, 'users' => [], 'convs' => []];
+
+    foreach ($pdo->query('SELECT id, username, email, password, COALESCE(avatar,\'\') avatar FROM users ORDER BY id') as $r) {
+        $out['users'][] = [
+            'old_uid'  => (int)$r['id'],
+            'username' => (string)$r['username'],
+            'email'    => (string)$r['email'],
+            'avatar'   => (string)$r['avatar'],
+            'pwd_hash' => (string)$r['password'],
+        ];
+    }
+
+    foreach ($pdo->query('SELECT id, kind, title, owner_id, created_at, updated_at FROM chat_conversations ORDER BY id') as $c) {
+        $cid = (int)$c['id'];
+        $members = [];
+        $q = $pdo->prepare('SELECT user_id, joined_at FROM chat_members WHERE conv_id=? ORDER BY user_id');
+        $q->execute([$cid]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $m) {
+            $members[] = ['old_uid'=>(int)$m['user_id'], 'joined'=>(string)$m['joined_at']];
+        }
+        // 群管理员
+        $admins = [];
+        try {
+            $q = $pdo->prepare('SELECT user_id FROM chat_admins WHERE conv_id=?');
+            $q->execute([$cid]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $a) $admins[] = (int)$a['user_id'];
+        } catch (Exception $e) {}
+        $msgs = [];
+        $q = $pdo->prepare('SELECT id, user_id, kind, COALESCE(text,\'\') txt, COALESCE(file_name,\'\') fname,
+                                   COALESCE(file_size,0) fsize, COALESCE(file_path,\'\') fpath,
+                                   COALESCE(p2p,0) p2p, COALESCE(client_id,\'\') cid, COALESCE(quote_id,0) qid, created_at
+                            FROM chat_messages WHERE conv_id=? ORDER BY id');
+        $q->execute([$cid]);
+        $seq = 0;
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $m) {
+            $seq++;
+            $msgs[] = [
+                'seq'    => $seq,                      // 老库没有 seq，按 id 顺序编号；quote_id 同样按 id 序映射
+                'sender' => (int)$m['user_id'],
+                'kind'   => (string)$m['kind'],
+                'text'   => (string)$m['txt'],
+                'file'   => ['name'=>(string)$m['fname'], 'size'=>(int)$m['fsize'], 'path'=>(string)$m['fpath']],
+                'p2p'    => (int)$m['p2p'],
+                'client' => (string)$m['cid'],
+                'quote'  => (int)$m['qid'],
+                'at'     => (string)$m['created_at'],
+            ];
+        }
+        $out['convs'][] = [
+            'old_id'   => $cid,
+            'kind'     => (string)$c['kind'],
+            'title'    => (string)$c['title'],
+            'owner'    => (int)$c['owner_id'],
+            'created'  => (string)$c['created_at'],
+            'updated'  => (string)$c['updated_at'],
+            'admins'   => $admins,
+            'members'  => $members,
+            'msgs'     => $msgs,
+        ];
+    }
+
+    $out['remarks'] = [];
+    foreach ($pdo->query('SELECT owner_uid, target_uid, remark FROM chat_remarks') as $r) {
+        $out['remarks'][] = ['uid'=>(int)$r['owner_uid'],'tid'=>(int)$r['target_uid'],'name'=>(string)$r['remark']];
+    }
+    $out['friends'] = [];
+    foreach ($pdo->query('SELECT user_id, friend_id FROM chat_friends') as $r) {
+        $out['friends'][] = ['uid'=>(int)$r['user_id'],'fid'=>(int)$r['friend_id']];
+    }
+    $out['blocks'] = [];
+    foreach ($pdo->query('SELECT user_id, blocked_id FROM chat_blocks') as $r) {
+        $out['blocks'][] = ['uid'=>(int)$r['user_id'],'bid'=>(int)$r['blocked_id']];
+    }
+    $out['requests'] = [];
+    foreach ($pdo->query('SELECT from_id, to_id, COALESCE(note,\'\') note, status FROM chat_friend_requests') as $r) {
+        $out['requests'][] = ['from'=>(int)$r['from_id'],'to'=>(int)$r['to_id'],'note'=>(string)$r['note'],'status'=>(string)$r['status']];
+    }
+
+    $out['counts'] = [
+        'users' => count($out['users']),
+        'convs' => count($out['convs']),
+        'msgs'  => array_sum(array_map(fn($c)=>count($c['msgs']), $out['convs'])),
+    ];
+    json_out($out);
+}
+
 if ($action === 'diag') {
     $key = (string) ($_GET['key'] ?? '');
     $want = defined('PUBLISH_KEY') ? PUBLISH_KEY : '';

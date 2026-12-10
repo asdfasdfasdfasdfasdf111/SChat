@@ -1057,6 +1057,52 @@ function httpsPostJson(target, payload, headers = {}, timeout = 15000) {
   })
 }
 
+
+/** 老站 openresty 的 slowAES 挑战：无 cookie 的请求一律回挑战页（HTML）。
+ *  解法：GET 一次拿挑战页 → 解出 __test cookie → 带 cookie 重试原请求。
+ *  AES-128-CBC、无 padding，key/iv/c 密文都在挑战页的 JS 里，openssl 可解。 */
+const OLD_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
+let oldCookie = ''            // 进程内缓存，过期就再解一次
+let oldCookieAt = 0
+
+function httpsGetText(target, cookie) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(target, {
+      method: 'GET',
+      headers: { 'user-agent': OLD_UA, ...(cookie ? { cookie } : {}) },
+      timeout: 15000,
+    }, (r) => {
+      const chunks = []
+      // 302 的 Set-Cookie 也可能直接带上答案
+      const sc = r.headers['set-cookie']
+      r.on('data', (c) => chunks.push(c))
+      r.on('end', () => resolve({ status: r.statusCode || 0, text: Buffer.concat(chunks).toString('utf8'), setCookie: sc || [] }))
+    })
+    req.on('timeout', () => req.destroy(new Error('超时')))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+/** 返回可用的 __test cookie；失败返回 ''。 */
+async function ensureOldCookie() {
+  if (oldCookie && Date.now() - oldCookieAt < 20 * 60 * 1000) return oldCookie
+  const { text, setCookie } = await httpsGetText(process.env.SCHAT_OLD_AUTH_URL || 'https://h-plus.gt.tc/backend/auth.php', '')
+  // 服务端直接发 cookie 的场景
+  const direct = setCookie.map((c) => c.split(';')[0]).find((c) => c.startsWith('__test='))
+  if (direct) { oldCookie = direct; oldCookieAt = Date.now(); return oldCookie }
+  const m = /c=toNumbers\("([0-9a-f]+)"\)/.exec(text)
+  const a = /var a=toNumbers\("([0-9a-f]+)"\)/.exec(text)
+  const iv = /b=toNumbers\("([0-9a-f]+)"\)/.exec(text)
+  if (!m || !a || !iv) return ''
+  const pt = crypto.createDecipheriv('aes-128-cbc', Buffer.from(a[1], 'hex'), Buffer.from(iv[1], 'hex'))
+  pt.setAutoPadding(false)
+  const out = Buffer.concat([pt.update(Buffer.from(m[1], 'hex')), pt.final()]).toString('hex')
+  oldCookie = '__test=' + out
+  oldCookieAt = Date.now()
+  return oldCookie
+}
+
 /** 表单模式：老 PHP 只认 $_POST。 */
 function httpsPostForm(target, fields, headers = {}, timeout = 15000) {
   const body = new URLSearchParams(fields).toString()
@@ -1155,18 +1201,39 @@ async function mintSession(res, login, pass, extra) {
 async function lookupOld(login, pass) {
   if (!OLD_AUTH_URL) return null
   try {
-    const r =
+    // 老站 openresty 的 slowAES 门：无 __test cookie 的请求一律回挑战页（HTML），
+    // JSON.parse 必炸。先解一次挑战拿 cookie，再带着它问。
+    const ck = await ensureOldCookie().catch(() => '')
+    const headers = ck ? { cookie: ck } : {}
+    // 老站 auth.php 读的是 $_GET['action']：action 必须在 URL query 里，JSON body 它不认
+    // （body 里的 action 只作保留）。实测：打裸 auth.php → 404 {"error":"未知操作"}。
+    const postUrl = OLD_AUTH_URL + '?action=login'
+    let r =
       OLD_AUTH_MODE === 'form'
-        ? await httpsPostForm(OLD_AUTH_URL, { action: 'login', login, password: pass })
-        : await httpsPostJson(OLD_AUTH_URL, { action: 'login', login, password: pass })
+        ? await httpsPostForm(postUrl, { action: 'login', login, password: pass }, { ...headers, 'user-agent': OLD_UA })
+        : await httpsPostJson(postUrl, { action: 'login', login, password: pass }, { ...headers, 'user-agent': OLD_UA })
+    // cookie 失效（又给了挑战页）→ 重新解一次再试
+    if (r.text.includes('slowAES') || !(r.text || '').trim().startsWith('{')) {
+      oldCookie = ''
+      const ck2 = await ensureOldCookie().catch(() => '')
+      if (ck2) {
+        r = OLD_AUTH_MODE === 'form'
+          ? await httpsPostForm(postUrl, { action: 'login', login, password: pass }, { cookie: ck2, 'user-agent': OLD_UA })
+          : await httpsPostJson(postUrl, { action: 'login', login, password: pass }, { cookie: ck2, 'user-agent': OLD_UA })
+      }
+    }
     if (r.status < 200 || r.status >= 300) return null
     const j = JSON.parse(r.text)
     if (j && j.error) return null
     const u = (j && j.user) || j
     const id = Number(u && (u.id ?? u.uid))
     const username = String((u && (u.username || u.name)) || '')
-    if (!Number.isFinite(id) || id <= 0 || !username) return null
-    return { old_uid: Math.trunc(id), username, avatar: String(u.avatar || ''), email: String(u.email || '') }
+    if (!Number.isFinite(id) || id < 0 || !username) return null
+    // 老站的「配置创建者」是虚拟账号，故意回 id=0（不查库，盐+bcrypt 写死在 config）。
+    // 它是合法登录成功，不能当失败扔掉。给它一个不与真实老 uid 冲突的稳定 old_uid：
+    // 0 会撞掉映射表语义，用 1e15 段（真实 uid 是小整数，永远到不了这里）。
+    const oldUid = id === 0 ? 1e15 : Math.trunc(id)
+    return { old_uid: oldUid, username, avatar: String(u.avatar || ''), email: String(u.email || '') }
   } catch (e) {
     console.error('[schat] 老站校验失败：' + e.message)
     return null
