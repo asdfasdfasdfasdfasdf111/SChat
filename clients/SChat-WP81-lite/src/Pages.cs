@@ -1476,17 +1476,28 @@ namespace SChat
             var barWrapper = new StackPanel();
             barWrapper.Children.Add(Ui.Hairline());   // 列表与输入栏之间（安卓 ChatScreen:1257）
             var bar = new Grid { Margin = new Thickness(16, 8, 16, 12) };
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // @
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // +
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // 输入
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 发送
 
             var at = new Button
             {
-                Content = "@", Width = 58, Height = 64, FontSize = 27,
+                Content = "@", Width = 52, Height = 64, FontSize = 27,
                 Background = Theme.Transparent, Foreground = Theme.Accent,
                 BorderThickness = new Thickness(0)
             };
             Grid.SetColumn(at, 0); bar.Children.Add(at);
+
+            // 附件（安卓 Composer 的 "+"）：图片 → PhotoChooserTask → multipart 上传 → 发 photo 消息
+            var attach = new Button
+            {
+                Content = "+", Width = 52, Height = 64, FontSize = 30,
+                Background = Theme.Transparent, Foreground = Theme.Accent,
+                BorderThickness = new Thickness(0)
+            };
+            attach.Click += (sx, ex) => PickPhoto();
+            Grid.SetColumn(attach, 1); bar.Children.Add(attach);
 
             var inputBorder = new Border
             {
@@ -1508,7 +1519,7 @@ namespace SChat
             _input.TextChanged += (sx, ex) => ph.Visibility = string.IsNullOrEmpty(_input.Text) ? Visibility.Visible : Visibility.Collapsed;
             inner.Children.Add(ph);
             inputBorder.Child = inner;
-            Grid.SetColumn(inputBorder, 1); bar.Children.Add(inputBorder);
+            Grid.SetColumn(inputBorder, 2); bar.Children.Add(inputBorder);
 
             var send = new Button
             {
@@ -1517,7 +1528,7 @@ namespace SChat
                 BorderThickness = new Thickness(0), Margin = new Thickness(10, 0, 0, 0)
             };
             send.Click += (sx, ex) => DoSend();
-            Grid.SetColumn(send, 2); bar.Children.Add(send);
+            Grid.SetColumn(send, 3); bar.Children.Add(send);
             barWrapper.Children.Add(bar);
             Grid.SetRow(barWrapper, 2);
             root.Children.Add(barWrapper);
@@ -1644,6 +1655,37 @@ namespace SChat
             if (string.IsNullOrEmpty(s)) return "";
             if (s.Length >= 16) return s.Substring(11, 5);
             return s;
+        }
+
+        /// 选图 → 上传 → 发 photo 消息（对应安卓 shareMedia(photo=true) 那条链）
+        private void PickPhoto()
+        {
+            try
+            {
+                var picker = new Microsoft.Phone.Tasks.PhotoChooserTask();
+                picker.ShowCamera = true;
+                picker.Completed += (s, e) =>
+                {
+                    if (e.TaskResult != Microsoft.Phone.Tasks.TaskResult.OK || e.ChosenPhoto == null) return;
+                    _status.Text = "上传中…";
+                    var ms = new System.IO.MemoryStream();
+                    e.ChosenPhoto.CopyTo(ms);
+                    byte[] data = ms.ToArray();
+                    Api.UploadAttachment(data, "photo.jpg", (path, size) =>
+                    {
+                        if (string.IsNullOrEmpty(path))
+                        {
+                            Dispatcher.BeginInvoke(() => _status.Text = "上传失败");
+                            return;
+                        }
+                        Api.SendMedia(_convId, "photo", path, "photo.jpg", size > 0 ? size : data.Length,
+                            r => Dispatcher.BeginInvoke(() => { _status.Text = ""; Poll(); }),
+                            err => Dispatcher.BeginInvoke(() => _status.Text = "发送失败：" + err));
+                    }, err => Dispatcher.BeginInvoke(() => _status.Text = "上传失败：" + err));
+                };
+                picker.Show();
+            }
+            catch (Exception ex) { _status.Text = "打不开选图器：" + ex.Message; }
         }
 
         private void DoSend()

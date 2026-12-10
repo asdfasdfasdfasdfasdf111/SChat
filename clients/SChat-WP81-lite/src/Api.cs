@@ -411,6 +411,91 @@ namespace SChat
             Http("GET", TOUCH + "?action=" + name, null, ok, fail);
         }
 
+        /// 上传附件（对应安卓 ChatApi.upload）：
+        /// multipart/form-data POST 到 /backend/api.php?r=upload-attachment
+        /// 返回 JSON {path|file_path, size}，失败返回 null。
+        public static void UploadAttachment(byte[] data, string fileName, Action<string, long> ok, Action<string> fail)
+        {
+            string boundary = "----SChat" + DateTime.UtcNow.Ticks;
+            string safe = string.IsNullOrEmpty(fileName) ? "file" : fileName.Replace("\"", "").Replace("/", "_");
+            string head = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + safe + "\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+            string tail = "\r\n--" + boundary + "--\r\n";
+            byte[] hb = Encoding.UTF8.GetBytes(head);
+            byte[] tb = Encoding.UTF8.GetBytes(tail);
+            byte[] body = new byte[hb.Length + data.Length + tb.Length];
+            Buffer.BlockCopy(hb, 0, body, 0, hb.Length);
+            Buffer.BlockCopy(data, 0, body, hb.Length, data.Length);
+            Buffer.BlockCopy(tb, 0, body, hb.Length + data.Length, tb.Length);
+
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(BASE + "/backend/api.php?r=upload-attachment");
+                    req.Method = "POST";
+                    req.ContentType = "multipart/form-data; boundary=" + boundary;
+                    req.UserAgent = "SChat/1.0 (WP8.1)";
+                    req.Headers["X-Client"] = "schat";
+                    req.ContentLength = body.Length;
+                    string ck = CookieHeader();
+                    if (!string.IsNullOrEmpty(ck)) req.Headers["Cookie"] = ck;
+
+                    // WP8.1 Silverlight 只有 Begin/End 异步 API，没有同步 GetRequestStream/GetResponse
+                    req.BeginGetRequestStream(ar1 =>
+                    {
+                        try { using (var st = req.EndGetRequestStream(ar1)) st.Write(body, 0, body.Length); }
+                        catch (Exception ex) { if (fail != null) fail(ex.Message); return; }
+
+                        req.BeginGetResponse(ar2 =>
+                        {
+                            try
+                            {
+                                using (var resp = (HttpWebResponse)req.EndGetResponse(ar2))
+                                using (var sr = new StreamReader(resp.GetResponseStream()))
+                                {
+                                    string text = sr.ReadToEnd();
+                                    foreach (string h in resp.Headers.AllKeys)
+                                        if (h.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) StoreCookie(resp.Headers[h]);
+                                    string path = null; long size = 0;
+                                    try
+                                    {
+                                        var d = Json.ParseObject(text);
+                                        if (Json.Str(d, "error") == "")
+                                        {
+                                            path = Json.Str(d, "path");
+                                            if (path == "") path = Json.Str(d, "file_path");
+                                            size = Json.Long(d, "size");
+                                        }
+                                    }
+                                    catch { }
+                                    if (ok != null) ok(path, size);
+                                }
+                            }
+                            catch (Exception ex) { if (fail != null) fail(ex.Message); }
+                        }, null);
+                    }, null);
+                }
+                catch (Exception ex) { if (fail != null) fail(ex.Message); }
+            });
+        }
+
+        /// 发媒体消息（对应安卓 ChatApi.send 的 photo/file 分支）
+        public static void SendMedia(int convId, string kind, string filePath, string fileName, long fileSize, Action<string> ok, Action<string> fail)
+        {
+            ActionPost("send", new Dictionary<string, object>
+            {
+                { "conv_id", convId },
+                { "kind", kind },
+                { "text", "" },
+                { "file_path", filePath },
+                { "file_name", fileName },
+                { "file_size", fileSize },
+                { "client_id", Guid.NewGuid().ToString() }
+            }, ok, fail);
+        }
+
         public static void ActionPost(string name, Dictionary<string, object> fields, Action<string> ok, Action<string> fail)
         {
             var sb = new StringBuilder("{");
@@ -445,6 +530,20 @@ namespace SChat
             }
             sb.Append('}');
             Http("POST", AUTH + "?action=" + name, sb.ToString(), ok, fail);
+        }
+
+        // 登出：清空内存与本地持久化的 cookie，并丢掉当前用户
+        public static void Logout()
+        {
+            try
+            {
+                lock (_lock) { _cookies.Clear(); }
+                if (IsolatedStorageSettings.ApplicationSettings.Contains(PREF_COOKIE))
+                    IsolatedStorageSettings.ApplicationSettings.Remove(PREF_COOKIE);
+                IsolatedStorageSettings.ApplicationSettings.Save();
+            }
+            catch { }
+            Me = null;
         }
 
         // 登录：走 auth.php，session cookie 制
