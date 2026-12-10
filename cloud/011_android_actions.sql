@@ -414,6 +414,14 @@ END $$;
 -- 七、权限收口（与 009 一致：只给函数授权，表本身不给）
 -- ================================================================
 
+-- 一（续）、RLS：与 001 的其余表一致 —— 开 RLS、不建 POLICY、不给表授权，
+-- 只有 SECURITY DEFINER 函数（属主）能穿过。011 原稿漏了这 5 条，线上已补。
+ALTER TABLE posts          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE post_likes     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE post_comments  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE reports        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE diag_logs      ENABLE ROW LEVEL SECURITY;
+
 REVOKE ALL ON FUNCTION conv_pin(text,bigint,boolean) FROM PUBLIC, authenticated, service_role;
 REVOKE ALL ON FUNCTION conv_read(text,bigint)                     FROM PUBLIC, authenticated, service_role;
 REVOKE ALL ON FUNCTION conv_mute(text,bigint,boolean) FROM PUBLIC, authenticated, service_role;

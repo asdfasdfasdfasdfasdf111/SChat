@@ -50,9 +50,14 @@ curl -sI 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB'
 | 路径 | 用途 |
 |---|---|
 | `/api` | 全部接口，`/api?action=boot` 与 `/api/boot` 两种写法都认 |
+| `/touch.php` / `/touch` | 与 `/api` 完全等价；老客户端把聊天接口路径写死在这两个上，只换域名即可 |
+| `/backend/auth.php` | 登录/注册/验证码兼容口，响应形状照老 PHP |
 | `/dl` / `/reg` | 见上表 |
-| `/dl/SChat.apk` | 安装包直链：流式转发 GitHub Release 资产，公开（不要 token） |
+| `/dl/SChat.apk`、`/dl/SChat.xap` | 安装包直链：**本地 `public/` 优先**，缺文件才回落 GitHub Release；支持 Range |
 | 其它 | 一律 404 JSON `{"error":"未开放"}`，**根路径不挂任何东西** |
+
+> 平台那道分享口令挡在所有路径前面：不带 `?sharecode=` 直接请求 `/dl/…` 会拿到 403 的「链接不完整」HTML 页，
+> 不是网关的行为。客户端更新 URL 必须带 sharecode（或先换 `__wb_rsc` cookie）。
 
 ### `/api` 支持的动作
 
@@ -72,6 +77,11 @@ curl -sI 'https://schat.app.workbuddy.host/dl/SChat.apk?sharecode=XCKN4N4XCB'
 | `start` / `group` / `leave` / `dissolve` / `recall` | 对应 `009` 的写函数 | `start` 的 `user_id` 会重命名成 `peer` |
 | `request` / `accept` / `decline` | 好友申请与应答 | `accept`/`decline` 传 `id`，内部改成 `req_id` + 固定 `accept` |
 | `login` `auth_lookup` `register` `sendCode` `forgot` `reset` | 明文口令那条路 | 见「登录 / 验证码」一节 |
+| `pin` `read` `mute` `deletechat` | `conv_pin` / `conv_read` / `conv_mute` / `conv_hide` | 会话行菜单；`on` → `on_` |
+| `rename` `announce` `setbg` `setadmin` | `conv_rename` / `conv_announce` / `conv_setbg` / `conv_setadmin` | 群管理；`text` → `text_` |
+| `block` `unfriend` `remark` `report` | `block_set` / `friend_remove` / `remark_set` / `report_add` | 联系人；`remark` 的 `target/text` → `target_id/name` |
+| `post` `like` `comment` `comments` | `post_create` / `post_like` / `post_comment` / `post_comments_list` | 动态；`text` → `text_` |
+| `hot` `posts` `find` `users` `search` `recalls` `uploadlog` | `posts_list` / `user_find` / `search_messages` / `recalled_list` / `diag_log` | 都走 POST RPC（PostgREST 的 RPC 只有 POST） |
 | 其他 | `{"error":"暂未实现：…"}` HTTP 200 | 让客户端降级而不是卡住 |
 
 ## 登录与迁移（`006_auth.sql`）
@@ -278,6 +288,23 @@ token 三来源，优先级：query `token` → 请求头 `X-SChat-Token` → co
 转发请求带 `x-schat-hop: 1`；进来的请求若已有该头，说明 `/.cloud/*` 被路由到了本服务自身，
 立即返回「转发环路」错误而不是无限嵌套。同域部署时域名相同不能当判据，只能靠这个标记。
 
+## 环境变量（部署时的 startCmd 就是这张表）
+
+| 变量 | 必填 | 用途 |
+|---|---|---|
+| `SCHAT_CLOUD_KEY` | 是 | 数据面 `x-wb-webapp-access-key`；缺了拒绝启动 |
+| `SCHAT_MIGRATE_KEY` | 建议 | `/api?action=auth_migrate` 的口令，客户端拿不到 |
+| `SCHAT_MAIL_DRIVER` | 是 | `log`（不发信）/ `brevo` / `resend` / `http` |
+| `SCHAT_MAIL_BREVO_KEY` | brevo 时 | Brevo v3 API key（`PUT_BREVO_KEY_HERE…`） |
+| `SCHAT_MAIL_FROM_NAME` / `SCHAT_MAIL_FROM_EMAIL` | brevo 时 | 发件人显示名与地址，后者必须已在 Brevo 认证 |
+| `SCHAT_OLD_AUTH_URL` | 可选 | 老论坛登录端点；`auth_lookup` 本地没命中时去这里认领账号 |
+| `SCHAT_OLD_AUTH_MODE` | 可选 | `json`（默认）/ `form` |
+| `SCHAT_UPSTREAM` | 可选 | 覆盖上游，默认同域 `https://schat.app.workbuddy.host` |
+| `SCHAT_APK_FILE` / `SCHAT_XAP_FILE` | 可选 | 覆盖 `public/` 下的安装包路径 |
+
+⚠️ 这些值只在 startCmd 里。**用面板重新发布时一定要把 startCmd 带上**，否则环境变量会跟着丢，
+表现为 ping 正常、但发信报「未配置 SCHAT_MAIL_BREVO_KEY」。
+
 ## 本地跑
 
 ```bash
@@ -293,4 +320,12 @@ SCHAT_CLOUD_KEY=… PORT=3000 node server.js
 - `/` → 平台 403 门（未被本服务接管）；`/dl`、`/reg` 带 cookie → 200
 - `/.cloud/database/rest/rpc/boot` 仍 200 —— 数据面未被整段接管
 - `/api?action=version` → 六键齐全，`versionCode=64`、`sha256` 与 Release digest 一致，缓存命中 0.39s
+
+## 已验证（2026-12-10 线上，011 + 32 条写路由）
+
+- `/touch.php?action=ping` → `{"ok":true,"build":"schat-gateway-2026-12-10",…}`（客户端 `endpoint()` 只认含 build 的候选）
+- `POST /.cloud/database/rest/rpc/conv_pin` `{"token":"x","conv_id":1,"on_":true}` → `{"error":"请先登录"}`，函数已解析（不是 PGRST202）
+- `/dl/SChat.xap?sharecode=…` → 200、89054 字节、`application/octet-stream`；`Range: bytes=0-99` → 206/100
+- `/dl/SChat.apk?sharecode=…` → 200、2276067 字节；不带 sharecode → 平台 403 门
+- `/api?action=sendCode` → Brevo 返回 2xx，事件流里能看到 `delivered`（messageId `<2026…@smtp-relay.mailin.fr>`）
 - `/dl/SChat.apk` → HEAD 200/`content-length: 2274203`；整包 0.62s、sha 与 digest 一致；Range 连测 10/10 得 206

@@ -96,11 +96,15 @@ const WRITE_ROUTES = {
   comments:  { fn: 'post_comments_list', args: { post_id: 'int' } },
 
   // ── 011：读（这些函数是 POST 也无妨，PostgREST RPC 统一 POST）──
-  hot:       { fn: 'posts_list',    args: { board: 'str', limit: 'int' } },
-  posts:     { fn: 'posts_list',    args: { board: 'str', limit: 'int' } },
-  find:      { fn: 'user_find',     args: { q: 'str', limit: 'int' } },
-  users:     { fn: 'user_find',     args: { q: 'str', limit: 'int' } },
-  search:    { fn: 'search_messages', args: { q: 'str', conv: 'int', limit: 'int' }, rename: { conv: 'conv_id' } },
+  // ⚠️ 库里这三个参数名都是 limit_（LIMIT 是关键字，写 limit 会在 plpgsql 里打架），
+  // 客户端传的是 limit。rename 漏一次就是整组 PGRST202：
+  // 「Could not find the function public.user_find(limit, q, token)」。
+  hot:       { fn: 'posts_list',    args: { board: 'str', limit: 'int' }, rename: { limit: 'limit_' } },
+  posts:     { fn: 'posts_list',    args: { board: 'str', limit: 'int' }, rename: { limit: 'limit_' } },
+  find:      { fn: 'user_find',     args: { q: 'str', limit: 'int' },    rename: { limit: 'limit_' } },
+  users:     { fn: 'user_find',     args: { q: 'str', limit: 'int' },    rename: { limit: 'limit_' } },
+  search:    { fn: 'search_messages', args: { q: 'str', conv: 'int', limit: 'int' },
+               rename: { conv: 'conv_id', limit: 'limit_' } },
   recalls:   { fn: 'recalled_list', args: { conv: 'int' } },
   uploadlog: { fn: 'diag_log',      args: { note: 'str', payload: 'str' } },
 }
