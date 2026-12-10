@@ -675,6 +675,14 @@ namespace SChat
             };
         }
 
+        /// created_at 固定 'YYYY-MM-DD HH:MM:SS'，按字符串截取（与安卓一致，不解析成时间）
+        private static string ShortTime(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            if (s.Length >= 16) return s.Substring(5, 11);
+            return s;
+        }
+
         /// 对应安卓 AppBarButton(glyph, label)：字形 + 小字标签，直角无背景
         private static Button AppBarBtn(string glyph, string label, Action onClick)
         {
@@ -717,102 +725,150 @@ namespace SChat
             }
         }
 
-        // ---------- 会话 ----------
+        // ---------- 最近（照 ChatsScreen.RecentSection + ConversationRow 翻）----------
+        // 安卓：顶部一行「N 条未读 / 全部已读」+ 右侧「N 个会话」；
+        //       列表行是**扁平**的（无卡片底色），padding 24/9dp，头像 46dp，
+        //       标题 23sp、预览 14sp、右侧时间 12sp + 未读角标 / 「N 人」。
+        private readonly TextBlock _recentLeft = new TextBlock { FontSize = 17, Foreground = Theme.Dim };
+        private readonly TextBlock _recentRight = new TextBlock { FontSize = 17, Foreground = Theme.Dim };
+
         private void ReloadChats()
         {
-            _chatsStatus.Text = "载入中…";
+            _chatsStatus.Text = "正在加载…";
             Api.Action("chats", body =>
             {
                 var list = new List<ChatItem>();
+                string err = null;
                 try
                 {
                     var d = Json.ParseObject(body);
+                    err = Json.Str(d, "error");
                     foreach (var o in Json.Arr(d, "chats"))
                     {
                         var c = o as Dictionary<string, object>;
                         if (c != null) list.Add(ChatItem.FromJson(c));
                     }
                 }
-                catch { }
+                catch (Exception e) { err = e.Message; }
 
                 Dispatcher.BeginInvoke(() =>
                 {
                     _chatsBody.Children.Clear();
-                    Ui.Status(_chatsBody);
+
+                    int unread = 0;
+                    for (int i = 0; i < list.Count; i++) unread += list[i].unread;
+
+                    // 顶部状态行
+                    var head = new Grid { Margin = new Thickness(32, 0, 32, 8) };
+                    head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    _recentLeft.Text = unread > 0 ? (unread + " 条未读") : "全部已读";
+                    _recentLeft.Foreground = unread > 0 ? Theme.Accent : Theme.Dim;
+                    _recentRight.Text = list.Count + " 个会话";
+                    Grid.SetColumn(_recentLeft, 0); head.Children.Add(_recentLeft);
+                    Grid.SetColumn(_recentRight, 1); head.Children.Add(_recentRight);
+                    _chatsBody.Children.Add(head);
+                    _chatsStatus.Text = "";
+
                     if (list.Count == 0)
                     {
-                        _chatsStatus.Text = "还没有会话";
+                        // 空态要区分「没拉到」和「真的没有」，不能都显示同一句
+                        _chatsBody.Children.Add(new TextBlock
+                        {
+                            Text = err != null ? ("载入失败：" + err) : "还没有会话",
+                            FontSize = 19, Foreground = err != null ? Theme.Danger : Theme.Dim,
+                            Margin = new Thickness(32, 24, 32, 0), TextWrapping = TextWrapping.Wrap
+                        });
+                        return;
                     }
-                    else
-                    {
-                        _chatsStatus.Text = list.Count + " 个会话";
-                        foreach (var c in list) _chatsBody.Children.Add(ChatRowUi(c));
-                    }
+
+                    // 置顶排前面（稳定排序：同桶内保持服务端顺序）
+                    var ordered = new List<ChatItem>(list);
+                    ordered.Sort((a, b) => (b.pinned ? 1 : 0).CompareTo(a.pinned ? 1 : 0));
+
+                    foreach (var c in ordered) _chatsBody.Children.Add(ChatRowUi(c));
                 });
-            }, err => Dispatcher.BeginInvoke(() => _chatsStatus.Text = "拉取失败：" + err));
+            }, err2 => Dispatcher.BeginInvoke(() =>
+            {
+                _chatsBody.Children.Clear();
+                _chatsStatus.Text = "";
+                _chatsBody.Children.Add(new TextBlock
+                {
+                    Text = "载入失败：" + err2, FontSize = 19, Foreground = Theme.Danger,
+                    Margin = new Thickness(32, 24, 32, 0), TextWrapping = TextWrapping.Wrap
+                });
+            }));
         }
 
+        /// 一行会话：扁平（无卡片底），头像 61 / 标题 30 / 预览 19 / 时间 16
         private UIElement ChatRowUi(ChatItem c)
         {
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var g = new Grid { Margin = new Thickness(0) };
 
-            var av = Ui.Avatar(c.Initial(), 48);
-            Grid.SetColumn(av, 0);
-            g.Children.Add(av);
+            var row = new Grid { Margin = new Thickness(32, 12, 32, 12) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(61) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var col = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            var name = Ui.Label(string.IsNullOrEmpty(c.title) ? "会话 " + c.conv_id : c.title, Theme.Body, Theme.Text);
-            if (c.muted) name.Foreground = Theme.Dim;
-            col.Children.Add(name);
-            col.Children.Add(Ui.Micro(c.last_text, Theme.Dim));
-            Grid.SetColumn(col, 1);
-            g.Children.Add(col);
+            var av = Ui.Avatar(c.Initial(), 61);
+            Grid.SetColumn(av, 0); row.Children.Add(av);
 
-            var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-            right.Children.Add(Ui.Micro(ShortTime(c.last_at), Theme.Dim));
+            var col = new StackPanel { Margin = new Thickness(17, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            col.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrEmpty(c.title) ? ("会话 " + c.conv_id) : c.title,
+                FontSize = 30, Foreground = Theme.Text,
+                TextTrimming = TextTrimming.WordEllipsis, MaxHeight = 38
+            });
+            col.Children.Add(new TextBlock
+            {
+                Text = c.last_text,
+                FontSize = 19, Foreground = c.muted ? Theme.Dim : Theme.Dim,
+                TextTrimming = TextTrimming.WordEllipsis, MaxHeight = 26
+            });
+            Grid.SetColumn(col, 1); row.Children.Add(col);
+
+            var right = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(13, 0, 0, 0)
+            };
+            right.Children.Add(new TextBlock
+            {
+                Text = ShortTime(c.last_at), FontSize = 16, Foreground = Theme.Dim,
+                HorizontalAlignment = HorizontalAlignment.Right
+            });
             if (c.unread > 0)
             {
                 var badge = new Border
                 {
-                    Background = Theme.Accent,
-                    CornerRadius = new CornerRadius(10),
-                    MinWidth = 20,
-                    Height = 20,
-                    Margin = new Thickness(0, 4, 0, 0),
+                    Background = c.muted ? Theme.Dim : Theme.Accent,
+                    MinWidth = 26, Height = 26,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
                     Child = new TextBlock
                     {
                         Text = c.unread > 99 ? "99+" : c.unread.ToString(),
-                        FontSize = 11,
-                        Foreground = Theme.Text,
+                        FontSize = 15, Foreground = Theme.Text,
                         HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(4, 0, 4, 0)
                     }
                 };
                 right.Children.Add(badge);
             }
-            Grid.SetColumn(right, 2);
-            g.Children.Add(right);
+            Grid.SetColumn(right, 2); row.Children.Add(right);
 
-            var card = Ui.Card();
-            card.Child = g;
+            g.Children.Add(row);
+
             int convId = c.conv_id; string title = c.title;
-            return Ui.Row(card, () =>
+            return Ui.Row(g, () =>
             {
                 ChatPage.CurrentConv = convId;
                 ChatPage.CurrentTitle = string.IsNullOrEmpty(title) ? ("会话 " + convId) : title;
                 Nav.To(new ChatPage());
             });
-        }
-
-        private static string ShortTime(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            // created_at 固定 'YYYY-MM-DD HH:MM:SS'，按字符串截取（与安卓一致，不解析成时间）
-            if (s.Length >= 16) return s.Substring(5, 11);
-            return s;
         }
 
         // ---------- 公共频道 ----------
