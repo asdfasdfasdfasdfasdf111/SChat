@@ -314,6 +314,34 @@ namespace SChat
             return b;
         }
 
+        /// 安卓 popIn()：透明度 0→1 + 上移 10dp→0，220ms。
+        /// 只对「本次新到的消息」用 —— 全量重建时无脑加会让每轮轮询都闪一次。
+        public static void PopIn(UIElement el)
+        {
+            var tt = new TranslateTransform { Y = 13 };
+            el.RenderTransform = tt;
+            el.Opacity = 0;
+
+            var sb = new System.Windows.Media.Animation.Storyboard();
+            var fade = new System.Windows.Media.Animation.DoubleAnimation
+            {
+                From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(220)
+            };
+            System.Windows.Media.Animation.Storyboard.SetTarget(fade, el);
+            System.Windows.Media.Animation.Storyboard.SetTargetProperty(fade, new PropertyPath("Opacity"));
+
+            var slide = new System.Windows.Media.Animation.DoubleAnimation
+            {
+                From = 13, To = 0, Duration = TimeSpan.FromMilliseconds(220)
+            };
+            System.Windows.Media.Animation.Storyboard.SetTarget(slide, tt);
+            System.Windows.Media.Animation.Storyboard.SetTargetProperty(slide, new PropertyPath("Y"));
+
+            sb.Children.Add(fade);
+            sb.Children.Add(slide);
+            sb.Begin();
+        }
+
         /// 安卓 Hairline()：1dp 线，fg 12% 透明
         public static Border Hairline()
         {
@@ -1386,6 +1414,7 @@ namespace SChat
         private readonly TextBlock _status;
         private readonly DispatcherTimer _timer = new DispatcherTimer();
         private int _convId;
+        private int _lastRenderedMax;   // 上一次渲染到的最大 msg_id（决定哪些是新消息）
 
         public ChatPage()
         {
@@ -1550,6 +1579,7 @@ namespace SChat
 
                 Dispatcher.BeginInvoke(() =>
                 {
+                    int prevMax = _lastRenderedMax;
                     _bubbles.Children.Clear();
                     if (list.Count == 0)
                     {
@@ -1557,7 +1587,14 @@ namespace SChat
                         return;
                     }
                     _status.Text = list.Count + " 条消息";
-                    foreach (var m in list) _bubbles.Children.Add(Bubble(m));
+                    foreach (var m in list)
+                    {
+                        var ui = Bubble(m);
+                        _bubbles.Children.Add(ui);
+                        // 首屏不动画；之后只给新到的消息做 popIn
+                        if (prevMax > 0 && m.msg_id > prevMax) Ui.PopIn(ui);
+                        if (m.msg_id > _lastRenderedMax) _lastRenderedMax = m.msg_id;
+                    }
                     _scroll.ScrollToVerticalOffset(double.MaxValue);
                 });
             }, err => Dispatcher.BeginInvoke(() => _status.Text = "同步失败：" + err));
