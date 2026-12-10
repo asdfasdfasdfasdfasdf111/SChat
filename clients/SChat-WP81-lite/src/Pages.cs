@@ -293,14 +293,20 @@ namespace SChat
                 held = true;
                 if (onHold != null) onHold();
             };
+            // metroPress：按下时背景变白 7%（安卓 Modifiers.kt:39-50）
+            var pressTint = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+            Action down = () => { b.Background = pressTint; };
+            Action up = () => { b.Background = Theme.Transparent; };
+
             b.AddHandler(UIElement.ManipulationStartedEvent,
-                new EventHandler<System.Windows.Input.ManipulationStartedEventArgs>((s, e) => { held = false; timer.Start(); }), true);
+                new EventHandler<System.Windows.Input.ManipulationStartedEventArgs>((s, e) => { held = false; down(); timer.Start(); }), true);
             b.AddHandler(UIElement.ManipulationCompletedEvent,
-                new EventHandler<System.Windows.Input.ManipulationCompletedEventArgs>((s, e) => timer.Stop()), true);
+                new EventHandler<System.Windows.Input.ManipulationCompletedEventArgs>((s, e) => { up(); timer.Stop(); }), true);
             b.AddHandler(UIElement.ManipulationDeltaEvent,
-                new EventHandler<System.Windows.Input.ManipulationDeltaEventArgs>((s, e) => timer.Stop()), true);
+                new EventHandler<System.Windows.Input.ManipulationDeltaEventArgs>((s, e) => { up(); timer.Stop(); }), true);
             b.Click += (s, e) =>
             {
+                up();
                 timer.Stop();
                 if (held) { held = false; return; }
                 if (onTap != null) onTap();
