@@ -74,7 +74,9 @@ object HPlus {
         val sp = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         val raw = sp.getString(KEY_COOKIE, "").orEmpty()
         if (raw.isBlank()) return false
-        base = sp.getString(KEY_BASE, PROD) ?: PROD
+        // 这里原来默认落回 PROD（老站），会把「迁移到新站」的默认值在启动时覆盖掉。
+        // 迁移后默认必须是新站，只有本地显式存过别的值才用存的值。
+        base = sp.getString(KEY_BASE, NEW_STATION) ?: NEW_STATION
         synchronized(cookies) {
             cookies.clear()
             raw.lineSequence().forEach { line ->
@@ -314,6 +316,17 @@ object HPlus {
             var retryPath = path
             while (attempt < maxAttempts) {
                 attempt++
+                // 分享口令必须在**构造 URL 之前**拼进去。
+                // 原来这段逻辑写在下面的 apply{} 里改 retryPath，那是连接对象已经建好之后，
+                // 只对「下一次重试」生效 —— 首次请求不带 sharecode，新站直接回 403 的 HTML，
+                // 客户端解析不成 JSON 就报「连接不上服务器」。老站不需要 sharecode，所以以前没暴露。
+                if (shareCode.isNotEmpty() && base.startsWith(NEW_STATION) &&
+                    !retryPath.contains("sharecode=") &&
+                    synchronized(cookies) { !cookies.containsKey("__wb_rsc") }
+                ) {
+                    retryPath = retryPath + (if (retryPath.contains("?")) "&" else "?") +
+                        "sharecode=" + shareCode
+                }
                 val conn = (URL(base + retryPath).openConnection() as HttpURLConnection).apply {
                     requestMethod = method
                     connectTimeout = if (timeoutMs > 0) timeoutMs else 15000
@@ -324,14 +337,6 @@ object HPlus {
                     setRequestProperty("X-Client", "schat")
                     // 新站数据面靠这个头认人；老站忽略它，无害
                     if (sessionToken.isNotEmpty()) setRequestProperty("X-SChat-Token", sessionToken)
-                    // 分享口令门：只在配置了口令、且还没拿到 __wb_rsc 时补一次
-                    if (shareCode.isNotEmpty() && base.startsWith(NEW_STATION) &&
-                        !retryPath.contains("sharecode=") &&
-                        synchronized(cookies) { !cookies.containsKey("__wb_rsc") }
-                    ) {
-                        retryPath = retryPath + (if (retryPath.contains("?")) "&" else "?") +
-                            "sharecode=" + shareCode
-                    }
                     // 挑战页那一次请求的 body 服务器不会读；若复用这条 keep-alive 连接，
                     // 第二个请求会被 openresty 判 400（残留请求体）。每次都用新连接。
                     setRequestProperty("Connection", "close")

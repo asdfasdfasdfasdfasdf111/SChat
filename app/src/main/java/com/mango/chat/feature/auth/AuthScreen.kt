@@ -61,7 +61,8 @@ fun AuthFlow(onLoggedIn: (HUser) -> Unit) {
     var useDev by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(useDev) {
-        HPlus.base = if (useDev) HPlus.DEV else HPlus.PROD
+        // 迁移后线上默认是新站。原来这里写死 PROD，一进登录页就把 base 打回老站。
+        HPlus.base = if (useDev) HPlus.DEV else HPlus.NEW_STATION
     }
 
     BackHandler(enabled = page != AUTH_LOGIN) { page = AUTH_LOGIN }
