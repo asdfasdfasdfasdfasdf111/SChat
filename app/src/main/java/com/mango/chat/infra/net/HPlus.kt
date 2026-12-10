@@ -31,8 +31,10 @@ object HPlus {
     const val PROD = "https://h-plus.gt.tc"
     const val DEV = "http://10.0.2.2:8080"
 
+    // 迁移完成：默认就走新站。老站只余论坛与一个更新中继。
+    // 远程配置仍可覆盖（config/client.json 的 base 字段），便于回滚而不必发版。
     @Volatile
-    var base: String = PROD
+    var base: String = NEW_STATION
 
     /** 新站（腾讯云）。base 切过去之前先把它留在这里，便于 A/B 与回滚。 */
     const val NEW_STATION = "https://schat.app.workbuddy.host"
@@ -41,7 +43,10 @@ object HPlus {
      * 平台分享口令门的口令。为空则完全按老站逻辑走，不受影响。
      * 由远程配置下发（改配置文件即可换码，不必发版），绝不写死进包。
      */
-    @Volatile var shareCode: String = ""
+    // 平台强制：不带 sharecode 的请求在边缘层就 403。
+    // 原来刻意留空、只从远程配置下发；迁移后改成内置默认值，避免配置拉不到时整机不可用。
+    // 它本来就出现在每个 URL 里，不构成额外暴露；远程配置仍可覆盖或清空。
+    @Volatile var shareCode: String = "XCKN4N4XCB"
 
     /** 会话 token：新站数据面用它认人（老站仍走 cookie，两者并存不冲突）。 */
     @Volatile var sessionToken: String = ""

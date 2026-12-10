@@ -203,7 +203,6 @@ private fun LoginScreen(
         }
 
         Spacer(Modifier.height(36.dp))
-        ServerLine(useDev, onToggleServer)
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -379,25 +378,11 @@ private fun RegisterScreen(
             )
 
             Spacer(Modifier.height(28.dp))
-            ServerLine(useDev, onToggleServer)
-            Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(20.dp))
         }
     }
 }
 
-@Composable
-private fun ServerLine(useDev: Boolean, onToggle: () -> Unit) {
-    val colors = MetroTheme.colors
-    Text(
-        if (useDev) "服务器：本地 10.0.2.2:8080（开发）" else "服务器：线上 h-plus.gt.tc",
-        color = colors.dim,
-        fontFamily = MetroRegular,
-        fontSize = 12.sp,
-        modifier = Modifier
-            .clickable(onClick = onToggle)
-            .padding(vertical = 6.dp)
-    )
-}
 
 /** A full-width WP button: flat accent, inverts under the finger, no ripple. */
 @Composable
@@ -604,8 +589,7 @@ private fun ForgotScreen(
             )
 
             Spacer(Modifier.height(36.dp))
-            ServerLine(useDev, onToggleServer)
-            Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(20.dp))
         }
     }
 }
