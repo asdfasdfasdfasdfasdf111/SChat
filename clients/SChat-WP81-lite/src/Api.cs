@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.IsolatedStorage;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace SChat
 {
-    // 极简 JSON 读写：WP8.1 自带 DataContractJsonSerializer 对 snake_case/动态字段太别扭，
-    // 这里只做本项目契约需要的那点解析，避免引第三方库。
+    // 极简 JSON：与 Android 契约一致的 snake_case 动态解析，不引第三方库。
     public static class Json
     {
         public static Dictionary<string, object> ParseObject(string s)
@@ -44,7 +45,7 @@ namespace SChat
         private static Dictionary<string, object> ParseObj(string s, ref int i)
         {
             var d = new Dictionary<string, object>();
-            i++; // {
+            i++;
             SkipWs(s, ref i);
             if (i < s.Length && s[i] == '}') { i++; return d; }
             while (i < s.Length)
@@ -65,7 +66,7 @@ namespace SChat
         private static List<object> ParseArr(string s, ref int i)
         {
             var l = new List<object>();
-            i++; // [
+            i++;
             SkipWs(s, ref i);
             if (i < s.Length && s[i] == ']') { i++; return l; }
             while (i < s.Length)
@@ -112,10 +113,9 @@ namespace SChat
                     }
                     else sb.Append(s[i++]);
                 }
-                i++; // closing "
+                i++;
                 return sb.ToString();
             }
-            // 非字符串（数字/null）也允许
             int start = i;
             while (i < s.Length && s[i] != ',' && s[i] != '}' && s[i] != ']') i++;
             return s.Substring(start, i - start).Trim();
@@ -174,87 +174,289 @@ namespace SChat
             double dd;
             return double.TryParse(v.ToString(), out dd) ? (long)dd : 0;
         }
+
+        public static bool Bool(Dictionary<string, object> d, string k)
+        {
+            object v;
+            if (d == null || !d.TryGetValue(k, out v) || v == null) return false;
+            if (v is bool) return (bool)v;
+            var s = v.ToString();
+            return s == "true" || s == "1";
+        }
+
+        public static List<object> Arr(Dictionary<string, object> d, string k)
+        {
+            object v;
+            return d != null && d.TryGetValue(k, out v) && v is List<object> ? (List<object>)v : new List<object>();
+        }
     }
 
+    // H+ 论坛自己的 API：PHP + MySQL，前置 slowAES JS 挑战。
+    // 这里复刻 Android HPlus.kt 的那条链：AES-128-CBC 解挑战 → __test cookie → 带 &i=1 重发。
     public static class Api
     {
-        public const string Base = "https://h-plus.gt.tc/touch.php";
-        public static string Token = "";
+        public const string BASE = "https://h-plus.gt.tc";
+        public const string TOUCH = BASE + "/touch.php";
+        public const string AUTH = BASE + "/backend/auth.php";
 
-        public static void Get(string query, Action<string> ok, Action<string> fail)
+        private static readonly Dictionary<string, string> _cookies = new Dictionary<string, string>();
+        private static readonly object _lock = new object();
+        private const string PREF_COOKIE = "schat_cookies";
+
+        public static HUser Me;
+
+        // ---------- cookie ----------
+        private static void StoreCookie(string header)
         {
-            var req = (HttpWebRequest)WebRequest.Create(Base + "?action=" + query);
-            req.Method = "GET";
-            req.UserAgent = "SChat-WP81/4.7";
-            if (!string.IsNullOrEmpty(Token)) req.Headers["X-SChat-Token"] = Token;
-            req.BeginGetResponse(ar =>
-            {
-                try
-                {
-                    using (var resp = (HttpWebResponse)req.EndGetResponse(ar))
-                    using (var sr = new StreamReader(resp.GetResponseStream()))
-                    {
-                        string body = sr.ReadToEnd();
-                        if (ok != null) ok(body);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    if (fail != null) fail(ex.Message);
-                }
-            }, null);
+            var pair = header.Split(';')[0].Trim();
+            int eq = pair.IndexOf('=');
+            if (eq <= 0) return;
+            lock (_lock) { _cookies[pair.Substring(0, eq)] = pair.Substring(eq + 1); }
         }
 
-        public static void Post(string query, string json, Action<string> ok, Action<string> fail)
+        private static string CookieHeader()
         {
-            var req = (HttpWebRequest)WebRequest.Create(Base + "?action=" + query);
-            req.Method = "POST";
-            req.ContentType = "application/json";
-            req.UserAgent = "SChat-WP81/4.7";
-            if (!string.IsNullOrEmpty(Token)) req.Headers["X-SChat-Token"] = Token;
-            var bytes = Encoding.UTF8.GetBytes(json);
-            req.BeginGetRequestStream(ar =>
+            lock (_lock)
             {
+                var sb = new StringBuilder();
+                foreach (var kv in _cookies) { if (sb.Length > 0) sb.Append("; "); sb.Append(kv.Key).Append('=').Append(kv.Value); }
+                return sb.ToString();
+            }
+        }
+
+        public static void PersistCookies()
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                lock (_lock) foreach (var kv in _cookies) sb.Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
+                IsolatedStorageSettings.ApplicationSettings[PREF_COOKIE] = sb.ToString();
+                IsolatedStorageSettings.ApplicationSettings.Save();
+            }
+            catch { }
+        }
+
+        public static bool RestoreCookies()
+        {
+            try
+            {
+                string raw;
+                if (!IsolatedStorageSettings.ApplicationSettings.TryGetValue(PREF_COOKIE, out raw) || string.IsNullOrEmpty(raw)) return false;
+                lock (_lock)
+                {
+                    _cookies.Clear();
+                    foreach (var line in raw.Split('\n'))
+                    {
+                        int i = line.IndexOf('=');
+                        if (i > 0) _cookies[line.Substring(0, i)] = line.Substring(i + 1);
+                    }
+                    return _cookies.Count > 0;
+                }
+            }
+            catch { return false; }
+        }
+
+        // ---------- slowAES 挑战 ----------
+        private static string Grab(string html, string marker)
+        {
+            int p = html.IndexOf(marker, StringComparison.Ordinal);
+            if (p < 0) return null;
+            p = html.IndexOf('"', p);
+            if (p < 0) return null;
+            int q = html.IndexOf('"', p + 1);
+            return q < 0 ? null : html.Substring(p + 1, q - p - 1);
+        }
+
+        private static byte[] Hex(string s)
+        {
+            var b = new byte[s.Length / 2];
+            for (int i = 0; i < b.Length; i++)
+                b[i] = (byte)((Convert.ToInt32(s[i * 2].ToString(), 16) << 4) + Convert.ToInt32(s[i * 2 + 1].ToString(), 16));
+            return b;
+        }
+
+        // slowAES.decrypt(c,2,a,b) = AES-128-CBC / NoPadding。
+        // 用自带的纯 C# AES（Aes128.cs，已用 FIPS-197 与线上真实挑战向量双验证）：
+        // WP8.1 的 AesManaged 没有 Padding/Mode 属性，框架强制 PKCS7 去填充，
+        // 随机明文几乎必然抛异常 → 挑战永远解不开。所以不走框架 crypto。
+        private static bool SolveChallenge(string html)
+        {
+            try
+            {
+                string a = Grab(html, "var a=toNumbers");
+                string b = Grab(html, "b=toNumbers");
+                string c = Grab(html, "c=toNumbers");
+                if (a == null || b == null || c == null) return false;
+                var plain = Aes128.DecryptCbc(Hex(a), Hex(b), Hex(c));
+                var sb = new StringBuilder();
+                foreach (var x in plain) sb.Append(x.ToString("x2"));
+                lock (_lock) { _cookies["__test"] = sb.ToString(); }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // ---------- 底层 HTTP ----------
+        private static void Http(string method, string url, string json, Action<string> ok, Action<string> fail)
+        {
+            int attempt = 0;
+            string retryUrl = url;
+            Action loop = null;
+            loop = () =>
+            {
+                attempt++;
                 try
                 {
-                    using (var st = req.EndGetRequestStream(ar)) st.Write(bytes, 0, bytes.Length);
-                    req.BeginGetResponse(ar2 =>
+                    var req = (HttpWebRequest)WebRequest.Create(retryUrl);
+                    req.Method = method;
+                    req.Accept = "application/json";
+                    req.UserAgent = "SChat/1.0 (WP81)";
+                    req.Headers["X-Client"] = "schat";
+                    string cookie = CookieHeader();
+                    if (cookie.Length > 0) req.Headers["Cookie"] = cookie;
+
+                    Action send = () =>
                     {
-                        try
+                        req.BeginGetResponse(ar =>
                         {
-                            using (var resp = (HttpWebResponse)req.EndGetResponse(ar2))
-                            using (var sr = new StreamReader(resp.GetResponseStream()))
+                            string body = "";
+                            try
                             {
-                                string body = sr.ReadToEnd();
-                                if (ok != null) ok(body);
+                                using (var resp = (HttpWebResponse)req.EndGetResponse(ar))
+                                {
+                                    if (resp.Headers["Set-Cookie"] != null) StoreCookie(resp.Headers["Set-Cookie"]);
+                                    using (var sr = new StreamReader(resp.GetResponseStream())) body = sr.ReadToEnd();
+                                }
                             }
-                        }
-                        catch (Exception ex) { if (fail != null) fail(ex.Message); }
-                    }, null);
+                            catch (WebException we)
+                            {
+                                var resp = we.Response as HttpWebResponse;
+                                if (resp != null)
+                                {
+                                    try { using (var sr = new StreamReader(resp.GetResponseStream())) body = sr.ReadToEnd(); } catch { }
+                                }
+                            }
+                            catch (Exception ex) { if (fail != null) fail(ex.Message); return; }
+
+                            if (body.Contains("slowAES.decrypt") && attempt < 3 && SolveChallenge(body))
+                            {
+                                retryUrl = retryUrl.Contains("i=1") ? retryUrl : retryUrl + (retryUrl.Contains("?") ? "&" : "?") + "i=1";
+                                loop();
+                                return;
+                            }
+                            if (ok != null) ok(body);
+                        }, null);
+                    };
+
+                    if (json != null)
+                    {
+                        req.ContentType = "application/json";
+                        var bytes = Encoding.UTF8.GetBytes(json);
+                        req.BeginGetRequestStream(ar =>
+                        {
+                            try { using (var st = req.EndGetRequestStream(ar)) st.Write(bytes, 0, bytes.Length); }
+                            catch (Exception ex) { if (fail != null) fail(ex.Message); return; }
+                            send();
+                        }, null);
+                    }
+                    else send();
                 }
                 catch (Exception ex) { if (fail != null) fail(ex.Message); }
-            }, null);
+            };
+            loop();
         }
 
-        // 登录：与 Android 一致，走 auth_token 拿 token
-        public static void Login(string user, string pass, Action<Session> ok, Action<string> fail)
+        // ---------- 业务封装 ----------
+        public static void Action(string name, Action<string> ok, Action<string> fail)
         {
-            string body = "{\"username\":\"" + Json.Esc(user) + "\",\"pass_hash\":\"" + Json.Esc(pass) + "\"}";
-            Post("auth_token", body, json =>
+            Http("GET", TOUCH + "?action=" + name, null, ok, fail);
+        }
+
+        public static void ActionPost(string name, Dictionary<string, object> fields, Action<string> ok, Action<string> fail)
+        {
+            var sb = new StringBuilder("{");
+            bool first = true;
+            foreach (var kv in fields)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append('"').Append(kv.Key).Append("\":");
+                if (kv.Value == null) sb.Append("null");
+                else if (kv.Value is bool) sb.Append((bool)kv.Value ? "true" : "false");
+                else if (kv.Value is int || kv.Value is long || kv.Value is double) sb.Append(kv.Value);
+                else sb.Append('"').Append(Json.Esc(kv.Value.ToString())).Append('"');
+            }
+            sb.Append('}');
+            Http("POST", TOUCH + "?action=" + name, sb.ToString(), ok, fail);
+        }
+
+        public static void AuthPost(string name, Dictionary<string, object> fields, Action<string> ok, Action<string> fail)
+        {
+            var sb = new StringBuilder("{");
+            bool first = true;
+            foreach (var kv in fields)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append('"').Append(kv.Key).Append("\":");
+                if (kv.Value == null) sb.Append("null");
+                else if (kv.Value is bool) sb.Append((bool)kv.Value ? "true" : "false");
+                else if (kv.Value is int || kv.Value is long || kv.Value is double) sb.Append(kv.Value);
+                else sb.Append('"').Append(Json.Esc(kv.Value.ToString())).Append('"');
+            }
+            sb.Append('}');
+            Http("POST", AUTH + "?action=" + name, sb.ToString(), ok, fail);
+        }
+
+        // 登录：走 auth.php，session cookie 制
+        public static void Login(string user, string pass, Action<HUser> ok, Action<string> fail)
+        {
+            AuthPost("login", new Dictionary<string, object> { { "login", user }, { "password", pass } }, body =>
             {
                 try
                 {
-                    var d = Json.ParseObject(json);
-                    if (Json.Str(d, "ok") == "true" || Json.Str(d, "token") != "")
-                    {
-                        Token = Json.Str(d, "token");
-                        var s = new Session { token = Token, user_id = Json.Int(d, "user_id"), nickname = Json.Str(d, "nickname") };
-                        if (ok != null) ok(s);
-                    }
-                    else if (fail != null) fail("账号或密码不对");
+                    var d = Json.ParseObject(body);
+                    if (Json.Str(d, "error") != "") { if (fail != null) fail(Json.Str(d, "error")); return; }
+                    var u = UserFrom(d);
+                    if (u != null) { Me = u; PersistCookies(); if (ok != null) ok(u); }
+                    else if (fail != null) fail("返回里没人");
                 }
                 catch (Exception ex) { if (fail != null) fail(ex.Message); }
             }, fail);
         }
+
+        private static HUser UserFrom(Dictionary<string, object> d)
+        {
+            object uo;
+            Dictionary<string, object> u = null;
+            if (d.TryGetValue("user", out uo) && uo is Dictionary<string, object>) u = (Dictionary<string, object>)uo;
+            else if (d.ContainsKey("id")) u = d;
+            if (u == null) return null;
+            return new HUser
+            {
+                id = Json.Int(u, "id"),
+                username = Json.Str(u, "username"),
+                avatar = Json.Str(u, "avatar"),
+                bio = Json.Str(u, "bio")
+            };
+        }
+
+        public static void Boot(long since, Action<Dictionary<string, object>> ok, Action<string> fail)
+        {
+            Action("boot&since=" + since, body =>
+            {
+                try { var d = Json.ParseObject(body); if (ok != null) ok(d); }
+                catch (Exception ex) { if (fail != null) fail(ex.Message); }
+            }, fail);
+        }
     }
+
+    public class HUser
+    {
+        public int id;
+        public string username = "";
+        public string avatar = "";
+        public string bio = "";
+    }
+
 }

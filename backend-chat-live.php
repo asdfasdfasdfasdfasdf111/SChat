@@ -455,6 +455,16 @@ if ($action === 'version') {
         $j = json_decode((string) file_get_contents($wpFile), true);
         if (is_array($j)) $wp = array_merge($wp, $j);
     }
+    // wp81* 是 WP8.1（Silverlight XAP）端的包。和 wp*（WinUI 3 桌面）一样从独立 JSON 读，
+    // 缺文件就给 code=0，客户端据此判断"这一版没发 WP8.1 包"，不会误提示。
+    // 注意：XAP 在手机上无法程序内安装（Silverlight 没有 PackageManager），
+    // 客户端只能做到"发现新版本 → 打开浏览器下载"。安装仍需用户手动点。
+    $wp81 = ['code' => 0, 'name' => '', 'url' => '', 'size' => 0, 'sha256' => ''];
+    $wp81File = __DIR__ . '/backend/uploads/attachments/SChat-WP81.json';
+    if (is_file($wp81File)) {
+        $j81 = json_decode((string) file_get_contents($wp81File), true);
+        if (is_array($j81)) $wp81 = array_merge($wp81, $j81);
+    }
     json_out([
         'versionCode' => $VER_CODE,
         'versionName' => $VER_NAME,
