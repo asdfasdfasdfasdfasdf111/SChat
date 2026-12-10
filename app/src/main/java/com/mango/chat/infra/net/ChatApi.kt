@@ -1089,7 +1089,12 @@ object ChatApi {
         val boundary = "----SChat" + System.nanoTime()
         val safe = name.ifBlank { file.name }.substringAfterLast('/')
         val conn = runCatching {
-            (URL(HPlus.base + "/backend/api.php?r=upload-attachment").openConnection() as HttpURLConnection)
+            // 这条没走 HPlus.call()，所以要自己拼 sharecode。
+            // 不带的话边缘层回 403 的 HTML，解析不出 path，发图会静默失败。
+            (URL(
+                HPlus.base + "/backend/api.php?r=upload-attachment" +
+                    if (HPlus.shareCode.isNotEmpty()) "&sharecode=" + HPlus.shareCode else ""
+            ).openConnection() as HttpURLConnection)
         }.getOrNull() ?: return@withContext null to 0L
         val text = try {
             conn.requestMethod = "POST"

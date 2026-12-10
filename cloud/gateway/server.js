@@ -658,6 +658,92 @@ async function handleXap(req, res) {
   return json(res, 404, { error: 'WP8.1 包暂未放置', hint: '把 SChat.xap 放到 gateway/public/' })
 }
 
+
+/** 从 multipart/form-data 里取出第一个文件部分。够用即可，不追求完整 RFC。 */
+function parseMultipart(buf, contentType) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '')
+  if (!m) return null
+  const boundary = '--' + (m[1] || m[2]).trim()
+  const start = buf.indexOf(boundary)
+  if (start < 0) return null
+  // 头与体之间是两个 CRLF
+  const headEnd = buf.indexOf('\r\n\r\n', start)
+  if (headEnd < 0) return null
+  const head = buf.slice(start, headEnd).toString('utf8')
+  const next = buf.indexOf(boundary, headEnd + 4)
+  const bodyEnd = next < 0 ? buf.length : next - 2 // 去掉尾随 CRLF
+  const nameM = /filename="([^"]*)"/i.exec(head)
+  const typeM = /Content-Type:\s*([^\r\n]+)/i.exec(head)
+  return {
+    data: buf.slice(headEnd + 4, bodyEnd),
+    name: nameM ? nameM[1] : '',
+    mime: typeM ? typeM[1].trim() : 'application/octet-stream',
+  }
+}
+
+async function handleUpload(req, res, url) {
+  if (req.method !== 'POST') return json(res, 405, { error: '只接受 POST' })
+  try {
+    const token = pickToken(req, url.searchParams, {})
+    if (!token) return json(res, 200, { error: '请先登录' })
+    const raw = await readBuffer(req, 12 * 1024 * 1024)
+    const part = parseMultipart(raw, req.headers['content-type'])
+    if (!part || !part.data || part.data.length === 0) return json(res, 200, { error: '没有收到文件' })
+    const text = await callUpstreamPost('blob_put', {
+      token,
+      name: part.name.slice(0, 200),
+      mime: part.mime,
+      data: part.data.toString('base64'),
+    })
+    let obj
+    try { obj = JSON.parse(text) } catch { return json(res, 502, { error: '上游返回非 JSON' }) }
+    if (!obj || obj.error || !obj.id) return json(res, 200, { error: (obj && obj.error) || '上传失败' })
+    // 与老站同形状：{path, size}，客户端把 path 当图片地址用
+    return json(res, 200, {
+      path: 'https://' + (req.headers.host || 'schat.app.workbuddy.host') + '/dl/blob/' + obj.id,
+      size: obj.size || part.data.length,
+    })
+  } catch (e) {
+    return json(res, 502, { error: '上传失败', detail: String(e.message || e).slice(0, 200) })
+  }
+}
+
+async function handleBlob(req, res, idStr) {
+  const id = Number(idStr)
+  if (!Number.isInteger(id) || id <= 0) return json(res, 404, { error: '不存在' })
+  try {
+    const text = await callUpstreamPost('blob_get', { id })
+    const obj = JSON.parse(text)
+    if (!obj || obj.error || !obj.b64) return json(res, 404, { error: '不存在' })
+    const buf = Buffer.from(obj.b64, 'base64')
+    res.writeHead(200, {
+      'content-type': obj.mime || 'application/octet-stream',
+      'content-length': String(buf.length),
+      'cache-control': 'public, max-age=86400',
+      'access-control-allow-origin': '*',
+    })
+    if (req.method === 'HEAD') return res.end()
+    return res.end(buf)
+  } catch (e) {
+    return json(res, 502, { error: '读取失败' })
+  }
+}
+
+/** 读原始请求体（带上限） */
+function readBuffer(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let n = 0
+    req.on('data', (c) => {
+      n += c.length
+      if (n > limit) { reject(new Error('body too large')); req.destroy(); return }
+      chunks.push(c)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
 async function handleApk(req, res) {
   // 本地文件优先 —— 见 LOCAL_APK 的注释
   try {
@@ -1258,6 +1344,15 @@ const server = http.createServer(async (req, res) => {
   // 兼容口：老客户端把聊天接口路径写死成 /touch.php（安卓 ChatApi.candidates、
   // WP8.1 Api.TOUCH 都是）。把它当 /api 处理，客户端就只需要换域名，不必改路径。
   if (p === '/touch.php' || p === '/touch') return handleApi(req, res, url)
+
+  // 老客户端上传附件打的是 /backend/api.php?r=upload-attachment（安卓 ChatApi.upload、
+  // WP8.1 Api.UploadAttachment 都写死了这条）。迁移后新站没有它，客户端发图会 502。
+  // 这里按老形状提供：收 multipart → 存进 blobs 表 → 回 {path, size}。
+  if (p === '/backend/api.php' && (url.searchParams.get('r') || '') === 'upload-attachment') {
+    return handleUpload(req, res, url)
+  }
+  // 附件回读
+  if (p.startsWith('/dl/blob/')) return handleBlob(req, res, p.slice('/dl/blob/'.length))
 
   // 老客户端把登录/注册写死在 /backend/auth.php 上（HPlus.kt），
   // 这一条是给它留的兼容口，参数与响应形状都照老 PHP。

@@ -484,7 +484,9 @@ namespace SChat
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(BASE + "/backend/api.php?r=upload-attachment");
+                    // 和 Action/AuthPost 一样必须带 sharecode：不带的话边缘层直接 403，
+                // 而 403 返回的是 HTML，解析不出 path，上传会静默失败。
+                var req = (HttpWebRequest)WebRequest.Create(BASE + "/backend/api.php?r=upload-attachment&sharecode=" + SHARECODE);
                     req.Method = "POST";
                     req.ContentType = "multipart/form-data; boundary=" + boundary;
                     req.UserAgent = "SChat/1.0 (WP8.1)";
