@@ -871,10 +871,11 @@ namespace SChat
             });
         }
 
-        // ---------- 公共频道 ----------
+        // ---------- 公共频道（照 PublicChannel 翻）----------
+        // 空态「还没有热门帖子」15sp；每条：标题 19sp + 「作者 · ★票数 · N 条评论」12sp
         private void ReloadHot()
         {
-            _hotStatus.Text = "载入中…";
+            _hotStatus.Text = "正在加载…";
             Api.Action("hot", body =>
             {
                 var list = new List<HotItem>();
@@ -883,39 +884,43 @@ namespace SChat
                     var d = Json.ParseObject(body);
                     var arr = Json.Arr(d, "hot");
                     if (arr.Count == 0) arr = Json.Arr(d, "posts");
-                    if (arr.Count == 0) arr = Json.Arr(d, "items");
-                    foreach (var o in arr)
-                    {
-                        var c = o as Dictionary<string, object>;
-                        if (c != null) list.Add(HotItem.FromJson(c));
-                    }
+                    foreach (var o in arr) { var c = o as Dictionary<string, object>; if (c != null) list.Add(HotItem.FromJson(c)); }
                 }
                 catch { }
 
                 Dispatcher.BeginInvoke(() =>
                 {
                     _hotBody.Children.Clear();
-                    Ui.Status(_hotBody);
-                    if (list.Count == 0) { _hotStatus.Text = "公共频道暂无内容"; return; }
-                    _hotStatus.Text = list.Count + " 条";
+                    _hotStatus.Text = "";
+                    if (list.Count == 0)
+                    {
+                        _hotBody.Children.Add(new TextBlock
+                        {
+                            Text = "还没有热门帖子", FontSize = 20, Foreground = Theme.Dim,
+                            Margin = new Thickness(32, 16, 32, 0)
+                        });
+                        return;
+                    }
                     foreach (var h in list)
                     {
-                        var card = Ui.Card();
-                        var sp = new StackPanel();
-                        sp.Children.Add(Ui.Label(h.title == "" ? ("频道 " + h.id) : h.title, Theme.Body, Theme.Text));
-                        if (h.subtitle != "") sp.Children.Add(Ui.Micro(h.subtitle, Theme.Dim));
-                        if (h.heat > 0) sp.Children.Add(Ui.Micro("热度 " + h.heat, Theme.Accent));
-                        card.Child = sp;
-                        _hotBody.Children.Add(card);
+                        var sp = new StackPanel { Margin = new Thickness(32, 12, 32, 12) };
+                        sp.Children.Add(new TextBlock
+                        {
+                            Text = h.title == "" ? ("话题 " + h.id) : h.title,
+                            FontSize = 25, Foreground = Theme.Text, TextWrapping = TextWrapping.Wrap
+                        });
+                        var meta = (h.subtitle == "" ? "匿名" : h.subtitle) + "   ·   ★ " + h.heat;
+                        sp.Children.Add(new TextBlock { Text = meta, FontSize = 16, Foreground = Theme.Dim, Margin = new Thickness(0, 2, 0, 0) });
+                        _hotBody.Children.Add(sp);
                     }
                 });
-            }, err => Dispatcher.BeginInvoke(() => _hotStatus.Text = "拉取失败：" + err));
+            }, err => Dispatcher.BeginInvoke(() => _hotStatus.Text = "载入失败：" + err));
         }
 
-        // ---------- 联系人 ----------
+        // ---------- 联系人（照 PeopleSection 翻：88dp 磁贴网格 + 好友申请入口）----------
         private void ReloadPeople()
         {
-            _peopleStatus.Text = "载入中…";
+            _peopleStatus.Text = "正在加载…";
             Api.Action("friends", body =>
             {
                 var list = new List<Friend>();
@@ -924,145 +929,219 @@ namespace SChat
                     var d = Json.ParseObject(body);
                     var arr = Json.Arr(d, "friends");
                     if (arr.Count == 0) arr = Json.Arr(d, "users");
-                    foreach (var o in arr)
-                    {
-                        var c = o as Dictionary<string, object>;
-                        if (c != null) list.Add(Friend.FromJson(c));
-                    }
+                    foreach (var o in arr) { var c = o as Dictionary<string, object>; if (c != null) list.Add(Friend.FromJson(c)); }
                 }
                 catch { }
 
                 Dispatcher.BeginInvoke(() =>
                 {
                     _peopleBody.Children.Clear();
+                    _peopleStatus.Text = "";
 
-                    _peopleBody.Children.Add(Ui.Ghost("＋ 新的朋友 / 加好友", () => Nav.To(new NewChatPage())));
-                    _peopleBody.Children.Add(Ui.Ghost("发起群聊", () => Nav.To(new CreateGroupPage())));
-                    _peopleBody.Children.Add(Ui.Ghost("好友申请", () => Nav.To(new RequestsPage())));
-
-                    var st = Ui.Status(_peopleBody);
-                    if (list.Count == 0) { st.Text = "还没有好友"; return; }
-                    st.Text = list.Count + " 位好友";
-
-                    foreach (var f in list)
+                    // 好友申请入口行：+ / 好友申请 / 副标题 / ›
+                    var entry = new Grid { Margin = new Thickness(32, 12, 32, 12) };
+                    entry.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    entry.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    entry.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var plus = new Border
                     {
-                        var g = new Grid();
-                        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
-                        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        var av = Ui.Avatar(f.Initial(), 44);
-                        Grid.SetColumn(av, 0); g.Children.Add(av);
-                        var col = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                        col.Children.Add(Ui.Label(f.DisplayName(), Theme.Body, Theme.Text));
-                        if (f.bio != "") col.Children.Add(Ui.Micro(f.bio, Theme.Dim));
-                        Grid.SetColumn(col, 1); g.Children.Add(col);
+                        Width = 52, Height = 52, Background = Theme.Accent,
+                        Child = new TextBlock { Text = "+", FontSize = 32, Foreground = Theme.Text,
+                            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    };
+                    Grid.SetColumn(plus, 0); entry.Children.Add(plus);
+                    var ec = new StackPanel { Margin = new Thickness(17, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                    ec.Children.Add(new TextBlock { Text = "好友申请", FontSize = 25, Foreground = Theme.Text });
+                    ec.Children.Add(new TextBlock { Text = "加好友 / 处理申请", FontSize = 16, Foreground = Theme.Dim });
+                    Grid.SetColumn(ec, 1); entry.Children.Add(ec);
+                    var chev = new TextBlock { Text = "›", FontSize = 29, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center };
+                    Grid.SetColumn(chev, 2); entry.Children.Add(chev);
+                    _peopleBody.Children.Add(Ui.Row(entry, () => Nav.To(new NewChatPage())));
 
-                        var card = Ui.Card();
-                        card.Child = g;
-                        var ff = f;
-                        _peopleBody.Children.Add(Ui.Row(card, () =>
+                    // 分区标题
+                    _peopleBody.Children.Add(new TextBlock
+                    {
+                        Text = "好友 · " + list.Count, FontSize = 16, Foreground = Theme.Dim,
+                        Margin = new Thickness(32, 18, 32, 8)
+                    });
+
+                    if (list.Count == 0)
+                    {
+                        _peopleBody.Children.Add(new TextBlock
+                        {
+                            Text = "还没有好友", FontSize = 20, Foreground = Theme.Dim,
+                            Margin = new Thickness(32, 8, 32, 0)
+                        });
+                        return;
+                    }
+
+                    // 磁贴网格：WP8.1 没有 WrapPanel，手排 3 列
+                    Grid rowGrid = null;
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        if (i % 3 == 0)
+                        {
+                            rowGrid = new Grid { Margin = new Thickness(24, 0, 24, 0) };
+                            for (int k = 0; k < 3; k++)
+                                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                            _peopleBody.Children.Add(rowGrid);
+                        }
+                        var ff = list[i];
+                        var tile = new StackPanel { Margin = new Thickness(6, 8, 6, 8) };
+                        var av = Ui.Avatar(ff.Initial(), 86);
+                        av.HorizontalAlignment = HorizontalAlignment.Center;
+                        tile.Children.Add(av);
+                        tile.Children.Add(new TextBlock
+                        {
+                            Text = ff.DisplayName(), FontSize = 17, Foreground = Theme.Text,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextTrimming = TextTrimming.WordEllipsis, MaxHeight = 24,
+                            Margin = new Thickness(0, 4, 0, 0)
+                        });
+                        var cell = Ui.Row(tile, () =>
                         {
                             ChatPage.CurrentConv = 0;
-                            ChatPage.CurrentTitle = ff.DisplayName();
                             ChatPage.CurrentPeer = ff.user_id;
+                            ChatPage.CurrentTitle = ff.DisplayName();
                             Nav.To(new ChatPage());
-                        }));
+                        });
+                        Grid.SetColumn(cell, i % 3);
+                        rowGrid.Children.Add(cell);
                     }
                 });
-            }, err => Dispatcher.BeginInvoke(() => _peopleStatus.Text = "拉取失败：" + err));
+            }, err => Dispatcher.BeginInvoke(() => _peopleStatus.Text = "载入失败：" + err));
         }
 
-        // ---------- 动态 ----------
+        // ---------- 动态（照 FeedSection 翻：「朋友的动态」+ 发条动态按钮 + 列表）----------
         private void ReloadFeed()
         {
-            _feedStatus.Text = "载入中…";
+            _feedStatus.Text = "正在加载…";
             Api.Action("posts", body =>
             {
                 var list = new List<Post>();
                 try
                 {
                     var d = Json.ParseObject(body);
-                    foreach (var o in Json.Arr(d, "posts"))
-                    {
-                        var c = o as Dictionary<string, object>;
-                        if (c != null) list.Add(Post.FromJson(c));
-                    }
+                    foreach (var o in Json.Arr(d, "posts")) { var c = o as Dictionary<string, object>; if (c != null) list.Add(Post.FromJson(c)); }
                 }
                 catch { }
 
                 Dispatcher.BeginInvoke(() =>
                 {
                     _feedBody.Children.Clear();
+                    _feedStatus.Text = "";
 
-                    // 发帖：只支持文字（WP8.1 端不做系统相册选图）
-                    var box = Ui.Card();
-                    var sp = new StackPanel();
-                    sp.Children.Add(Ui.Label("发条动态", Theme.Caption, Theme.Dim));
-                    var input = Ui.Input("说点什么…");
-                    input.AcceptsReturn = true;
-                    input.Height = 100;
-                    sp.Children.Add(input);
-                    sp.Children.Add(Ui.Primary("发布", () =>
+                    var head = new Grid { Margin = new Thickness(32, 4, 32, 8) };
+                    head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    head.Children.Add(new TextBlock { Text = "朋友的动态", FontSize = 17, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center });
+                    var compose = new Button
                     {
-                        string text = input.Text.Trim();
-                        if (text.Length == 0) return;
-                        Api.ActionPost("posts", new Dictionary<string, object> { { "text", text } }, r =>
-                        {
-                            Dispatcher.BeginInvoke(() => { input.Text = ""; ReloadFeed(); });
-                        }, err => Dispatcher.BeginInvoke(() => _feedStatus.Text = "发布失败：" + err));
-                    }));
-                    box.Child = sp;
-                    _feedBody.Children.Add(box);
+                        Content = "发条动态", Height = 52, FontSize = 19,
+                        Background = Theme.Accent, Foreground = Theme.Text,
+                        BorderThickness = new Thickness(0), Padding = new Thickness(20, 0, 20, 0)
+                    };
+                    compose.Click += (s, e) => ShowCompose();
+                    Grid.SetColumn(compose, 1); head.Children.Add(compose);
+                    _feedBody.Children.Add(head);
 
-                    var st = Ui.Status(_feedBody);
-                    if (list.Count == 0) { st.Text = "还没有动态"; return; }
-                    st.Text = list.Count + " 条动态";
+                    if (list.Count == 0)
+                    {
+                        _feedBody.Children.Add(new TextBlock
+                        {
+                            Text = "还没有动态", FontSize = 20, Foreground = Theme.Dim,
+                            Margin = new Thickness(32, 16, 32, 0)
+                        });
+                        return;
+                    }
 
                     foreach (var p in list)
                     {
-                        var card = Ui.Card();
-                        var sp2 = new StackPanel();
-                        sp2.Children.Add(Ui.Label(p.author == "" ? "用户 " + p.user_id : p.author, Theme.Caption, Theme.Accent));
-                        sp2.Children.Add(Ui.Label(p.text, Theme.Body, Theme.Text, 6));
-                        sp2.Children.Add(Ui.Micro(ShortTime(p.created_at) + "  ·  赞 " + p.likes + "  ·  评论 " + p.comments, Theme.Dim));
-                        var pp = p;
-                        sp2.Children.Add(Ui.Ghost("赞", () =>
+                        var sp = new StackPanel { Margin = new Thickness(32, 12, 32, 12) };
+                        sp.Children.Add(new TextBlock { Text = p.author == "" ? "匿名" : p.author, FontSize = 17, Foreground = Theme.Accent });
+                        sp.Children.Add(new TextBlock { Text = p.text, FontSize = 23, Foreground = Theme.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+                        sp.Children.Add(new TextBlock
                         {
-                            Api.ActionPost("like", new Dictionary<string, object> { { "post_id", pp.post_id } }, r =>
-                            {
-                                Dispatcher.BeginInvoke(() => ReloadFeed());
-                            }, null);
+                            Text = ShortTime(p.created_at) + "   ·   ★ " + p.likes + "   ·   " + p.comments + " 条评论",
+                            FontSize = 16, Foreground = Theme.Dim, Margin = new Thickness(0, 4, 0, 0)
+                        });
+                        var pp = p;
+                        sp.Children.Add(Ui.Ghost("赞", () =>
+                        {
+                            Api.ActionPost("like", new Dictionary<string, object> { { "post_id", pp.post_id } }, r => Dispatcher.BeginInvoke(() => ReloadFeed()), null);
                         }));
-                        card.Child = sp2;
-                        _feedBody.Children.Add(card);
+                        _feedBody.Children.Add(sp);
                     }
                 });
-            }, err => Dispatcher.BeginInvoke(() => _feedStatus.Text = "拉取失败：" + err));
+            }, err => Dispatcher.BeginInvoke(() => _feedStatus.Text = "载入失败：" + err));
         }
 
-        // ---------- 我 ----------
+        /// 发条动态：与安卓 MetroInputBox(title="发条动态", placeholder="在想什么？", confirm="发布") 对齐
+        private void ShowCompose()
+        {
+            var box = new Grid();
+            var panel = new StackPanel { Margin = new Thickness(32, 24, 32, 24) };
+            panel.Children.Add(new TextBlock { Text = "发条动态", FontSize = 34, Foreground = Theme.Text, Margin = new Thickness(0, 0, 0, 12) });
+            var input = new TextBox { FontSize = 23, AcceptsReturn = true, Height = 160, TextWrapping = TextWrapping.Wrap, Background = Theme.Card, Foreground = Theme.Text, BorderThickness = new Thickness(2), BorderBrush = Theme.Dim };
+            panel.Children.Add(input);
+            var err = new TextBlock { FontSize = 16, Foreground = Theme.Danger, Margin = new Thickness(0, 8, 0, 0) };
+            panel.Children.Add(err);
+            var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            var cancel = new Button { Content = "取消", Height = 52, FontSize = 19, Background = Theme.Transparent, Foreground = Theme.Text, BorderThickness = new Thickness(0), Margin = new Thickness(0, 0, 12, 0) };
+            var ok = new Button { Content = "发布", Height = 52, FontSize = 19, Background = Theme.Accent, Foreground = Theme.Text, BorderThickness = new Thickness(0), Padding = new Thickness(24, 0, 24, 0) };
+            btnRow.Children.Add(cancel);
+            btnRow.Children.Add(ok);
+            panel.Children.Add(btnRow);
+            box.Children.Add(panel);
+
+            var popup = new System.Windows.Controls.Primitives.Popup();
+            popup.Child = box;
+            popup.IsOpen = true;
+            cancel.Click += (s, e) => popup.IsOpen = false;
+            ok.Click += (s, e) =>
+            {
+                string text = input.Text.Trim();
+                if (text.Length == 0) { err.Text = "说点什么再发"; return; }
+                Api.ActionPost("posts", new Dictionary<string, object> { { "text", text } }, r =>
+                {
+                    Dispatcher.BeginInvoke(() => { popup.IsOpen = false; ReloadFeed(); });
+                }, e2 => Dispatcher.BeginInvoke(() => err.Text = "发布失败：" + e2));
+            };
+        }
+
+        // ---------- 我（照 MeSection 翻：昵称 40sp + #uid 13sp + 个人资料按钮）----------
         private void ReloadMe()
         {
             _meStatus.Text = "";
             var me = Api.Me;
-
             Dispatcher.BeginInvoke(() =>
             {
                 _meBody.Children.Clear();
 
-                var g = new Grid();
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var name = me != null ? me.username : "未登录";
-                var av = Ui.Avatar(string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpperInvariant(), 64, Theme.Accent);
-                Grid.SetColumn(av, 0); g.Children.Add(av);
-                var col = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                col.Children.Add(Ui.Label(name, Theme.Headline, Theme.Text));
-                col.Children.Add(Ui.Micro(me != null && me.bio != "" ? me.bio : "这个人很懒，什么都没写", Theme.Dim));
-                Grid.SetColumn(col, 1); g.Children.Add(col);
+                _meBody.Children.Add(new TextBlock
+                {
+                    Text = me != null && me.username != "" ? me.username : "我",
+                    FontSize = 53, Foreground = Theme.Text,
+                    Margin = new Thickness(32, 8, 32, 0), TextWrapping = TextWrapping.Wrap
+                });
+                _meBody.Children.Add(new TextBlock
+                {
+                    Text = me != null && me.id > 0 ? ("#" + me.id) : "",
+                    FontSize = 17, Foreground = Theme.Dim,
+                    Margin = new Thickness(32, 2, 32, 0)
+                });
 
-                var card = Ui.Card();
-                card.Child = g;
-                _meBody.Children.Add(card);
+                var profile = new Button
+                {
+                    Content = "个人资料", Height = 60, FontSize = 23,
+                    Background = Theme.Accent, Foreground = Theme.Text,
+                    BorderThickness = new Thickness(0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Padding = new Thickness(28, 0, 28, 0),
+                    Margin = new Thickness(32, 20, 32, 0)
+                };
+                profile.Click += (s, e) => Nav.To(new SettingsPage());
+                _meBody.Children.Add(profile);
 
                 _meBody.Children.Add(Ui.Ghost("设置", () => Nav.To(new SettingsPage())));
                 _meBody.Children.Add(Ui.Ghost("检查更新", () => CheckUpdate(true)));
