@@ -120,6 +120,7 @@ namespace SChat
         {
             if (remark != "") return remark;
             if (nickname != "") return nickname;
+            if (Api.Remarks.ContainsKey(user_id) && !string.IsNullOrEmpty(Api.Remarks[user_id])) return Api.Remarks[user_id];
             return username != "" ? username : ("用户" + user_id);
         }
 

@@ -205,6 +205,35 @@ namespace SChat
 
         public static HUser Me;
 
+        /// 备注映射 uid → 备注名（安卓 ChatApi.remarks() → action=remarks）
+        public static readonly Dictionary<int, string> Remarks = new Dictionary<int, string>();
+
+        public static void LoadRemarks()
+        {
+            Action("remarks", body =>
+            {
+                try
+                {
+                    var d = Json.ParseObject(body);
+                    object raw;
+                    if (!d.TryGetValue("remarks", out raw)) return;
+                    var obj = raw as Dictionary<string, object>;
+                    if (obj == null) return;
+                    lock (Remarks)
+                    {
+                        Remarks.Clear();
+                        foreach (var kv in obj)
+                        {
+                            int uid;
+                            if (int.TryParse(kv.Key, out uid) && kv.Value != null)
+                                Remarks[uid] = Convert.ToString(kv.Value);
+                        }
+                    }
+                }
+                catch { }
+            }, null);
+        }
+
         // ---------- cookie ----------
         private static void StoreCookie(string header)
         {

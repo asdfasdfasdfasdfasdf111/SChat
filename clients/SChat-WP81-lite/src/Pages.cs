@@ -909,6 +909,7 @@ namespace SChat
 
         private void ReloadChats()
         {
+            Api.LoadRemarks();   // 备注名（安卓 remarks）
             _chatsStatus.Text = "正在加载…";
             Api.Action("chats", body =>
             {
@@ -1925,6 +1926,7 @@ namespace SChat
 
             Ui.SectionTitle(body, "操作");
             body.Children.Add(Ui.Ghost("群名称", () => Rename()));
+            body.Children.Add(Ui.Ghost("聊天背景", () => SetBg()));
             body.Children.Add(Ui.Ghost("转让群主", () => MessageBox.Show("把群主交给其他人（WP8.1 端暂只做提示，需要在安卓端完成转让）。", "转让群主", MessageBoxButton.OK)));
             body.Children.Add(Ui.Ghost("清空聊天记录", () =>
             {
@@ -2008,6 +2010,34 @@ namespace SChat
             };
         }
 
+        /// 聊天背景（安卓 ChatApi.setBg → action=setbg，payload {conv_id, bg}）
+        private void SetBg()
+        {
+            var presets = new string[] { "", "#1C1C1E", "#0A2A3A", "#2A1A2A", "#1A2A1A", "#2A2A1A" };
+            var names = new string[] { "默认", "深灰", "暗蓝", "暗紫", "暗绿", "暗黄" };
+            Ui.ShowMenu(names, idx =>
+            {
+                Api.ActionPost("setbg", new Dictionary<string, object>
+                {
+                    { "conv_id", ConvId }, { "bg", presets[idx] }
+                }, r => Dispatcher.BeginInvoke(() => _st.Text = "背景已设为「" + names[idx] + "」"),
+                   err => Dispatcher.BeginInvoke(() => _st.Text = "失败：" + err));
+            });
+        }
+
+        /// 设/取消管理员（安卓 ChatApi.setAdmin → action=setadmin，payload {conv_id,user_id,on}）
+        private void SetAdmin(int userId, string name, bool on)
+        {
+            Api.ActionPost("setadmin", new Dictionary<string, object>
+            {
+                { "conv_id", ConvId }, { "user_id", userId }, { "on", on }
+            }, r => Dispatcher.BeginInvoke(() =>
+            {
+                _st.Text = (on ? "已设为管理员：" : "已取消管理员：") + name;
+                Nav.To(new GroupInfoPage());
+            }), err => Dispatcher.BeginInvoke(() => _st.Text = "失败：" + err));
+        }
+
         private void EditAnnounce(TextBlock announce)
         {
             var box = new Grid();
@@ -2071,7 +2101,11 @@ namespace SChat
                                 col.Children.Add(new TextBlock { Text = un, FontSize = 25, Foreground = Theme.Text });
                                 col.Children.Add(new TextBlock { Text = isAdmin ? "管理员" : "成员", FontSize = 16, Foreground = Theme.Dim });
                                 Grid.SetColumn(col, 0); row.Children.Add(col);
-                                _members.Children.Add(row);
+                                int muid = Json.Int(m, "id");
+                                bool madmin = isAdmin;
+                                _members.Children.Add(Ui.HoldRow(row,
+                                    () => { },
+                                    () => SetAdmin(muid, un, !madmin)));
                             }
                             break;
                         }
