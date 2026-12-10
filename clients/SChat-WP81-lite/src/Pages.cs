@@ -632,8 +632,8 @@ namespace SChat
             _feedStatus = Ui.Status(_feedBody);
             _meStatus = Ui.Status(_meBody);
 
-            _pivot.Items.Add(Page("会话", _chatsBody, new ScrollViewer()));
-            _pivot.Items.Add(Page("公共", _hotBody, null));
+            _pivot.Items.Add(Page("最近", _chatsBody, new ScrollViewer()));
+            _pivot.Items.Add(Page("公共频道", _hotBody, null));
             _pivot.Items.Add(Page("联系人", _peopleBody, null));
             _pivot.Items.Add(Page("动态", _feedBody, null));
             _pivot.Items.Add(Page("我", _meBody, null));
@@ -642,14 +642,19 @@ namespace SChat
             Grid.SetRow(_pivot, 1);
             root.Children.Add(_pivot);
 
-            // 底部操作条：搜索 / 设置（对齐安卓 AppBar）
-            var bar = new Grid { Margin = new Thickness(12, 4, 12, 10) };
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var bSearch = Ui.Ghost("搜索", () => Nav.To(new SearchPage()));
-            var bSet = Ui.Ghost("设置", () => Nav.To(new SettingsPage()));
-            Grid.SetColumn(bSearch, 0); bar.Children.Add(bSearch);
-            Grid.SetColumn(bSet, 1); bar.Children.Add(bSet);
+            // 底部操作条：与安卓 AppBar 的 4 个 AppBarButton 一一对应
+            //   "+" 新消息 / "⌕" 搜索 / "⚙" 设置 / "我"
+            var bar = new Grid { Margin = new Thickness(6, 4, 6, 8) };
+            for (int i = 0; i < 4; i++)
+                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var bNew = AppBarBtn("+", "新消息", () => Nav.To(new NewChatPage()));
+            var bSearch = AppBarBtn("\u2315", "搜索", () => Nav.To(new SearchPage()));
+            var bSet = AppBarBtn("\u2699", "设置", () => Nav.To(new SettingsPage()));
+            var bMe = AppBarBtn("\u25CF", "我", () => { _pivot.SelectedIndex = 4; });
+            Grid.SetColumn(bNew, 0); bar.Children.Add(bNew);
+            Grid.SetColumn(bSearch, 1); bar.Children.Add(bSearch);
+            Grid.SetColumn(bSet, 2); bar.Children.Add(bSet);
+            Grid.SetColumn(bMe, 3); bar.Children.Add(bMe);
             Grid.SetRow(bar, 2);
             root.Children.Add(bar);
 
@@ -668,6 +673,30 @@ namespace SChat
                 Notify.Stop();
                 Notify.BannerHost = null;
             };
+        }
+
+        /// 对应安卓 AppBarButton(glyph, label)：字形 + 小字标签，直角无背景
+        private static Button AppBarBtn(string glyph, string label, Action onClick)
+        {
+            var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(new TextBlock
+            {
+                Text = glyph, FontSize = 26, Foreground = Theme.Text,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            sp.Children.Add(new TextBlock
+            {
+                Text = label, FontSize = 13, Foreground = Theme.Dim,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            var b = new Button
+            {
+                Content = sp, Background = Theme.Transparent, BorderThickness = new Thickness(0),
+                Padding = new Thickness(0), Height = 64
+            };
+            if (onClick != null) b.Click += (s, e) => onClick();
+            return b;
         }
 
         private PivotItem Page(string header, StackPanel body, ScrollViewer _)
