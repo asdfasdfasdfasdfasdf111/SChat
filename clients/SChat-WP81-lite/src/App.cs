@@ -11,7 +11,7 @@ namespace SChat
         public App()
         {
             RootFrame = new PhoneApplicationFrame();
-            RootFrame.Content = new MainPage();
+            RootFrame.Content = new LoginPage();
         }
     }
 }
