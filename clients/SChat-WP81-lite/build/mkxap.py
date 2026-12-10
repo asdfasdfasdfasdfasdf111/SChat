@@ -16,8 +16,18 @@ entries = [
     ("Assets/FlipCycleTileMedium.png", os.path.join(SRC, "FlipCycleTileMedium.png")),
     ("Assets/FlipCycleTileSmall.png", os.path.join(SRC, "FlipCycleTileSmall.png")),
 ]
+# 固定时间戳（1980-01-01）让打包本身成为确定性的：
+# mcs 出来的 DLL 会带随机 MVID，所以整个 XAP 做不到字节复现，
+# 但至少不要额外引入"打包时间"这个变量。
+FIXED = (1980, 1, 1, 0, 0, 0)
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for arc, path in entries:
         assert os.path.exists(path), "缺文件: " + path
-        z.write(path, arc.replace("\\", "/"))
-print("wrote", out)
+        name = arc.replace("\\", "/")
+        data = open(path, "rb").read()
+        zi = zipfile.ZipInfo(name, date_time=FIXED)
+        zi.external_attr = 0o644 << 16
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(zi, data)
+import hashlib
+print("wrote", out, "sha256", hashlib.sha256(open(out, "rb").read()).hexdigest())

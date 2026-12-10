@@ -31,4 +31,9 @@ echo "DLL: $(ls -la "$OUT/SChat.dll" | awk '{print $5}') bytes"
 
 # 3) 打 XAP：逐条 CreateEntry，条目名强制 /（CreateFromDirectory 写 \ 手机解不开）
 python3 "$HERE/build/mkxap.py" "$OUT/SChat.dll" "$HERE/SChat.xap"
-echo "XAP: $(ls -la "$HERE/SChat.xap" | awk '{print $5}') bytes"
+echo "XAP: $(stat -f%z "$HERE/SChat.xap") bytes"
+echo "SHA256: $(shasum -a 256 "$HERE/SChat.xap" | cut -d' ' -f1)"
+echo ""
+echo "注意：mcs 会写入随机 MVID，重建出来的 XAP 哈希必然变化。"
+echo "每次重新构建并发布时，必须同步更新线上 SChat-WP81.json 的 size/sha256，"
+echo "否则元数据与实际文件不符（本项目历史上已因类似漂移踩过三次坑）。"
