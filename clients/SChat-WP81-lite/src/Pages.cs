@@ -224,18 +224,88 @@ namespace SChat
     // ============================================================
     // 登录 / 注册 / 忘记密码
     // ============================================================
+    /// WP8.1 的 Metro 输入框：直角、2px 边框、placeholder 覆盖层（TextBox 本身没有 placeholder）
+    public class MField
+    {
+        public readonly Grid Root = new Grid();
+        public TextBox Text;
+        public PasswordBox Pass;
+        private readonly Border _border;
+        private readonly TextBlock _ph;
+
+        public MField(string placeholder, bool secret)
+        {
+            _border = new Border
+            {
+                BorderBrush = Theme.Dim,
+                BorderThickness = new Thickness(2),
+                Background = Theme.Bg,
+                Padding = new Thickness(19, 14, 19, 14)
+            };
+            var inner = new Grid();
+
+            if (secret)
+            {
+                Pass = new PasswordBox
+                {
+                    FontSize = 25, Background = Theme.Transparent, BorderThickness = new Thickness(0),
+                    Foreground = Theme.Text, Height = 44
+                };
+                Pass.PasswordChanged += (s, e) => Sync();
+                inner.Children.Add(Pass);
+            }
+            else
+            {
+                Text = new TextBox
+                {
+                    FontSize = 25, Background = Theme.Transparent, BorderThickness = new Thickness(0),
+                    Foreground = Theme.Text, Height = 44
+                };
+                Text.TextChanged += (s, e) => Sync();
+                inner.Children.Add(Text);
+            }
+
+            _ph = new TextBlock
+            {
+                Text = placeholder, FontSize = 25, Foreground = Theme.Dim,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false
+            };
+            inner.Children.Add(_ph);
+
+            _border.Child = inner;
+            Root.Children.Add(_border);
+            Root.Margin = new Thickness(0, 0, 0, 16);
+        }
+
+        private void Sync()
+        {
+            bool empty = Pass != null ? Pass.Password.Length == 0 : string.IsNullOrEmpty(Text.Text);
+            _ph.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public string Value { get { return Pass != null ? Pass.Password : (Text != null ? Text.Text : ""); } }
+        public void Clear() { if (Pass != null) Pass.Password = ""; else if (Text != null) Text.Text = ""; Sync(); }
+    }
+
+    // ============================================================
+    // 登录 / 注册 / 忘记密码
+    // 结构与安卓 AuthScreen 逐项对齐（尺寸按 480/360 换算，约 ×1.33）：
+    //   SChat 13→17 · 大标题 52→69 · 副标题 15→20 · 输入 19→25
+    //   按钮高 54→72 · 输入内边距 14/12→19/16 · 页边距 24→32 · 字段间距 12→16
+    //   全部直角、无字段标签、只用 placeholder、按钮满宽 accent
+    // ============================================================
     public class LoginPage : PhoneApplicationPage
     {
-        private readonly StackPanel _root = new StackPanel { Margin = new Thickness(24, 40, 24, 0) };
+        private readonly StackPanel _root = new StackPanel { Margin = new Thickness(32, 62, 32, 0) };
         private readonly TextBlock _status;
 
         public LoginPage()
         {
             Background = Theme.Bg;
 
-            _root.Children.Add(Ui.Label("SChat", Theme.TitleXl, Theme.Text));
-            _root.Children.Add(Ui.Label("聊天，本该这么轻。", Theme.Caption, Theme.Dim));
-            _status = Ui.Label("", Theme.Micro, Theme.Accent, 12);
+            _root.Children.Add(new TextBlock { Text = "SChat", FontSize = 17, Foreground = Theme.Text });
+            _status = new TextBlock { FontSize = 17, Foreground = Theme.Danger, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
             _root.Children.Add(_status);
 
             var scroll = new ScrollViewer { Content = _root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -246,7 +316,76 @@ namespace SChat
 
         private void Clear()
         {
-            while (_root.Children.Count > 3) _root.Children.RemoveAt(3);
+            while (_root.Children.Count > 2) _root.Children.RemoveAt(2);
+        }
+
+        private void Head(string title, string subtitle)
+        {
+            _root.Children.Insert(1, new TextBlock
+            {
+                Text = title, FontSize = 69, Foreground = Theme.Text,
+                Margin = new Thickness(0, 2, 0, 6)
+            });
+            _root.Children.Insert(2, new TextBlock
+            {
+                Text = subtitle, FontSize = 20, Foreground = Theme.Dim,
+                Margin = new Thickness(0, 0, 0, 34), TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        private void DropHead()
+        {
+            while (_root.Children.Count > 2) _root.Children.RemoveAt(2);
+        }
+
+        private Button BigButton(string text, Action onClick)
+        {
+            var b = new Button
+            {
+                Content = text, Height = 72, FontSize = 25,
+                Background = Theme.Accent, Foreground = Theme.Text,
+                BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 32, 0, 0)
+            };
+            if (onClick != null) b.Click += (s, e) => onClick();
+            return b;
+        }
+
+        /// 行内链接：白字 + 蓝字，中间用 · 分隔（安卓是「还没有账号？ 注册 · 忘记密码」）
+        private UIElement InlineLinks(params string[][] items)
+        {
+            var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 24, 0, 0) };
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (i > 0) sp.Children.Add(new TextBlock { Text = " · ", FontSize = 20, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center });
+                var label = new TextBlock { Text = items[i][1], FontSize = 20, Foreground = Theme.Accent, VerticalAlignment = VerticalAlignment.Center };
+                var action = items[i][0];
+                var btn = new Button
+                {
+                    Content = label, Background = Theme.Transparent, BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0), MinWidth = 0
+                };
+                btn.Click += (s, e) => { if (action == "register") ShowRegister(); else if (action == "forgot") ShowForgot(); else ShowLogin(); };
+                sp.Children.Add(new TextBlock { Text = items[i][1] + "", FontSize = 20, Foreground = Theme.Accent });
+                // 用可点的 TextBlock 包一层更简单
+                sp.Children.Remove(btn);
+            }
+            return sp;
+        }
+
+        private TextBlock Link(string text, Action onClick)
+        {
+            var t = new TextBlock { Text = text, FontSize = 20, Foreground = Theme.Accent, VerticalAlignment = VerticalAlignment.Center };
+            t.MouseLeftButtonUp += (s, e) => onClick();
+            return t;
+        }
+
+        private void ShowLoginWithNotice(string notice)
+        {
+            ShowLogin();
+            _status.Foreground = Theme.Success;
+            _status.Text = notice;
         }
 
         // ---------- 登录 ----------
@@ -254,33 +393,36 @@ namespace SChat
         {
             Clear();
             _status.Text = "";
+            Head("登录", "用 H+ 论坛的账号登录。");
 
-            _root.Children.Add(Ui.Label("账号", Theme.Micro, Theme.Dim, 20));
-            var u = Ui.Input("用户名或邮箱");
-            _root.Children.Add(u);
+            var acc = new MField("用户名或邮箱", false);
+            var pwd = new MField("密码", true);
+            _root.Children.Add(acc.Root);
+            _root.Children.Add(pwd.Root);
 
-            _root.Children.Add(Ui.Label("密码", Theme.Micro, Theme.Dim, 10));
-            var p = Ui.Secret();
-            _root.Children.Add(p);
-
-            _root.Children.Add(Ui.Primary("登录", () =>
+            _root.Children.Add(BigButton("登录", () =>
             {
-                string name = u.Text.Trim();
-                string pass = p.Password;
-                if (name.Length == 0 || pass.Length == 0) { _status.Text = "账号和密码都要填"; return; }
+                string u = acc.Value.Trim(), p = pwd.Value;
+                if (u.Length == 0 || p.Length == 0) { _status.Text = "账号和密码不能为空"; return; }
+                _status.Text = ""; _status.Foreground = Theme.Dim;
                 _status.Text = "登录中…";
-                Api.Login(name, pass, user =>
+                Api.Login(u, p, user =>
                 {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        _status.Text = "";
-                        Nav.To(new ChatListPage());
-                    });
-                }, err => Dispatcher.BeginInvoke(() => _status.Text = "登录失败：" + err));
+                    Dispatcher.BeginInvoke(() => { _status.Text = ""; Nav.To(new ChatListPage()); });
+                }, err => Dispatcher.BeginInvoke(() =>
+                {
+                    _status.Foreground = Theme.Danger;
+                    _status.Text = err;
+                }));
             }));
 
-            _root.Children.Add(Ui.Ghost("注册新账号", ShowRegister));
-            _root.Children.Add(Ui.Ghost("忘记密码", ShowForgot));
+            var links = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 24, 0, 0) };
+            links.Children.Add(new TextBlock { Text = "还没有账号？ ", FontSize = 20, Foreground = Theme.Dim });
+            links.Children.Add(Link("注册", ShowRegister));
+            links.Children.Add(new TextBlock { Text = " · ", FontSize = 20, Foreground = Theme.Dim });
+            links.Children.Add(Link("忘记密码", ShowForgot));
+            _root.Children.Add(links);
+
         }
 
         // ---------- 注册 ----------
@@ -288,25 +430,32 @@ namespace SChat
         {
             Clear();
             _status.Text = "";
+            Head("注册", "注册一个 H+ 论坛账号。");
 
-            _root.Children.Add(Ui.Label("用户名", Theme.Micro, Theme.Dim, 20));
-            var u = Ui.Input("2-20 个字符");
-            _root.Children.Add(u);
+            var u = new MField("用户名", false);
+            var e = new MField("邮箱", false);
+            var c = new MField("6 位验证码", false);
+            var p = new MField("密码（至少 6 位）", true);
+            var p2 = new MField("确认密码", true);
 
-            _root.Children.Add(Ui.Label("邮箱", Theme.Micro, Theme.Dim, 10));
-            var e = Ui.Input("用于找回密码");
-            _root.Children.Add(e);
+            _root.Children.Add(u.Root);
+            _root.Children.Add(e.Root);
 
-            _root.Children.Add(Ui.Label("密码", Theme.Micro, Theme.Dim, 10));
-            var p = Ui.Secret();
-            _root.Children.Add(p);
-
-            _root.Children.Add(Ui.Label("邮箱验证码", Theme.Micro, Theme.Dim, 10));
-            var c = Ui.Input("点下面按钮发到邮箱");
-            _root.Children.Add(c);
-            _root.Children.Add(Ui.Ghost("发送验证码", () =>
+            // 验证码行：输入框 + 右侧「发送验证码」
+            var codeRow = new Grid();
+            codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(c.Root, 0);
+            codeRow.Children.Add(c.Root);
+            var send = new TextBlock
             {
-                string mail = e.Text.Trim();
+                Text = "发送验证码", FontSize = 20, Foreground = Theme.Accent,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(14, 0, 0, 16)
+            };
+            send.MouseLeftButtonUp += (s, ev) =>
+            {
+                string mail = e.Value.Trim();
                 if (mail.Length == 0) { _status.Text = "先填邮箱"; return; }
                 _status.Text = "发送中…";
                 Api.AuthPost("sendCode", new Dictionary<string, object> { { "email", mail } }, body =>
@@ -315,95 +464,135 @@ namespace SChat
                     {
                         var d = Json.ParseObject(body);
                         var dev = Json.Str(d, "dev_code");
-                        _status.Text = Json.Str(d, "error") != "" ? Json.Str(d, "error")
-                            : (dev != "" ? "验证码（开发模式）：" + dev : "已发送，请查邮箱");
+                        var err = Json.Str(d, "error");
+                        _status.Foreground = err != "" ? Theme.Danger : Theme.Dim;
+                        _status.Text = err != "" ? err : (dev != "" ? "验证码（开发模式）：" + dev : "已发送，请查邮箱");
                     });
-                }, err => Dispatcher.BeginInvoke(() => _status.Text = "发送失败：" + err));
-            }));
+                }, err2 => Dispatcher.BeginInvoke(() => { _status.Foreground = Theme.Danger; _status.Text = "发送失败：" + err2; }));
+            };
+            Grid.SetColumn(send, 1);
+            codeRow.Children.Add(send);
+            _root.Children.Add(codeRow);
 
-            _root.Children.Add(Ui.Primary("注册", () =>
+            _root.Children.Add(p.Root);
+            _root.Children.Add(p2.Root);
+
+            _root.Children.Add(BigButton("注册并登录", () =>
             {
-                if (u.Text.Trim().Length == 0 || p.Password.Length == 0) { _status.Text = "用户名和密码必填"; return; }
+                if (p.Value != p2.Value) { _status.Foreground = Theme.Danger; _status.Text = "两次密码不一致"; return; }
+                if (u.Value.Trim().Length == 0 || p.Value.Length < 6) { _status.Foreground = Theme.Danger; _status.Text = "用户名必填，密码至少 6 位"; return; }
                 _status.Text = "注册中…";
                 Api.AuthPost("register", new Dictionary<string, object>
                 {
-                    { "username", u.Text.Trim() },
-                    { "email", e.Text.Trim() },
-                    { "password", p.Password },
-                    { "code", c.Text.Trim() }
+                    { "username", u.Value.Trim() },
+                    { "email", e.Value.Trim() },
+                    { "password", p.Value },
+                    { "code", c.Value.Trim() }
                 }, body =>
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
                         var d = Json.ParseObject(body);
                         var err = Json.Str(d, "error");
-                        if (err != "") { _status.Text = err; return; }
-                        _status.Text = "注册成功，请登录";
+                        if (err != "") { _status.Foreground = Theme.Danger; _status.Text = err; return; }
                         ShowLogin();
                     });
-                }, err2 => Dispatcher.BeginInvoke(() => _status.Text = "注册失败：" + err2));
+                }, err2 => Dispatcher.BeginInvoke(() => { _status.Foreground = Theme.Danger; _status.Text = err2; }));
             }));
 
-            _root.Children.Add(Ui.Ghost("返回登录", ShowLogin));
+            var links = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 24, 0, 0) };
+            links.Children.Add(new TextBlock { Text = "已有账号？ ", FontSize = 20, Foreground = Theme.Dim });
+            links.Children.Add(Link("登录", ShowLogin));
+            _root.Children.Add(links);
+
         }
 
-        // ---------- 忘记密码 ----------
+        // ---------- 忘记密码（与安卓 ForgotScreen 逐项对齐）----------
         private void ShowForgot()
         {
             Clear();
             _status.Text = "";
+            Head("找回密码", "填注册时用的邮箱，我们会发一个 6 位验证码过去。");
 
-            _root.Children.Add(Ui.Label("邮箱", Theme.Micro, Theme.Dim, 20));
-            var e = Ui.Input("注册时用的邮箱");
-            _root.Children.Add(e);
+            var e = new MField("邮箱", false);
+            var c = new MField("6 位验证码", false);
+            var p = new MField("新密码（至少 6 位）", true);
+            var p2 = new MField("再输一次新密码", true);
 
-            _root.Children.Add(Ui.Primary("发送验证码", () =>
+            _root.Children.Add(e.Root);
+
+            // 验证码行：输入框 + 右侧「发送验证码」
+            var codeRow = new Grid();
+            codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(c.Root, 0);
+            codeRow.Children.Add(c.Root);
+            var send = new TextBlock
             {
-                if (e.Text.Trim().Length == 0) { _status.Text = "先填邮箱"; return; }
+                Text = "发送验证码", FontSize = 20, Foreground = Theme.Accent,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(14, 0, 0, 16)
+            };
+            send.MouseLeftButtonUp += (s, ev) =>
+            {
+                string mail = e.Value.Trim();
+                if (mail.Length == 0 || mail.IndexOf('@') < 0) { _status.Foreground = Theme.Danger; _status.Text = "请先填写有效邮箱"; return; }
                 _status.Text = "发送中…";
-                Api.AuthPost("forgot", new Dictionary<string, object> { { "email", e.Text.Trim() } }, body =>
+                Api.AuthPost("forgot", new Dictionary<string, object> { { "email", mail } }, body =>
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
                         var d = Json.ParseObject(body);
                         var dev = Json.Str(d, "dev_code");
-                        _status.Text = Json.Str(d, "error") != "" ? Json.Str(d, "error")
-                            : (dev != "" ? "验证码（开发模式）：" + dev : "已发送，请查邮箱");
+                        var err = Json.Str(d, "error");
+                        _status.Foreground = err != "" ? Theme.Danger : Theme.Dim;
+                        _status.Text = err != "" ? err
+                            : (dev != "" ? "开发服务器验证码：" + dev : "验证码已发送，10 分钟内有效");
                     });
-                }, err => Dispatcher.BeginInvoke(() => _status.Text = "发送失败：" + err));
-            }, 56));
+                }, err2 => Dispatcher.BeginInvoke(() => { _status.Foreground = Theme.Danger; _status.Text = "发送失败：" + err2; }));
+            };
+            Grid.SetColumn(send, 1);
+            codeRow.Children.Add(send);
+            _root.Children.Add(codeRow);
 
-            _root.Children.Add(Ui.Label("验证码", Theme.Micro, Theme.Dim, 14));
-            var c = Ui.Input("邮箱收到的 6 位数字");
-            _root.Children.Add(c);
+            _root.Children.Add(p.Root);
+            _root.Children.Add(p2.Root);
 
-            _root.Children.Add(Ui.Label("新密码", Theme.Micro, Theme.Dim, 10));
-            var p = Ui.Secret();
-            _root.Children.Add(p);
-
-            _root.Children.Add(Ui.Primary("重设密码", () =>
+            _root.Children.Add(BigButton("重置密码", () =>
             {
+                string mail = e.Value.Trim();
+                if (mail.Length == 0 || mail.IndexOf('@') < 0) { _status.Foreground = Theme.Danger; _status.Text = "请填写有效邮箱"; return; }
+                if (c.Value.Trim().Length != 6) { _status.Foreground = Theme.Danger; _status.Text = "验证码是 6 位数字"; return; }
+                if (p.Value.Length < 6) { _status.Foreground = Theme.Danger; _status.Text = "新密码至少 6 位"; return; }
+                if (p.Value != p2.Value) { _status.Foreground = Theme.Danger; _status.Text = "两次输入的新密码不一致"; return; }
+
                 _status.Text = "提交中…";
                 Api.AuthPost("reset", new Dictionary<string, object>
                 {
-                    { "email", e.Text.Trim() },
-                    { "code", c.Text.Trim() },
-                    { "password", p.Password }
+                    { "email", mail },
+                    { "code", c.Value.Trim() },
+                    { "password", p.Value }
                 }, body =>
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
                         var d = Json.ParseObject(body);
                         var err = Json.Str(d, "error");
-                        if (err != "") { _status.Text = err; return; }
-                        _status.Text = "密码已重设，请登录";
-                        ShowLogin();
+                        if (err != "") { _status.Foreground = Theme.Danger; _status.Text = err; return; }
+                        // 成功后安卓提示「密码已重置，用新密码登录就行。」并给一个「回登录页」按钮
+                        _status.Foreground = Theme.Success;
+                        _status.Text = "密码已重置，用新密码登录就行。";
+                        ShowLoginWithNotice("密码已重置，用新密码登录就行。");
                     });
-                }, err2 => Dispatcher.BeginInvoke(() => _status.Text = "失败：" + err2));
+                }, err2 => Dispatcher.BeginInvoke(() => { _status.Foreground = Theme.Danger; _status.Text = err2; }));
             }));
 
-            _root.Children.Add(Ui.Ghost("返回登录", ShowLogin));
+            var links = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 24, 0, 0) };
+            links.Children.Add(new TextBlock { Text = "想起密码了？ ", FontSize = 20, Foreground = Theme.Dim });
+            links.Children.Add(Link("登录", ShowLogin));
+            _root.Children.Add(links);
         }
+
     }
 
     // ============================================================
@@ -735,7 +924,7 @@ namespace SChat
                         {
                             Dispatcher.BeginInvoke(() => { input.Text = ""; ReloadFeed(); });
                         }, err => Dispatcher.BeginInvoke(() => _feedStatus.Text = "发布失败：" + err));
-                    }, 56));
+                    }));
                     box.Child = sp;
                     _feedBody.Children.Add(box);
 
@@ -1417,7 +1606,7 @@ namespace SChat
                         catch { }
                     });
                 }, null);
-            }, 56));
+            }));
 
             Content = root;
             Loaded += (s, e) => Preload();
