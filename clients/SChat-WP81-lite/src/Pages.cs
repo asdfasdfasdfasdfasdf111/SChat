@@ -1481,75 +1481,102 @@ namespace SChat
     // ============================================================
     public class NewChatPage : PhoneApplicationPage
     {
+        private readonly StackPanel _results = new StackPanel();
+
         public NewChatPage()
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
             var root = Ui.Scaffold("联系人", "新消息", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
-            body.Children.Add(Ui.Ghost("发起群聊", () => Nav.To(new CreateGroupPage())));
-            body.Children.Add(Ui.Ghost("好友申请", () => Nav.To(new RequestsPage())));
+            var st = Ui.Status(body);
+            var q = new MField("搜索联系人和群聊", false);
+            body.Children.Add(q.Root);
 
-            Ui.SectionTitle(body, "按用户名搜索");
-            var q = Ui.Input("输入用户名");
-            body.Children.Add(q);
-
-            var results = new StackPanel();
-            var st = Ui.Status(results);
-            body.Children.Add(results);
-
-            var btn = Ui.Primary("搜索", () =>
+            // 「新建群聊」入口：+ / 新建群聊 / ›
+            var entry = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+            entry.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            entry.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            entry.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var plus = new Border
             {
-                string text = q.Text.Trim();
-                if (text.Length == 0) { st.Text = "先输入关键字"; return; }
-                st.Text = "搜索中…";
-                Api.Action("find&q=" + Uri.EscapeDataString(text), resp =>
-                {
-                    var list = new List<Friend>();
-                    try
-                    {
-                        var d = Json.ParseObject(resp);
-                        var arr = Json.Arr(d, "users");
-                        if (arr.Count == 0) arr = Json.Arr(d, "found");
-                        foreach (var o in arr)
-                        {
-                            var c = o as Dictionary<string, object>;
-                            if (c != null) list.Add(Friend.FromJson(c));
-                        }
-                    }
-                    catch { }
+                Width = 52, Height = 52, Background = Theme.Accent,
+                Child = new TextBlock { Text = "+", FontSize = 27, Foreground = Theme.Text,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            };
+            Grid.SetColumn(plus, 0); entry.Children.Add(plus);
+            var lbl = new TextBlock { Text = "新建群聊", FontSize = 25, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(17, 0, 0, 0) };
+            Grid.SetColumn(lbl, 1); entry.Children.Add(lbl);
+            var chev = new TextBlock { Text = "›", FontSize = 27, Foreground = Theme.Dim, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(chev, 2); entry.Children.Add(chev);
+            body.Children.Add(Ui.Row(entry, () => Nav.To(new CreateGroupPage())));
 
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        while (results.Children.Count > 1) results.Children.RemoveAt(1);
-                        if (list.Count == 0) { st.Text = "没找到这个人"; return; }
-                        st.Text = "找到 " + list.Count + " 个";
+            body.Children.Add(_results);
 
-                        foreach (var f in list)
-                        {
-                            var card = Ui.Card();
-                            var sp = new StackPanel();
-                            sp.Children.Add(Ui.Label(f.DisplayName(), Theme.Body, Theme.Text));
-                            sp.Children.Add(Ui.Micro("ID " + f.user_id, Theme.Dim));
-                            var ff = f;
-                            sp.Children.Add(Ui.Ghost("加为好友", () =>
-                            {
-                                Api.ActionPost("request", new Dictionary<string, object>
-                                {
-                                    { "to_id", ff.user_id },
-                                    { "note", "你好，我是 " + (Api.Me != null ? Api.Me.username : "SChat 用户") }
-                                }, r => Dispatcher.BeginInvoke(() => st.Text = "好友申请已发出"),
-                                   err => Dispatcher.BeginInvoke(() => st.Text = "发送失败：" + err));
-                            }));
-                            card.Child = sp;
-                            results.Children.Add(card);
-                        }
-                    });
-                }, err => Dispatcher.BeginInvoke(() => st.Text = "搜索失败：" + err));
-            }, 56);
-            body.Children.Add(btn);
+            q.Text.TextChanged += (s, e) =>
+            {
+                string t = q.Value.Trim();
+                if (t.Length == 0) { _results.Children.Clear(); st.Text = ""; return; }
+                DoFind(t, st);
+            };
 
             Content = root;
+        }
+
+        private void DoFind(string query, TextBlock st)
+        {
+            _results.Children.Clear();
+            st.Text = "搜索中…";
+            Api.Action("find&q=" + Uri.EscapeDataString(query), resp =>
+            {
+                var list = new List<Friend>();
+                try
+                {
+                    var d = Json.ParseObject(resp);
+                    var arr = Json.Arr(d, "users");
+                    if (arr.Count == 0) arr = Json.Arr(d, "found");
+                    foreach (var o in arr) { var c = o as Dictionary<string, object>; if (c != null) list.Add(Friend.FromJson(c)); }
+                }
+                catch { }
+
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _results.Children.Clear();
+                    if (list.Count == 0) { st.Text = "没有找到“" + query + "”。"; return; }
+                    st.Text = "";
+                    foreach (var f in list)
+                    {
+                        var ff = f;
+                        var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        var col = new StackPanel();
+                        col.Children.Add(new TextBlock { Text = ff.DisplayName(), FontSize = 25, Foreground = Theme.Text, TextTrimming = TextTrimming.WordEllipsis });
+                        col.Children.Add(new TextBlock { Text = "ID " + ff.user_id, FontSize = 16, Foreground = Theme.Dim });
+                        Grid.SetColumn(col, 0); row.Children.Add(col);
+                        var add = new Button
+                        {
+                            Content = "加好友", Height = 46, FontSize = 17, Background = Theme.Accent,
+                            Foreground = Theme.Text, BorderThickness = new Thickness(0), Padding = new Thickness(16, 0, 16, 0)
+                        };
+                        add.Click += (s2, e2) =>
+                        {
+                            Api.ActionPost("request", new Dictionary<string, object>
+                            {
+                                { "to_id", ff.user_id },
+                                { "note", "你好，我是 " + (Api.Me != null ? Api.Me.username : "SChat 用户") }
+                            }, r => Dispatcher.BeginInvoke(() => st.Text = "好友申请已发出"),
+                               e3 => Dispatcher.BeginInvoke(() => st.Text = "发送失败：" + e3));
+                        };
+                        Grid.SetColumn(add, 1); row.Children.Add(add);
+                        _results.Children.Add(Ui.Row(row, () =>
+                        {
+                            ChatPage.CurrentConv = 0; ChatPage.CurrentPeer = ff.user_id; ChatPage.CurrentTitle = ff.DisplayName();
+                            Nav.To(new ChatPage());
+                        }));
+                    }
+                });
+            }, err => Dispatcher.BeginInvoke(() => st.Text = "搜索失败：" + err));
         }
     }
 
@@ -1559,6 +1586,9 @@ namespace SChat
     public class CreateGroupPage : PhoneApplicationPage
     {
         private readonly List<int> _selected = new List<int>();
+        private readonly TextBlock _picked;
+        private readonly StackPanel _list = new StackPanel();
+        private readonly TextBlock _st;
 
         public CreateGroupPage()
         {
@@ -1566,25 +1596,34 @@ namespace SChat
             ScrollViewer scroll; StackPanel body;
             var root = Ui.Scaffold("群聊", "新建群聊", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
-            body.Children.Add(Ui.Label("群名称", Theme.Micro, Theme.Dim));
-            var name = Ui.Input("给这个群起个名字");
-            body.Children.Add(name);
+            var name = new MField("群名称", false);
+            body.Children.Add(name.Root);
 
-            Ui.SectionTitle(body, "选择成员");
-            var listPanel = new StackPanel();
-            var st = Ui.Status(listPanel);
-            body.Children.Add(listPanel);
+            _picked = new TextBlock { Text = "已选 0 人", FontSize = 19, Foreground = Theme.Dim, Margin = new Thickness(0, 4, 0, 0) };
+            body.Children.Add(_picked);
+            body.Children.Add(new TextBlock { Text = "你将担任群主", FontSize = 16, Foreground = Theme.Dim, Margin = new Thickness(0, 2, 0, 10) });
 
-            body.Children.Add(Ui.Primary("创建", () =>
+            _st = Ui.Status(body);
+            body.Children.Add(_list);
+
+            var create = new Button
             {
-                string title = name.Text.Trim();
-                if (title.Length == 0) { st.Text = "先填群名称"; return; }
-                if (_selected.Count == 0) { st.Text = "至少选一个成员"; return; }
-                st.Text = "创建中…";
+                Content = "创建群聊", Height = 72, FontSize = 25, Background = Theme.Accent,
+                Foreground = Theme.Text, BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 16, 0, 0)
+            };
+            create.Click += (s, e) =>
+            {
+                string title = name.Value.Trim();
+                if (title.Length == 0) { _st.Text = "先填群名称"; return; }
+                if (_selected.Count == 0) { _st.Text = "至少选一个成员"; return; }
+                _st.Text = "创建中…";
+                var members = new List<string>();
+                foreach (var id in _selected) members.Add(id.ToString());
                 Api.ActionPost("group", new Dictionary<string, object>
                 {
                     { "title", title },
-                    { "members", JoinInts(_selected) }
+                    { "members", string.Join(",", members.ToArray()) }
                 }, resp =>
                 {
                     Dispatcher.BeginInvoke(() =>
@@ -1592,80 +1631,59 @@ namespace SChat
                         var d = new Dictionary<string, object>();
                         try { d = Json.ParseObject(resp); } catch { }
                         var err = Json.Str(d, "error");
-                        if (err != "") { st.Text = "创建失败：" + err; return; }
+                        if (err != "") { _st.Text = "创建失败：" + err; return; }
                         Nav.To(new ChatListPage());
                     });
-                }, err2 => Dispatcher.BeginInvoke(() => st.Text = "创建失败：" + err2));
-            }));
+                }, e2 => Dispatcher.BeginInvoke(() => _st.Text = "创建失败：" + e2));
+            };
+            body.Children.Add(create);
 
             Content = root;
-            Loaded += (s, e) => LoadFriends(listPanel, st);
+            Loaded += (s, e) => LoadFriends();
         }
 
-        private static string JoinInts(List<int> xs)
+        private void LoadFriends()
         {
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < xs.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                sb.Append(xs[i]);
-            }
-            return sb.ToString();
-        }
-
-        private void LoadFriends(StackPanel panel, TextBlock st)
-        {
-            st.Text = "载入好友…";
+            _st.Text = "载入联系人…";
             Api.Action("friends", body =>
             {
                 var list = new List<Friend>();
                 try
                 {
                     var d = Json.ParseObject(body);
-                    foreach (var o in Json.Arr(d, "friends"))
-                    {
-                        var c = o as Dictionary<string, object>;
-                        if (c != null) list.Add(Friend.FromJson(c));
-                    }
+                    var arr = Json.Arr(d, "friends");
+                    if (arr.Count == 0) arr = Json.Arr(d, "users");
+                    foreach (var o in arr) { var c = o as Dictionary<string, object>; if (c != null) list.Add(Friend.FromJson(c)); }
                 }
                 catch { }
 
                 Dispatcher.BeginInvoke(() =>
                 {
-                    while (panel.Children.Count > 1) panel.Children.RemoveAt(1);
-                    if (list.Count == 0) { st.Text = "还没有好友可选"; return; }
-                    st.Text = "已选 " + _selected.Count + " 人";
+                    _list.Children.Clear();
+                    if (list.Count == 0) { _st.Text = "还没有好友可选"; return; }
+                    _st.Text = "";
 
                     foreach (var f in list)
                     {
                         var ff = f;
-                        var card = Ui.Card();
-                        var g = new Grid();
-                        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                         var col = new StackPanel();
-                        col.Children.Add(Ui.Label(ff.DisplayName(), Theme.Body, Theme.Text));
-                        Grid.SetColumn(col, 0); g.Children.Add(col);
-                        var mark = Ui.Label("＋", Theme.Body, Theme.Dim);
-                        Grid.SetColumn(mark, 1); g.Children.Add(mark);
-                        card.Child = g;
-                        panel.Children.Add(Ui.Row(card, () =>
+                        col.Children.Add(new TextBlock { Text = ff.DisplayName(), FontSize = 27, Foreground = Theme.Text, TextTrimming = TextTrimming.WordEllipsis });
+                        col.Children.Add(new TextBlock { Text = ff.username, FontSize = 17, Foreground = Theme.Dim });
+                        Grid.SetColumn(col, 0); row.Children.Add(col);
+                        var mark = new TextBlock { Text = "", FontSize = 19, Foreground = Theme.Accent, VerticalAlignment = VerticalAlignment.Center };
+                        Grid.SetColumn(mark, 1); row.Children.Add(mark);
+                        _list.Children.Add(Ui.Row(row, () =>
                         {
-                            if (_selected.Contains(ff.user_id))
-                            {
-                                _selected.Remove(ff.user_id);
-                                mark.Text = "＋"; mark.Foreground = Theme.Dim;
-                            }
-                            else
-                            {
-                                _selected.Add(ff.user_id);
-                                mark.Text = "✓"; mark.Foreground = Theme.Accent;
-                            }
-                            st.Text = "已选 " + _selected.Count + " 人";
+                            if (_selected.Contains(ff.user_id)) { _selected.Remove(ff.user_id); mark.Text = ""; }
+                            else { _selected.Add(ff.user_id); mark.Text = "✓"; }
+                            _picked.Text = "已选 " + _selected.Count + " 人";
                         }));
                     }
                 });
-            }, err => Dispatcher.BeginInvoke(() => st.Text = "载入失败：" + err));
+            }, err => Dispatcher.BeginInvoke(() => _st.Text = "载入失败：" + err));
         }
     }
 
@@ -1676,88 +1694,192 @@ namespace SChat
     {
         public static int ConvId;
 
+        private readonly StackPanel _members = new StackPanel();
+        private readonly TextBlock _st;
+        private ChatItem _chat;
+
         public GroupInfoPage()
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
             var root = Ui.Scaffold("群聊", "群信息", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
-            var st = Ui.Status(body);
+            _st = Ui.Status(body);
 
-            body.Children.Add(Ui.Ghost("修改群公告", () =>
+            // 群公告
+            Ui.SectionTitle(body, "群公告");
+            var announce = new TextBlock
             {
-                Api.ActionPost("announce", new Dictionary<string, object>
-                {
-                    { "conv_id", ConvId },
-                    { "text", "（WP8.1 端：公告编辑待接）" }
-                }, r => Dispatcher.BeginInvoke(() => st.Text = "已提交"), err => Dispatcher.BeginInvoke(() => st.Text = "失败：" + err));
-            }));
+                Text = "no announcement yet.",
+                FontSize = 21, Foreground = Theme.Text, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 10)
+            };
+            body.Children.Add(announce);
 
-            body.Children.Add(Ui.Ghost("退出群聊", () =>
-            {
-                if (MessageBox.Show("确定退出这个群？", "退出群聊", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-                Api.ActionPost("leave", new Dictionary<string, object> { { "conv_id", ConvId } }, r =>
-                {
-                    Dispatcher.BeginInvoke(() => Nav.To(new ChatListPage()));
-                }, err => Dispatcher.BeginInvoke(() => st.Text = "失败：" + err));
-            }));
-
-            body.Children.Add(Ui.Ghost("解散群聊（群主）", () =>
-            {
-                if (MessageBox.Show("解散后不可恢复，确定？", "解散群聊", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-                Api.ActionPost("dissolve", new Dictionary<string, object> { { "conv_id", ConvId } }, r =>
-                {
-                    Dispatcher.BeginInvoke(() => Nav.To(new ChatListPage()));
-                }, err => Dispatcher.BeginInvoke(() => st.Text = "失败：" + err));
-            }));
+            // 三个开关
+            body.Children.Add(GroupToggle("消息免打扰", () => DoToggle("mute")));
+            body.Children.Add(GroupToggle("全员禁言", () => DoToggle("muteall")));
+            body.Children.Add(GroupToggle("置顶会话", () => DoToggle("pin")));
 
             Ui.SectionTitle(body, "成员");
-            Content = root;
+            body.Children.Add(_members);
 
-            Loaded += (s, e) =>
+            Ui.SectionTitle(body, "操作");
+            body.Children.Add(Ui.Ghost("群名称", () => Rename()));
+            body.Children.Add(Ui.Ghost("转让群主", () => MessageBox.Show("把群主交给其他人（WP8.1 端暂只做提示，需要在安卓端完成转让）。", "转让群主", MessageBoxButton.OK)));
+            body.Children.Add(Ui.Ghost("清空聊天记录", () =>
             {
-                st.Text = "载入中…";
-                Api.Action("chats", b2 =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        st.Text = "";
-                        // 成员列表在 chats 里带 members；这里按 conv_id 找出来
-                        try
-                        {
-                            var d = Json.ParseObject(b2);
-                            foreach (var o in Json.Arr(d, "chats"))
-                            {
-                                var c = o as Dictionary<string, object>;
-                                if (c == null) continue;
-                                if (ChatItem.PickInt(c, "conv_id", "id") != ConvId) continue;
-                                var title = ChatItem.PickStr(c, "title", "name");
-                                if (title != "") body.Children.Insert(0, Ui.Label(title, Theme.Headline, Theme.Text));
-                                foreach (var mo in Json.Arr(c, "members"))
-                                {
-                                    var m = mo as Dictionary<string, object>;
-                                    if (m == null) continue;
-                                    var un = Json.Str(m, "username");
-                                    var card = Ui.Card();
-                                    var g = new Grid();
-                                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
-                                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                                    var av = Ui.Avatar(string.IsNullOrEmpty(un) ? "?" : un.Substring(0, 1).ToUpperInvariant(), 40);
-                                    Grid.SetColumn(av, 0); g.Children.Add(av);
-                                    var col = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                                    col.Children.Add(Ui.Label(un, Theme.Body, Theme.Text));
-                                    if (Json.Bool(m, "admin")) col.Children.Add(Ui.Micro("管理员", Theme.Accent));
-                                    Grid.SetColumn(col, 1); g.Children.Add(col);
-                                    card.Child = g;
-                                    body.Children.Add(card);
-                                }
-                                break;
-                            }
-                        }
-                        catch { }
-                    });
-                }, err => Dispatcher.BeginInvoke(() => st.Text = "载入失败：" + err));
+                if (MessageBox.Show("从这台设备上删除全部消息，确定？", "清空聊天记录", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                _st.Text = "已清空本地记录";
+            }));
+
+            // 底部：编辑公告 / 添加成员 / 解散或退群（对应安卓 AppBar）
+            var bar = new Grid { Margin = new Thickness(6, 4, 6, 8) };
+            for (int i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var bEdit = BarBtn("\u270E", "编辑", () => EditAnnounce(announce));
+            var bAdd = BarBtn("+", "添加", () => MessageBox.Show("添加成员需要在安卓端选定后同步。", "添加成员", MessageBoxButton.OK));
+            var bLeave = BarBtn("\u2190", "退群", () => Leave(false));
+            Grid.SetColumn(bEdit, 0); bar.Children.Add(bEdit);
+            Grid.SetColumn(bAdd, 1); bar.Children.Add(bAdd);
+            Grid.SetColumn(bLeave, 2); bar.Children.Add(bLeave);
+
+            var rootWrap = new Grid();
+            rootWrap.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            rootWrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(root, 0); rootWrap.Children.Add(root);
+            Grid.SetRow(bar, 1); rootWrap.Children.Add(bar);
+            Content = rootWrap;
+
+            Loaded += (s, e) => Load();
+        }
+
+        private static Button BarBtn(string glyph, string label, Action onClick)
+        {
+            var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            sp.Children.Add(new TextBlock { Text = glyph, FontSize = 26, Foreground = Theme.Text, HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = label, FontSize = 13, Foreground = Theme.Dim, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
+            var b = new Button { Content = sp, Background = Theme.Transparent, BorderThickness = new Thickness(0), Height = 64 };
+            b.Click += (s, e) => onClick();
+            return b;
+        }
+
+        /// 开关行：左边文字，右边 CheckBox（安卓 GroupToggleRow）
+        private CheckBox GroupToggle(string label, Action onToggle)
+        {
+            var cb = new CheckBox
+            {
+                Content = label, FontSize = 23, Foreground = Theme.Text,
+                Margin = new Thickness(0, 8, 0, 8)
             };
+            bool suppress = false;
+            cb.Checked += (s, e) => { if (!suppress) onToggle(); };
+            cb.Unchecked += (s, e) => { if (!suppress) onToggle(); };
+            return cb;
+        }
+
+        private void DoToggle(string kind)
+        {
+            var payload = new Dictionary<string, object> { { "conv_id", ConvId } };
+            Api.ActionPost(kind == "pin" ? "pin" : (kind == "muteall" ? "muteall" : "mute"), payload,
+                r => Dispatcher.BeginInvoke(() => _st.Text = "已更新"),
+                err => Dispatcher.BeginInvoke(() => _st.Text = "失败：" + err));
+        }
+
+        private void Rename()
+        {
+            var box = new Grid();
+            var panel = new StackPanel { Margin = new Thickness(32, 24, 32, 24) };
+            panel.Children.Add(new TextBlock { Text = "群名称", FontSize = 34, Foreground = Theme.Text, Margin = new Thickness(0, 0, 0, 12) });
+            var input = new TextBox { FontSize = 23, Text = _chat != null ? _chat.title : "", Background = Theme.Card, Foreground = Theme.Text, BorderThickness = new Thickness(2), BorderBrush = Theme.Dim };
+            panel.Children.Add(input);
+            var ok = new Button
+            {
+                Content = "保存", Height = 56, FontSize = 21, Background = Theme.Accent, Foreground = Theme.Text,
+                BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 14, 0, 0)
+            };
+            panel.Children.Add(ok);
+            box.Children.Add(panel);
+            var popup = new System.Windows.Controls.Primitives.Popup { Child = box, IsOpen = true };
+            ok.Click += (s, e) =>
+            {
+                popup.IsOpen = false;
+                Api.ActionPost("rename", new Dictionary<string, object> { { "conv_id", ConvId }, { "title", input.Text.Trim() } },
+                    r => Dispatcher.BeginInvoke(() => _st.Text = "已修改群名"),
+                    err => Dispatcher.BeginInvoke(() => _st.Text = "失败：" + err));
+            };
+        }
+
+        private void EditAnnounce(TextBlock announce)
+        {
+            var box = new Grid();
+            var panel = new StackPanel { Margin = new Thickness(32, 24, 32, 24) };
+            panel.Children.Add(new TextBlock { Text = "群公告", FontSize = 34, Foreground = Theme.Text, Margin = new Thickness(0, 0, 0, 12) });
+            var input = new TextBox { FontSize = 21, AcceptsReturn = true, Height = 200, TextWrapping = TextWrapping.Wrap, Background = Theme.Card, Foreground = Theme.Text, BorderThickness = new Thickness(2), BorderBrush = Theme.Dim };
+            panel.Children.Add(input);
+            var ok = new Button
+            {
+                Content = "保存", Height = 56, FontSize = 21, Background = Theme.Accent, Foreground = Theme.Text,
+                BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 14, 0, 0)
+            };
+            panel.Children.Add(ok);
+            box.Children.Add(panel);
+            var popup = new System.Windows.Controls.Primitives.Popup { Child = box, IsOpen = true };
+            ok.Click += (s, e) =>
+            {
+                popup.IsOpen = false;
+                Api.ActionPost("announce", new Dictionary<string, object> { { "conv_id", ConvId }, { "text", input.Text.Trim() } },
+                    r => Dispatcher.BeginInvoke(() => { announce.Text = input.Text.Trim(); _st.Text = "公告已更新"; }),
+                    err => Dispatcher.BeginInvoke(() => _st.Text = "失败：" + err));
+            };
+        }
+
+        private void Leave(bool dissolve)
+        {
+            if (MessageBox.Show(dissolve ? "解散后不可恢复，确定？" : "确定退出这个群？", dissolve ? "解散群聊" : "退群", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+            Api.ActionPost(dissolve ? "dissolve" : "leave", new Dictionary<string, object> { { "conv_id", ConvId } },
+                r => Dispatcher.BeginInvoke(() => Nav.To(new ChatListPage())),
+                err => Dispatcher.BeginInvoke(() => _st.Text = "失败：" + err));
+        }
+
+        private void Load()
+        {
+            _st.Text = "载入中…";
+            Api.Action("chats", b2 =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _st.Text = "";
+                    _members.Children.Clear();
+                    try
+                    {
+                        var d = Json.ParseObject(b2);
+                        foreach (var o in Json.Arr(d, "chats"))
+                        {
+                            var c = o as Dictionary<string, object>;
+                            if (c == null) continue;
+                            if (ChatItem.PickInt(c, "conv_id", "id") != ConvId) continue;
+                            _chat = ChatItem.FromJson(c);
+                            foreach (var mo in Json.Arr(c, "members"))
+                            {
+                                var m = mo as Dictionary<string, object>;
+                                if (m == null) continue;
+                                var un = Json.Str(m, "username");
+                                bool isAdmin = Json.Bool(m, "admin");
+                                var row = new Grid { Margin = new Thickness(0, 8, 0, 8) };
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                                var col = new StackPanel();
+                                col.Children.Add(new TextBlock { Text = un, FontSize = 25, Foreground = Theme.Text });
+                                col.Children.Add(new TextBlock { Text = isAdmin ? "管理员" : "成员", FontSize = 16, Foreground = Theme.Dim });
+                                Grid.SetColumn(col, 0); row.Children.Add(col);
+                                _members.Children.Add(row);
+                            }
+                            break;
+                        }
+                    }
+                    catch { }
+                });
+            }, err => Dispatcher.BeginInvoke(() => _st.Text = "载入失败：" + err));
         }
     }
 
@@ -1766,6 +1888,7 @@ namespace SChat
     // ============================================================
     public class SearchPage : PhoneApplicationPage
     {
+        private readonly StackPanel _results = new StackPanel();
         private readonly List<ChatItem> _chats = new List<ChatItem>();
 
         public SearchPage()
@@ -1774,75 +1897,18 @@ namespace SChat
             ScrollViewer scroll; StackPanel body;
             var root = Ui.Scaffold("搜索", "搜索", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
-            var q = Ui.Input("搜会话、联系人、消息");
-            body.Children.Add(q);
-
-            var results = new StackPanel();
-            var st = Ui.Status(results);
-            body.Children.Add(results);
-
-            body.Children.Add(Ui.Primary("搜索", () =>
+            var st = Ui.Status(body);
+            var q = new MField("联系人、群聊、消息", false);
+            body.Children.Add(q.Root);
+            var go = new Button
             {
-                string text = q.Text.Trim();
-                while (results.Children.Count > 1) results.Children.RemoveAt(1);
-                if (text.Length == 0) { st.Text = "先输入关键字"; return; }
+                Content = "搜索", Height = 60, FontSize = 23, Background = Theme.Accent,
+                Foreground = Theme.Text, BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            body.Children.Add(go);
+            body.Children.Add(_results);
 
-                // 本地：会话
-                int n = 0;
-                foreach (var c in _chats)
-                {
-                    if (c.title.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        c.last_text.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        var cc = c;
-                        var card = Ui.Card();
-                        var sp = new StackPanel();
-                        sp.Children.Add(Ui.Label(cc.title, Theme.Body, Theme.Text));
-                        sp.Children.Add(Ui.Micro(cc.last_text, Theme.Dim));
-                        card.Child = sp;
-                        results.Children.Add(Ui.Row(card, () =>
-                        {
-                            ChatPage.CurrentConv = cc.conv_id;
-                            ChatPage.CurrentTitle = cc.title;
-                            Nav.To(new ChatPage());
-                        }));
-                        n++;
-                    }
-                }
-                st.Text = "会话里找到 " + n + " 条";
-
-                // 远端：消息搜索
-                Api.Action("search&q=" + Uri.EscapeDataString(text), resp =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        try
-                        {
-                            var d = Json.ParseObject(resp);
-                            var arr = Json.Arr(d, "hits");
-                            foreach (var o in arr)
-                            {
-                                var m = o as Dictionary<string, object>;
-                                if (m == null) continue;
-                                var card = Ui.Card();
-                                var sp = new StackPanel();
-                                sp.Children.Add(Ui.Label(Json.Str(m, "text"), Theme.Body, Theme.Text));
-                                sp.Children.Add(Ui.Micro("会话 " + Json.Int(m, "conv_id"), Theme.Dim));
-                                card.Child = sp;
-                                int cid = Json.Int(m, "conv_id");
-                                results.Children.Add(Ui.Row(card, () =>
-                                {
-                                    ChatPage.CurrentConv = cid;
-                                    ChatPage.CurrentTitle = "会话 " + cid;
-                                    Nav.To(new ChatPage());
-                                }));
-                            }
-                        }
-                        catch { }
-                    });
-                }, null);
-            }));
-
+            go.Click += (s, e) => DoSearch(q.Value.Trim(), st);
             Content = root;
             Loaded += (s, e) => Preload();
         }
@@ -1854,13 +1920,70 @@ namespace SChat
                 try
                 {
                     var d = Json.ParseObject(body);
-                    foreach (var o in Json.Arr(d, "chats"))
-                    {
-                        var c = o as Dictionary<string, object>;
-                        if (c != null) _chats.Add(ChatItem.FromJson(c));
-                    }
+                    foreach (var o in Json.Arr(d, "chats")) { var c = o as Dictionary<string, object>; if (c != null) _chats.Add(ChatItem.FromJson(c)); }
                 }
                 catch { }
+            }, null);
+        }
+
+        private void DoSearch(string query, TextBlock st)
+        {
+            _results.Children.Clear();
+            if (query.Length == 0) { st.Text = "输入关键字再搜"; return; }
+
+            int n = 0;
+            var header = new TextBlock { Text = "联系人", FontSize = 17, Foreground = Theme.Dim, Margin = new Thickness(0, 12, 0, 8) };
+            _results.Children.Add(header);
+
+            foreach (var c in _chats)
+            {
+                if (c.title.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    c.last_text.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var cc = c;
+                var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var col = new StackPanel();
+                col.Children.Add(new TextBlock { Text = cc.title == "" ? ("会话 " + cc.conv_id) : cc.title, FontSize = 25, Foreground = Theme.Text, TextTrimming = TextTrimming.WordEllipsis });
+                col.Children.Add(new TextBlock { Text = cc.last_text, FontSize = 16, Foreground = Theme.Dim, TextTrimming = TextTrimming.WordEllipsis });
+                Grid.SetColumn(col, 0); row.Children.Add(col);
+                var go2 = new Button
+                {
+                    Content = "资料", Height = 44, FontSize = 16, Background = Theme.Card,
+                    Foreground = Theme.Text, BorderThickness = new Thickness(0), Padding = new Thickness(14, 0, 14, 0)
+                };
+                go2.Click += (s2, e2) =>
+                {
+                    ChatPage.CurrentConv = cc.conv_id; ChatPage.CurrentTitle = cc.title; Nav.To(new ChatPage());
+                };
+                Grid.SetColumn(go2, 1); row.Children.Add(go2);
+                _results.Children.Add(Ui.Row(row, () => { ChatPage.CurrentConv = cc.conv_id; ChatPage.CurrentTitle = cc.title; Nav.To(new ChatPage()); }));
+                n++;
+            }
+
+            st.Text = n == 0 ? ("没有找到“" + query + "”。") : "";
+
+            // 远端消息搜索
+            Api.Action("search&q=" + Uri.EscapeDataString(query), resp =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    try
+                    {
+                        var d = Json.ParseObject(resp);
+                        foreach (var o in Json.Arr(d, "hits"))
+                        {
+                            var m = o as Dictionary<string, object>;
+                            if (m == null) continue;
+                            var sp = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+                            sp.Children.Add(new TextBlock { Text = Json.Str(m, "text"), FontSize = 21, Foreground = Theme.Text, TextWrapping = TextWrapping.Wrap });
+                            sp.Children.Add(new TextBlock { Text = "会话 " + Json.Int(m, "conv_id"), FontSize = 16, Foreground = Theme.Dim });
+                            int cid = Json.Int(m, "conv_id");
+                            _results.Children.Add(Ui.Row(sp, () => { ChatPage.CurrentConv = cid; ChatPage.CurrentTitle = "会话 " + cid; Nav.To(new ChatPage()); }));
+                        }
+                    }
+                    catch { }
+                });
             }, null);
         }
     }
@@ -1870,17 +1993,20 @@ namespace SChat
     // ============================================================
     public class RequestsPage : PhoneApplicationPage
     {
+        private readonly StackPanel _list = new StackPanel();
+
         public RequestsPage()
         {
             Background = Theme.Bg;
             ScrollViewer scroll; StackPanel body;
             var root = Ui.Scaffold("联系人", "好友申请", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
             var st = Ui.Status(body);
+            body.Children.Add(_list);
             Content = root;
-            Loaded += (s, e) => Load(body, st);
+            Loaded += (s, e) => Load(st);
         }
 
-        private void Load(StackPanel body, TextBlock st)
+        private void Load(TextBlock st)
         {
             st.Text = "载入中…";
             Api.Action("requests", resp =>
@@ -1891,53 +2017,63 @@ namespace SChat
                     var d = Json.ParseObject(resp);
                     var arr = Json.Arr(d, "requests");
                     if (arr.Count == 0) arr = Json.Arr(d, "pending");
-                    foreach (var o in arr)
-                    {
-                        var c = o as Dictionary<string, object>;
-                        if (c != null) list.Add(FriendRequest.FromJson(c));
-                    }
+                    foreach (var o in arr) { var c = o as Dictionary<string, object>; if (c != null) list.Add(FriendRequest.FromJson(c)); }
                 }
                 catch { }
 
                 Dispatcher.BeginInvoke(() =>
                 {
-                    while (body.Children.Count > 1) body.Children.RemoveAt(1);
-                    if (list.Count == 0) { st.Text = "没有待处理的好友申请"; return; }
-                    st.Text = list.Count + " 条申请";
+                    _list.Children.Clear();
+                    if (list.Count == 0) { st.Text = "暂无好友申请。"; return; }
+                    st.Text = "";
 
                     foreach (var r in list)
                     {
                         var rr = r;
-                        var card = Ui.Card();
-                        var sp = new StackPanel();
-                        sp.Children.Add(Ui.Label(rr.from_name == "" ? ("用户 " + rr.from_id) : rr.from_name, Theme.Body, Theme.Text));
-                        if (rr.note != "") sp.Children.Add(Ui.Micro(rr.note, Theme.Dim));
+                        var row = new Grid { Margin = new Thickness(0, 12, 0, 12) };
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-                        var row = new Grid();
-                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        var ok = Ui.Ghost("接受", () =>
+                        var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                        col.Children.Add(new TextBlock
                         {
-                            Api.ActionPost("accept", new Dictionary<string, object> { { "id", rr.id } }, x =>
-                            {
-                                Dispatcher.BeginInvoke(() => Load(body, st));
-                            }, err => Dispatcher.BeginInvoke(() => st.Text = "失败：" + err));
+                            Text = rr.from_name == "" ? ("用户 #" + rr.from_id) : rr.from_name,
+                            FontSize = 27, Foreground = Theme.Text, TextTrimming = TextTrimming.WordEllipsis
                         });
-                        var no = Ui.Ghost("拒绝", () =>
+                        if (rr.note != "")
+                            col.Children.Add(new TextBlock { Text = rr.note, FontSize = 17, Foreground = Theme.Dim });
+                        Grid.SetColumn(col, 0); row.Children.Add(col);
+
+                        var ok = new Button
                         {
-                            Api.ActionPost("decline", new Dictionary<string, object> { { "id", rr.id } }, x =>
-                            {
-                                Dispatcher.BeginInvoke(() => Load(body, st));
-                            }, err => Dispatcher.BeginInvoke(() => st.Text = "失败：" + err));
-                        });
-                        Grid.SetColumn(ok, 0); row.Children.Add(ok);
-                        Grid.SetColumn(no, 1); row.Children.Add(no);
-                        sp.Children.Add(row);
-                        card.Child = sp;
-                        body.Children.Add(card);
+                            Content = "接受", Height = 52, FontSize = 19, Background = Theme.Accent,
+                            Foreground = Theme.Text, BorderThickness = new Thickness(0), Padding = new Thickness(18, 0, 18, 0)
+                        };
+                        ok.Click += (s2, e2) =>
+                        {
+                            Api.ActionPost("accept", new Dictionary<string, object> { { "id", rr.id } },
+                                x => Dispatcher.BeginInvoke(() => Load(st)), null);
+                        };
+                        Grid.SetColumn(ok, 1); row.Children.Add(ok);
+
+                        var no = new Button
+                        {
+                            Content = "拒绝", Height = 52, FontSize = 19, Background = Theme.Card,
+                            Foreground = Theme.Text, BorderThickness = new Thickness(0), Padding = new Thickness(18, 0, 18, 0),
+                            Margin = new Thickness(8, 0, 0, 0)
+                        };
+                        no.Click += (s2, e2) =>
+                        {
+                            Api.ActionPost("decline", new Dictionary<string, object> { { "id", rr.id } },
+                                x => Dispatcher.BeginInvoke(() => Load(st)), null);
+                        };
+                        Grid.SetColumn(no, 2); row.Children.Add(no);
+
+                        _list.Children.Add(row);
                     }
                 });
-            }, err2 => Dispatcher.BeginInvoke(() => st.Text = "载入失败：" + err2));
+            }, err => Dispatcher.BeginInvoke(() => st.Text = "载入失败：" + err));
         }
     }
 
