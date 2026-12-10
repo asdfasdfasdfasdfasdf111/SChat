@@ -686,6 +686,8 @@ async function handleApi(req, res, url) {
   // 登录与迁移都发生在「还没有 session token」的时刻，所以必须排在 token 校验之前。
   if (action === 'auth_login') return handleAuthLogin(req, res, url, body)
   if (action === 'auth_migrate') return handleAuthMigrate(req, res, url, body)
+  // 明文口令那条路（APK / 网页注册找回）：login / auth_lookup / register / sendCode / forgot / reset
+  if (AUTH_ACTIONS.has(action.toLowerCase())) return handleAuthCompat(req, res, url, body)
 
   const token = pickToken(req, url.searchParams, body)
   if (!token) return json(res, 200, { error: '请先登录', action })
@@ -793,6 +795,334 @@ async function handleAuthMigrate(req, res, url, body) {
   }
 }
 
+// ---------------------------------------------------------------- 登录 / 验证码
+//
+// 老客户端打的是 /backend/auth.php?action=login|register|sendCode|forgot|reset，
+// 参数是**明文密码**（HPlus.kt:88-133）。所以这一层既要照旧形状回话，
+// 又要把明文交给库里的 schat_verify / crypt() 去比对，不能自己拿哈希硬碰。
+
+const MAIL_DRIVER = (process.env.SCHAT_MAIL_DRIVER || 'log').toLowerCase()
+const MAIL_KEY = process.env.SCHAT_MAIL_KEY || ''
+const MAIL_FROM = process.env.SCHAT_MAIL_FROM || 'SChat <no-reply@schat.local>'
+const MAIL_URL = process.env.SCHAT_MAIL_URL || ''
+const MAIL_SECRET = process.env.SCHAT_MAIL_SECRET || ''
+// Brevo（Sendinblue）HTTPS API —— 与老站 backend/mailer.php 用的是同一家
+const MAIL_BREVO_KEY = process.env.SCHAT_MAIL_BREVO_KEY || ''
+const MAIL_FROM_NAME = process.env.SCHAT_MAIL_FROM_NAME || 'SChat'
+const MAIL_FROM_EMAIL = process.env.SCHAT_MAIL_FROM_EMAIL || ''
+const MAIL_DEV = process.env.SCHAT_MAIL_DEV === '1'
+// 老站/老论坛的登录校验端点：新站没有的账号去那里问一次。
+// 约定返回 {user:{id,username,...}} 或 {id,username,...}，别的格式一律当失败。
+const OLD_AUTH_URL = process.env.SCHAT_OLD_AUTH_URL || ''
+const OLD_AUTH_MODE = (process.env.SCHAT_OLD_AUTH_MODE || 'json').toLowerCase()
+
+const AUTH_ACTIONS = new Set(['login', 'auth_lookup', 'register', 'sendcode', 'forgot', 'reset'])
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+const sha256hex = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex')
+const sixDigits = () => String(crypto.randomInt(100000, 1000000))
+
+/** POST JSON 到外部服务，返回 { status, text }；不跟重定向。 */
+function httpsPostJson(target, payload, headers = {}, timeout = 15000) {
+  const body = JSON.stringify(payload)
+  const opts = {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'content-length': Buffer.byteLength(body),
+      'user-agent': UA,
+      ...headers,
+    },
+    timeout,
+  }
+  return new Promise((resolve, reject) => {
+    const req = https.request(target, opts, (r) => {
+      const chunks = []
+      r.on('data', (c) => chunks.push(c))
+      r.on('end', () =>
+        resolve({ status: r.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') })
+      )
+    })
+    req.on('timeout', () => req.destroy(new Error('外部请求超时')))
+    req.on('error', reject)
+    req.write(body)
+    req.end()
+  })
+}
+
+/** 表单模式：老 PHP 只认 $_POST。 */
+function httpsPostForm(target, fields, headers = {}, timeout = 15000) {
+  const body = new URLSearchParams(fields).toString()
+  const opts = {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      'content-length': Buffer.byteLength(body),
+      'user-agent': UA,
+      ...headers,
+    },
+    timeout,
+  }
+  return new Promise((resolve, reject) => {
+    const req = https.request(target, opts, (r) => {
+      const chunks = []
+      r.on('data', (c) => chunks.push(c))
+      r.on('end', () =>
+        resolve({ status: r.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') })
+      )
+    })
+    req.on('timeout', () => req.destroy(new Error('外部请求超时')))
+    req.on('error', reject)
+    req.write(body)
+    req.end()
+  })
+}
+
+/** 调 RPC 并解析成 JS 值（对象或标量，pass_hash_new 回的就是一个字符串）；失败返回 null。 */
+async function rpcJson(fn, args) {
+  try {
+    const text = await callUpstreamPost(fn, args || {})
+    const obj = JSON.parse(text)
+    return obj === undefined ? null : obj
+  } catch (e) {
+    console.error('[schat] rpc ' + fn + ' 失败：' + e.message)
+    return null
+  }
+}
+
+async function sendMail(to, subject, text) {
+  // Brevo：POST https://api.brevo.com/v3/smtp/email，头带 api-key。
+  // 形状照抄老站 mailer.php 的 brevo_send()，只是换成 node 的 fetch。
+  if (MAIL_DRIVER === 'brevo') {
+    if (!MAIL_BREVO_KEY) throw new Error('未配置 SCHAT_MAIL_BREVO_KEY')
+    const senderEmail = MAIL_FROM_EMAIL || MAIL_FROM.replace(/^.*<|>.*$/g, '').trim()
+    const r = await httpsPostJson(
+      'https://api.brevo.com/v3/smtp/email',
+      {
+        sender: { name: MAIL_FROM_NAME, email: senderEmail },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+      },
+      { 'api-key': MAIL_BREVO_KEY }
+    )
+    if (r.status < 200 || r.status >= 300) throw new Error('brevo ' + r.status + ' ' + String(r.text || '').slice(0, 160))
+    return
+  }
+  if (MAIL_DRIVER === 'resend') {
+    if (!MAIL_KEY) throw new Error('未配置 SCHAT_MAIL_KEY')
+    const r = await httpsPostJson(
+      'https://api.resend.com/emails',
+      { from: MAIL_FROM, to: [to], subject, text },
+      { authorization: 'Bearer ' + MAIL_KEY }
+    )
+    if (r.status < 200 || r.status >= 300) throw new Error('resend ' + r.status + ' ' + r.text.slice(0, 120))
+    return
+  }
+  if (MAIL_DRIVER === 'http') {
+    if (!MAIL_URL) throw new Error('未配置 SCHAT_MAIL_URL')
+    const r = await httpsPostJson(
+      MAIL_URL,
+      { to, subject, text },
+      MAIL_SECRET ? { 'x-schat-mail-key': MAIL_SECRET } : {}
+    )
+    if (r.status < 200 || r.status >= 300) throw new Error('mail http ' + r.status)
+    return
+  }
+  // log：不发信，只打日志（本地/灰度用；dev_code 由 SCHAT_MAIL_DEV=1 决定是否回给客户端）
+  console.log('[schat] mail(log) -> ' + to + ' | ' + subject + '\n' + text)
+}
+
+/** 用明文换会话：库里比对 + 发 token + 回写 cookie。 */
+async function mintSession(res, login, pass, extra) {
+  const r = await rpcJson('auth_token', { username: login, pass_hash: pass })
+  if (!r || !r.ok) return null
+  res.setHeader(
+    'set-cookie',
+    'schat_token=' + r.token + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax'
+  )
+  return { token: r.token, user_id: r.user_id, ...(extra || {}) }
+}
+
+/** 去老站问一次账号。回来的是老站的 user_id，正好当 auth_migrate 的 old_uid。 */
+async function lookupOld(login, pass) {
+  if (!OLD_AUTH_URL) return null
+  try {
+    const r =
+      OLD_AUTH_MODE === 'form'
+        ? await httpsPostForm(OLD_AUTH_URL, { action: 'login', login, password: pass })
+        : await httpsPostJson(OLD_AUTH_URL, { action: 'login', login, password: pass })
+    if (r.status < 200 || r.status >= 300) return null
+    const j = JSON.parse(r.text)
+    if (j && j.error) return null
+    const u = (j && j.user) || j
+    const id = Number(u && (u.id ?? u.uid))
+    const username = String((u && (u.username || u.name)) || '')
+    if (!Number.isFinite(id) || id <= 0 || !username) return null
+    return { old_uid: Math.trunc(id), username, avatar: String(u.avatar || ''), email: String(u.email || '') }
+  } catch (e) {
+    console.error('[schat] 老站校验失败：' + e.message)
+    return null
+  }
+}
+
+/**
+ * 登录：本地优先，本地没有再去老站认领（认领 = auth_migrate，顺手把密码哈希成 bcrypt 存下来）。
+ * 返回 {ok:true,user,token,migrated} 或 {ok:false,error}。
+ */
+async function loginFlow(res, login, pass) {
+  const local = await rpcJson('auth_lookup', { login, pass })
+  if (local && local.ok && local.user) {
+    const s = await mintSession(res, login, pass)
+    if (!s) return { ok: false, error: '登录失败' }
+    return { ok: true, user: local.user, token: s.token, migrated: false }
+  }
+
+  const old = await lookupOld(login, pass)
+  if (!old) {
+    // 不区分「本地没有」和「老站说密码错」—— 两句话不一样就等于给了枚举用户名的接口
+    return { ok: false, error: '账号或密码不对' }
+  }
+
+  const hashed = await rpcJson('pass_hash_new', { p_plain: pass })
+  const prof = { pass_hash: typeof hashed === 'string' ? hashed : '', avatar: old.avatar, email: old.email }
+  const m = await rpcJson('auth_migrate', { username: old.username, old_uid: old.old_uid, profile: prof })
+  if (!m || m.error) return { ok: false, error: '账号迁移失败' }
+
+  const s = await mintSession(res, old.username, pass)
+  if (!s) return { ok: false, error: '登录失败' }
+
+  return {
+    ok: true,
+    user: { id: m.new_id ?? m.id, username: old.username },
+    token: s.token,
+    migrated: true,
+  }
+}
+
+/** 发验证码：写库 + 发信。scene = register | reset。 */
+async function issueCode(res, scene, email) {
+  const addr = String(email || '').trim().toLowerCase()
+  if (!EMAIL_RE.test(addr)) return { ok: false, error: '邮箱格式不对' }
+
+  const code = sixDigits()
+  const r = await rpcJson('code_issue', { p_addr: addr, p_scene: scene, p_hash: sha256hex(code), p_ttl: 600 })
+  if (!r) return { ok: false, error: '服务暂不可用' }
+  if (r.error === 'too_frequent') return { ok: false, error: '发送太频繁，请 1 分钟后再试' }
+  if (r.error) return { ok: false, error: '发送失败' }
+
+  const subject = 'SChat 验证码'
+  const text =
+    '你在 SChat 的验证码是：' + code + '\n' +
+    '10 分钟内有效，请勿泄露给他人。\n\n' +
+    '如果不是你本人操作，忽略这封邮件即可。'
+  try {
+    await sendMail(addr, subject, text)
+  } catch (e) {
+    console.error('[schat] 发信失败：' + e.message)
+    // 发信失败不把码废掉：修好通道后同一个码还能用；客户端这次拿不到就重发。
+    return { ok: false, error: '邮件发送失败，请稍后再试' }
+  }
+  return { ok: true, message: '验证码已发送（10 分钟内有效）。', dev_code: MAIL_DEV ? code : '' }
+}
+
+/**
+ * /backend/auth.php 与 /api?action=login… 共用。保持老站的响应形状：
+ *   {user:{id,username,...}} / {error} / {message, dev_code}
+ */
+async function handleAuthCompat(req, res, url, body) {
+  const action = String(url.searchParams.get('action') || body.action || '').trim().toLowerCase()
+  const q = (k) => {
+    const v = url.searchParams.get(k)
+    if (v !== null) return v
+    return body[k] !== undefined && body[k] !== null ? String(body[k]) : ''
+  }
+
+  if (action === 'login' || action === 'auth_lookup') {
+    const login = (q('login') || q('username') || '').trim()
+    const pass = q('password') || q('pass') || ''
+    if (!login || !pass) return json(res, 200, { error: '请填写账号和密码' })
+    const r = await loginFlow(res, login, pass)
+    if (!r.ok) return json(res, 200, { error: r.error })
+    if (action === 'auth_lookup') {
+      return json(res, 200, { ok: true, user: r.user, migrated: r.migrated, token: r.token })
+    }
+    return json(res, 200, {
+      user: { id: r.user.id, username: r.user.username, avatar: '', bio: '' },
+      token: r.token,
+      migrated: r.migrated,
+    })
+  }
+
+  if (action === 'sendcode' || action === 'register_code') {
+    const r = await issueCode(res, 'register', q('email'))
+    if (!r.ok) return json(res, 200, { error: r.error })
+    return json(res, 200, { message: r.message, dev_code: r.dev_code })
+  }
+
+  if (action === 'forgot' || action === 'reset_code') {
+    const email = q('email').trim().toLowerCase()
+    const r = await issueCode(res, 'reset', email)
+    // 找回密码不暴露「邮箱是否注册过」：无论结果都回同一句话
+    if (!r.ok && r.error && r.error !== '邮箱格式不对') {
+      return json(res, 200, { message: '若该邮箱已注册，验证码已发送（10 分钟内有效）。', dev_code: '' })
+    }
+    if (!r.ok) return json(res, 200, { error: r.error })
+    return json(res, 200, { message: r.message, dev_code: r.dev_code })
+  }
+
+  if (action === 'register') {
+    const username = q('username').trim()
+    const email = q('email').trim().toLowerCase()
+    const password = q('password')
+    const code = q('code').trim()
+    if (!username || !email || !password || !code) {
+      return json(res, 200, { error: '请填写用户名、邮箱、密码和验证码' })
+    }
+    if (!/^\d{6}$/.test(code)) return json(res, 200, { error: '验证码为 6 位数字' })
+
+    const hashed = await rpcJson('pass_hash_new', { p_plain: password })
+    if (typeof hashed !== 'string' || !hashed) return json(res, 200, { error: '服务暂不可用' })
+
+    const r = await rpcJson('auth_register', {
+      p_username: username,
+      p_email: email,
+      p_passhash: hashed,
+      p_codehash: sha256hex(code),
+    })
+    if (!r || r.error) return json(res, 200, { error: (r && r.error) || '注册失败' })
+
+    const s = await mintSession(res, username, password)
+    if (!s) return json(res, 200, { error: '注册成功但登录失败，请手动登录' })
+    return json(res, 200, {
+      user: { id: r.user.id, username: r.user.username, avatar: '', bio: '' },
+      token: s.token,
+    })
+  }
+
+  if (action === 'reset') {
+    const email = q('email').trim().toLowerCase()
+    const code = q('code').trim()
+    const password = q('password')
+    if (!email || !code || !password) return json(res, 200, { error: '请填写邮箱、验证码和新密码' })
+    if (!/^\d{6}$/.test(code)) return json(res, 200, { error: '验证码为 6 位数字' })
+
+    const hashed = await rpcJson('pass_hash_new', { p_plain: password })
+    if (typeof hashed !== 'string' || !hashed) return json(res, 200, { error: '服务暂不可用' })
+
+    const r = await rpcJson('auth_reset', {
+      p_addr: email,
+      p_codehash: sha256hex(code),
+      p_passhash: hashed,
+    })
+    if (!r || r.error) return json(res, 200, { error: (r && r.error) || '重置失败' })
+    return json(res, 200, { ok: true, message: '密码已重置，请用新密码登录' })
+  }
+
+  return json(res, 200, { error: '暂未实现：' + (action || '(empty)') })
+}
+
 function serveStatic(res, file) {
   const full = path.join(STATIC_DIR, file)
   fs.readFile(full, (err, buf) => {
@@ -822,6 +1152,10 @@ const server = http.createServer(async (req, res) => {
 
   // API 全部挂在 /api 下；/api 后面带不带东西都算。
   if (p === '/api' || p.startsWith('/api/')) return handleApi(req, res, url)
+
+  // 老客户端把登录/注册写死在 /backend/auth.php 上（HPlus.kt），
+  // 这一条是给它留的兼容口，参数与响应形状都照老 PHP。
+  if (p === '/backend/auth.php' || p === '/backend/auth') return handleAuthCompat(req, res, url, req.method === 'POST' ? await readBody(req) : {})
 
   // 根路径与其它路径一律不接 —— 根路径的呈现归平台和既有页面，
   // 这里只给一个不带任何内容的 404，避免把域名根变成 API 出口。

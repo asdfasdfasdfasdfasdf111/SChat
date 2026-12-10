@@ -15,6 +15,8 @@ entries = [
     ("Assets/FlipCycleTileLarge.png", os.path.join(SRC, "FlipCycleTileLarge.png")),
     ("Assets/FlipCycleTileMedium.png", os.path.join(SRC, "FlipCycleTileMedium.png")),
     ("Assets/FlipCycleTileSmall.png", os.path.join(SRC, "FlipCycleTileSmall.png")),
+    # WP8.1 启动必需：没有它应用起不来
+    ("SplashScreenImage.jpg", os.path.join(SRC, "SplashScreenImage.jpg")),
 ]
 # 固定时间戳（1980-01-01）让打包本身成为确定性的：
 # mcs 出来的 DLL 会带随机 MVID，所以整个 XAP 做不到字节复现，
