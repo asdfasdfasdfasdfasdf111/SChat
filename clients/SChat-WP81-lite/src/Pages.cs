@@ -1432,7 +1432,8 @@ namespace SChat
             var head = new Grid { Margin = new Thickness(8, 20, 12, 6) };
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 通话
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // ⋯
 
             var back = Ui.Ghost("←", () => Nav.Back(), 44);
             back.Width = 56;
@@ -1460,7 +1461,20 @@ namespace SChat
                 }
             }, 44);
             info.Width = 56;
-            Grid.SetColumn(info, 2); head.Children.Add(info);
+            Grid.SetColumn(info, 3); head.Children.Add(info);
+
+            // 视频通话入口 —— 与安卓同一个位置（标题栏右侧、⋯ 左边）。
+            // WP8.1 Silverlight 没有 WebRTC，点下去说明平台限制，不假装能用。
+            var call = Ui.Ghost("▣", () =>
+            {
+                MessageBox.Show(
+                    "这个版本（WP8.1）没有视频通话。\n" +
+                    "WebRTC 需要运行时支持，WP8.1 的 Silverlight 没有。\n" +
+                    "同一个账号在安卓上可以视频通话。",
+                    "视频通话", MessageBoxButton.OK);
+            }, 44);
+            call.Width = 56;
+            Grid.SetColumn(call, 2); head.Children.Add(call);
             Grid.SetRow(head, 0);
             root.Children.Add(head);
 

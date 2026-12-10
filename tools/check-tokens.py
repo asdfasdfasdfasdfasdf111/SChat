@@ -94,12 +94,18 @@ def main():
 
     # ── 2. 屏幕清单：tokens ↔ 安卓 ──────────────────────────────────────────
     print("\n[2] 屏幕清单  tokens ↔ 安卓 feature/")
+    # 覆盖层（tokens.overlays）不算导航页：通话界面盖在导航之上，没有自己的导航入口。
+    overlay_ids = {o.get("id", "").lower() for o in (t.get("overlays") or [])}
     android_pages = set()
     if os.path.isdir(ANDROID_FEATURE):
         for dirpath, _, files in os.walk(ANDROID_FEATURE):
             for fn in files:
                 if fn.endswith(".kt") and ("Screen.kt" in fn or "Page.kt" in fn):
-                    android_pages.add(fn.replace(".kt", ""))
+                    name = fn.replace(".kt", "")
+                    # 覆盖层文件名可能是 CallScreen，而 overlay id 是 call —— 按前缀匹配
+                    if any(name.lower().startswith(o) for o in overlay_ids if o):
+                        continue
+                    android_pages.add(name)
     n_and = len(android_pages)
     report(n_and > 0, f"安卓页面文件 {n_and} 个", ", ".join(sorted(android_pages)))
 
