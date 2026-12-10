@@ -1,0 +1,2 @@
+# 真实配置含数据库口令与 Brevo API Key，不入库。复制 config.example.php 后填自己的值。
+config.php
