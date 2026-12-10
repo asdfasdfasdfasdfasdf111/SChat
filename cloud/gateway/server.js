@@ -681,6 +681,25 @@ function parseMultipart(buf, contentType) {
   }
 }
 
+/**
+ * 对外的绝对地址前缀。
+ *
+ * 平台的反向代理把 Host 改写成 127.0.0.1 再进容器（实测），直接拿 req.headers.host
+ * 拼出来的图片地址就是 https://127.0.0.1/dl/blob/3 —— 手机装上去图片全是裂的。
+ * 优先级：SCHAT_PUBLIC_URL > x-forwarded-host > Host（非回环时才信）> UPSTREAM 的 origin。
+ */
+function publicBase(req) {
+  const env = String(process.env.SCHAT_PUBLIC_URL || '').trim()
+  if (env) return env.replace(/\/+$/, '')
+  const host = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'https'
+  const loopback = /^(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:\d+)?$/i
+  if (host && !loopback.test(host)) return proto + '://' + host
+  const h = String(req.headers.host || '').trim()
+  if (h && !loopback.test(h)) return proto + '://' + h
+  try { return new URL(UPSTREAM).origin } catch { return 'https://schat.app.workbuddy.host' }
+}
+
 async function handleUpload(req, res, url) {
   if (req.method !== 'POST') return json(res, 405, { error: '只接受 POST' })
   try {
@@ -700,7 +719,7 @@ async function handleUpload(req, res, url) {
     if (!obj || obj.error || !obj.id) return json(res, 200, { error: (obj && obj.error) || '上传失败' })
     // 与老站同形状：{path, size}，客户端把 path 当图片地址用
     return json(res, 200, {
-      path: 'https://' + (req.headers.host || 'schat.app.workbuddy.host') + '/dl/blob/' + obj.id,
+      path: publicBase(req) + '/dl/blob/' + obj.id,
       size: obj.size || part.data.length,
     })
   } catch (e) {

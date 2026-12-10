@@ -300,6 +300,7 @@ token 三来源，优先级：query `token` → 请求头 `X-SChat-Token` → co
 | `SCHAT_OLD_AUTH_URL` | 可选 | 老论坛登录端点；`auth_lookup` 本地没命中时去这里认领账号 |
 | `SCHAT_OLD_AUTH_MODE` | 可选 | `json`（默认）/ `form` |
 | `SCHAT_UPSTREAM` | 可选 | 覆盖上游，默认同域 `https://schat.app.workbuddy.host` |
+| `SCHAT_PUBLIC_URL` | 可选 | 拼附件绝对地址用的对外前缀。不设则依次取 `x-forwarded-host` → `Host`（非回环）→ `UPSTREAM` 的 origin。**平台代理会把 Host 改写成 `127.0.0.1`**，所以上传返回的 `path` 曾一度是 `https://127.0.0.1/dl/blob/3`，手机端图片全裂 |
 | `SCHAT_APK_FILE` / `SCHAT_XAP_FILE` | 可选 | 覆盖 `public/` 下的安装包路径 |
 
 ⚠️ 这些值只在 startCmd 里。**用面板重新发布时一定要把 startCmd 带上**，否则环境变量会跟着丢，
@@ -327,7 +328,11 @@ SCHAT_CLOUD_KEY=… PORT=3000 node server.js
 - `POST /.cloud/database/rest/rpc/conv_pin` `{"token":"x","conv_id":1,"on_":true}` → `{"error":"请先登录"}`，函数已解析（不是 PGRST202）
 - `/dl/SChat.xap?sharecode=…` → 200、**89126** 字节、`application/octet-stream`；
   `Range: bytes=0-99` → 206/100；sha256 `5ce4dcb6…dc57e6`（2026-12-10 19:55 换包后）
-- `/dl/SChat.apk?sharecode=…` → 200、2276067 字节；不带 sharecode → 平台 403 门
+- `/dl/SChat.apk?sharecode=…` → 200、**2275482** 字节（sha256 `f8bc9a63…5e9e99`，Beta 4.8 含图片上传 sharecode 修复）；
+  不带 sharecode → 平台 403 门
+- 附件（012）：`POST /backend/api.php?r=upload-attachment` 收 multipart → `{"path":"https://schat.app.workbuddy.host/dl/blob/3","size":5}`，
+  `GET /dl/blob/3` → 200、5 字节、`text/plain`；`blob_put` 直连数据面 → `{"id":1,"ok":true,"size":5}`，未登录 → `{"error":"请先登录"}`
+  —— **`path` 的域名必须走 `publicBase()`，平台代理会把 Host 改成 127.0.0.1**
 - `/api?action=sendCode` → Brevo 返回 2xx，事件流里能看到 `delivered`（messageId `<2026…@smtp-relay.mailin.fr>`）
 - `/api?action=find&q=bo` → `{"users":[{"id":2,"username":"botree"}]}`；`posts`/`search` 同样带 `limit` 可用
   —— 客户端传 `limit`，库里参数叫 `limit_`，`WRITE_ROUTES` 里这 5 条必须写

@@ -71,3 +71,8 @@ REVOKE ALL ON FUNCTION blob_get(bigint)                FROM PUBLIC, authenticate
 GRANT EXECUTE ON FUNCTION blob_put(text,text,text,text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION blob_info(bigint)             TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION blob_get(bigint)              TO anon, authenticated;
+
+-- 表存的是用户图片，按既有安全模型：RLS 打开、零 POLICY、零 GRANT。
+-- 只有 SECURITY DEFINER 的 blob_* 能碰它，PostgREST 侧直读会被策略挡掉。
+-- （011 当时就是漏了这一段，别在新表上重复同一处。）
+ALTER TABLE blobs ENABLE ROW LEVEL SECURITY;
