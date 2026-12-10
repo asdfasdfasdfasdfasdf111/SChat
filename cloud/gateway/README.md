@@ -325,7 +325,11 @@ SCHAT_CLOUD_KEY=… PORT=3000 node server.js
 
 - `/touch.php?action=ping` → `{"ok":true,"build":"schat-gateway-2026-12-10",…}`（客户端 `endpoint()` 只认含 build 的候选）
 - `POST /.cloud/database/rest/rpc/conv_pin` `{"token":"x","conv_id":1,"on_":true}` → `{"error":"请先登录"}`，函数已解析（不是 PGRST202）
-- `/dl/SChat.xap?sharecode=…` → 200、89054 字节、`application/octet-stream`；`Range: bytes=0-99` → 206/100
+- `/dl/SChat.xap?sharecode=…` → 200、**89126** 字节、`application/octet-stream`；
+  `Range: bytes=0-99` → 206/100；sha256 `5ce4dcb6…dc57e6`（2026-12-10 19:55 换包后）
 - `/dl/SChat.apk?sharecode=…` → 200、2276067 字节；不带 sharecode → 平台 403 门
 - `/api?action=sendCode` → Brevo 返回 2xx，事件流里能看到 `delivered`（messageId `<2026…@smtp-relay.mailin.fr>`）
+- `/api?action=find&q=bo` → `{"users":[{"id":2,"username":"botree"}]}`；`posts`/`search` 同样带 `limit` 可用
+  —— 客户端传 `limit`，库里参数叫 `limit_`，`WRITE_ROUTES` 里这 5 条必须写
+  `rename:{limit:'limit_'}`，漏了就是整组 `PGRST202: public.user_find(limit, q, token)`
 - `/dl/SChat.apk` → HEAD 200/`content-length: 2274203`；整包 0.62s、sha 与 digest 一致；Range 连测 10/10 得 206
