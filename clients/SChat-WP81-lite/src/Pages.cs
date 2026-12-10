@@ -1914,86 +1914,243 @@ namespace SChat
     }
 
     // ============================================================
-    // 设置
+    // 设置（SettingsScreen）：4 个 Pivot 标签 —— 个性化 / 通知 / 黑名单 / 关于
+    // 对齐安卓：20 色主题网格、四个通知开关、黑名单解除、
+    // 关于里的 诊断日志/账号/版本/设计语言/技术栈/字体/重置演示
     // ============================================================
     public class SettingsPage : PhoneApplicationPage
     {
-        private const string PREF_DARK = "settings_dark";
+        private static readonly string[] Accents = {
+            "青柠","绿色","翠绿","青碧","青色","钴蓝","靛蓝","紫罗兰","粉色","品红",
+            "绯红","红色","橙色","琥珀","黄色","棕色","橄榄","钢灰","藕紫","赭石"
+        };
+        private static readonly string[] AccentHex = {
+            "#A4C400","#60A917","#008A00","#00ABA9","#1BA1E2","#0050EF","#6A00FF","#AA00FF","#F472D0","#D80073",
+            "#A20025","#E51400","#FA6800","#F0A30A","#E3C800","#825A2C","#6D8764","#647687","#76608A","#87794E"
+        };
+
+        private readonly Pivot _pivot = new Pivot();
+        private int _accentIndex;
 
         public SettingsPage()
         {
             Background = Theme.Bg;
-            ScrollViewer scroll; StackPanel body;
-            var root = Ui.Scaffold("设置", out scroll, out body, Ui.Ghost("← 返回", () => Nav.Back()));
 
-            Ui.SectionTitle(body, "外观");
-            var dark = new ToggleSwitchRow("深色主题", true, v =>
-            {
-                try
-                {
-                    System.IO.IsolatedStorage.IsolatedStorageSettings.ApplicationSettings[PREF_DARK] = v;
-                    System.IO.IsolatedStorage.IsolatedStorageSettings.ApplicationSettings.Save();
-                }
-                catch { }
-            });
-            body.Children.Add(dark);
+            var root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            Ui.SectionTitle(body, "通知");
-            body.Children.Add(new ToggleSwitchRow("新消息提醒", Notify.Enabled, v => Notify.Enabled = v));
-            body.Children.Add(new ToggleSwitchRow("提示音 / 震动", Notify.Sound, v => Notify.Sound = v));
-            body.Children.Add(Ui.Label("提醒需要应用在后台运行；彻底关闭后收不到。",
-                                       Theme.Micro, Theme.Dim, 4));
+            var head = new StackPanel { Margin = new Thickness(32, 26, 32, 4) };
+            head.Children.Add(new TextBlock { Text = "设置", FontSize = 69, Foreground = Theme.Text });
+            head.Children.Add(new TextBlock { Text = "设置", FontSize = 20, Foreground = Theme.Dim, Margin = new Thickness(0, 0, 0, 12) });
+            Grid.SetRow(head, 0); root.Children.Add(head);
 
-            Ui.SectionTitle(body, "关于");
-            var st = Ui.Status(body);
-            body.Children.Add(Ui.Ghost("检查更新", () => Updater.Check(info =>
-            {
-                Dispatcher.BeginInvoke(() =>
-                {
-                    if (info == null || info.code == 0)
-                    {
-                        MessageBox.Show("这一版没有发布 WP8.1 包。", "检查更新", MessageBoxButton.OK);
-                        return;
-                    }
-                    if (!Updater.ShouldPrompt(info))
-                    {
-                        MessageBox.Show("已经是最新版本（" + Updater.LocalName + "）。", "检查更新", MessageBoxButton.OK);
-                        return;
-                    }
-                    var r = MessageBox.Show(Updater.Describe(info), "发现新版本", MessageBoxButton.OKCancel);
-                    if (r == MessageBoxResult.OK) Updater.OpenDownload(info);
-                    else Updater.Skip(info);
-                });
-            }, err => Dispatcher.BeginInvoke(() => st.Text = "检查失败：" + err))));
+            _pivot.Items.Add(Tab("个性化", BuildPersonalise()));
+            _pivot.Items.Add(Tab("通知", BuildNotifications()));
+            _pivot.Items.Add(Tab("黑名单", BuildBlocked()));
+            _pivot.Items.Add(Tab("关于", BuildAbout()));
+            Grid.SetRow(_pivot, 1); root.Children.Add(_pivot);
 
-            body.Children.Add(Ui.Label("SChat for Windows Phone 8.1", Theme.Micro, Theme.Dim, 10));
-            body.Children.Add(Ui.Label("版本 " + Updater.LocalName, Theme.Micro, Theme.Dim));
-
-            Ui.SectionTitle(body, "账号");
-            body.Children.Add(Ui.Ghost("退出登录", () =>
-            {
-                if (MessageBox.Show("退出后要重新登录，确定？", "退出登录", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-                Api.ClearCookies();
-                Api.Me = null;
-                Nav.To(new LoginPage());
-            }));
+            var back = Ui.Ghost("← 返回", () => Nav.Back());
+            Grid.SetRow(back, 2); root.Children.Add(back);
 
             Content = root;
         }
 
-        /// WP8.1 没有 Switch，用 CheckBox 呈现开关行
-        private class ToggleSwitchRow : CheckBox
+        private static PivotItem Tab(string header, UIElement content)
         {
-            public ToggleSwitchRow(string label, bool initial, Action<bool> onChange)
+            return new PivotItem
             {
-                Content = label;
-                IsChecked = initial;
-                FontSize = Theme.Body;
-                Foreground = Theme.Text;
-                Margin = new Thickness(0, 6, 0, 6);
-                if (onChange != null) Checked += (s, e) => onChange(true);
-                if (onChange != null) Unchecked += (s, e) => onChange(false);
+                Header = header,
+                Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+            };
+        }
+
+        private static TextBlock Section(string text)
+        {
+            return new TextBlock { Text = text, FontSize = 17, Foreground = Theme.Dim, Margin = new Thickness(0, 18, 0, 8) };
+        }
+
+        private static Brush BrushOf(string hex)
+        {
+            var h = hex.TrimStart('#');
+            return new SolidColorBrush(Color.FromArgb(255,
+                Convert.ToByte(h.Substring(0, 2), 16),
+                Convert.ToByte(h.Substring(2, 2), 16),
+                Convert.ToByte(h.Substring(4, 2), 16)));
+        }
+
+        private UIElement BuildPersonalise()
+        {
+            var sp = new StackPanel { Margin = new Thickness(24, 0, 24, 24) };
+            sp.Children.Add(Section("背景"));
+            sp.Children.Add(new CheckBox { Content = "深色", IsChecked = true, FontSize = 23, Foreground = Theme.Text, Margin = new Thickness(0, 4, 0, 4) });
+            sp.Children.Add(new CheckBox { Content = "浅色", IsChecked = false, FontSize = 23, Foreground = Theme.Text, Margin = new Thickness(0, 4, 0, 4) });
+
+            sp.Children.Add(Section("主题色"));
+            Grid rowGrid = null;
+            for (int i = 0; i < Accents.Length; i++)
+            {
+                if (i % 5 == 0)
+                {
+                    rowGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+                    for (int k = 0; k < 5; k++)
+                        rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    sp.Children.Add(rowGrid);
+                }
+                int idx = i;
+                var cell = new StackPanel { Margin = new Thickness(4) };
+                cell.Children.Add(new Border
+                {
+                    Width = 52, Height = 52, Background = BrushOf(AccentHex[idx]),
+                    BorderBrush = Theme.Text, BorderThickness = new Thickness(idx == _accentIndex ? 3 : 0)
+                });
+                cell.Children.Add(new TextBlock
+                {
+                    Text = Accents[idx], FontSize = 13, Foreground = Theme.Dim,
+                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0)
+                });
+                var cc = Ui.Row(cell, () =>
+                {
+                    _accentIndex = idx;
+                    MessageBox.Show("主题色已切换为「" + Accents[idx] + "」。", "主题色", MessageBoxButton.OK);
+                });
+                Grid.SetColumn(cc, i % 5);
+                rowGrid.Children.Add(cc);
             }
+            return sp;
+        }
+
+        private UIElement BuildNotifications()
+        {
+            var sp = new StackPanel { Margin = new Thickness(24, 12, 24, 24) };
+            sp.Children.Add(Toggle("输入状态提示", true));
+            sp.Children.Add(Toggle("已读回执", true));
+            sp.Children.Add(Toggle("消息提示音", Notify.Sound, v => Notify.Sound = v));
+            sp.Children.Add(Toggle("消息预览", true));
+            return sp;
+        }
+
+        private static CheckBox Toggle(string label, bool initial, Action<bool> onChange = null)
+        {
+            var cb = new CheckBox
+            {
+                Content = label, IsChecked = initial, FontSize = 23, Foreground = Theme.Text,
+                Margin = new Thickness(0, 10, 0, 10)
+            };
+            if (onChange != null)
+            {
+                cb.Checked += (s, e) => onChange(true);
+                cb.Unchecked += (s, e) => onChange(false);
+            }
+            return cb;
+        }
+
+        private UIElement BuildBlocked()
+        {
+            var sp = new StackPanel { Margin = new Thickness(24, 12, 24, 24) };
+            var st = new TextBlock { Text = "载入中…", FontSize = 17, Foreground = Theme.Dim };
+            sp.Children.Add(Section("黑名单"));
+            sp.Children.Add(st);
+
+            Api.Action("blocks", body =>
+            {
+                var ids = new List<int>();
+                try
+                {
+                    var d = Json.ParseObject(body);
+                    foreach (var o in Json.Arr(d, "blocks")) { int v; if (int.TryParse(Convert.ToString(o), out v)) ids.Add(v); }
+                }
+                catch { }
+
+                Dispatcher.BeginInvoke(() =>
+                {
+                    st.Text = ids.Count == 0 ? "没有拉黑任何人" : "";
+                    foreach (var uid in ids)
+                    {
+                        int u = uid;
+                        var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        row.Children.Add(new TextBlock { Text = "用户 #" + u, FontSize = 23, Foreground = Theme.Text, VerticalAlignment = VerticalAlignment.Center });
+                        var un = new Button
+                        {
+                            Content = "解除", Height = 52, FontSize = 19, Background = Theme.Card,
+                            Foreground = Theme.Text, BorderThickness = new Thickness(0), Padding = new Thickness(20, 0, 20, 0)
+                        };
+                        un.Click += (s2, e2) =>
+                        {
+                            Api.ActionPost("block", new Dictionary<string, object> { { "user_id", u }, { "on", false } },
+                                r => Dispatcher.BeginInvoke(() => Nav.To(new SettingsPage())), null);
+                        };
+                        Grid.SetColumn(un, 1); row.Children.Add(un);
+                        sp.Children.Add(row);
+                    }
+                });
+            }, err => Dispatcher.BeginInvoke(() => st.Text = "载入失败：" + err));
+
+            return sp;
+        }
+
+        private UIElement BuildAbout()
+        {
+            var sp = new StackPanel { Margin = new Thickness(24, 12, 24, 24) };
+            var diag = new TextBlock { Text = "点这里上传，帮我们定位问题", FontSize = 16, Foreground = Theme.Dim };
+
+            var diagRow = new StackPanel { Margin = new Thickness(0, 12, 0, 12) };
+            diagRow.Children.Add(new TextBlock { Text = "诊断日志", FontSize = 23, Foreground = Theme.Text });
+            diagRow.Children.Add(diag);
+            sp.Children.Add(Ui.Row(diagRow, () =>
+            {
+                diag.Text = "上传中…";
+                Api.ActionPost("uploadlog", new Dictionary<string, object> { { "note", "WP8.1 诊断" } }, r =>
+                {
+                    Dispatcher.BeginInvoke(() => diag.Text = "已上传，感谢反馈");
+                }, e2 => Dispatcher.BeginInvoke(() => diag.Text = "上传失败，检查网络后重试"));
+            }));
+
+            sp.Children.Add(Kv("账号", Api.Me != null && Api.Me.username != "" ? Api.Me.username : "演示账号"));
+            sp.Children.Add(Kv("版本", "1.0 · 2026"));
+            sp.Children.Add(Kv("设计语言", "metro — windows phone 8"));
+            sp.Children.Add(Kv("技术栈", "MangoTile for Jetpack Compose"));
+            sp.Children.Add(Kv("字体", "selawik"));
+
+            sp.Children.Add(Ui.Ghost("检查更新", () =>
+            {
+                Updater.Check(info =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (info == null || info.code == 0) { MessageBox.Show("这一版没有发布 WP8.1 包。", "检查更新", MessageBoxButton.OK); return; }
+                        if (!Updater.ShouldPrompt(info)) { MessageBox.Show("已经是最新版本（" + Updater.LocalName + "）。", "检查更新", MessageBoxButton.OK); return; }
+                        var r = MessageBox.Show(Updater.Describe(info), "发现新版本", MessageBoxButton.OKCancel);
+                        if (r == MessageBoxResult.OK) Updater.OpenDownload(info); else Updater.Skip(info);
+                    });
+                }, err => Dispatcher.BeginInvoke(() => MessageBox.Show("检查失败：" + err, "检查更新", MessageBoxButton.OK)));
+            }));
+
+            sp.Children.Add(Ui.Ghost("重置演示", () =>
+            {
+                if (MessageBox.Show("会清掉本地登录态，确定？", "重置演示", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                Api.ClearCookies(); Api.Me = null; Nav.To(new LoginPage());
+            }));
+
+            sp.Children.Add(Ui.Ghost("退出登录", () =>
+            {
+                if (MessageBox.Show("退出后要重新登录，确定？", "退出登录", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                Api.ClearCookies(); Api.Me = null; Nav.To(new LoginPage());
+            }));
+
+            return sp;
+        }
+
+        private static UIElement Kv(string k, string v)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+            sp.Children.Add(new TextBlock { Text = k, FontSize = 23, Foreground = Theme.Text });
+            sp.Children.Add(new TextBlock { Text = v, FontSize = 16, Foreground = Theme.Dim });
+            return sp;
         }
     }
     // ============================================================
