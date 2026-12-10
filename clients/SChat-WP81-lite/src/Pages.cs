@@ -420,14 +420,22 @@ namespace SChat
         private readonly StackPanel _meBody = new StackPanel();
 
         private readonly TextBlock _chatsStatus, _hotStatus, _peopleStatus, _feedStatus, _meStatus;
+        private readonly StackPanel _bannerHost;
 
         public ChatListPage()
         {
             Background = Theme.Bg;
 
             var root = new Grid();
+            // 第 0 行给新消息横幅（高度随内容，平时为 0）
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // 横幅宿主：Notify 会把 Border 塞进来，2.6 秒后自己收走
+            _bannerHost = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+            Grid.SetRow(_bannerHost, 0);
+            root.Children.Add(_bannerHost);
 
             _chatsStatus = Ui.Status(_chatsBody);
             _hotStatus = Ui.Status(_hotBody);
@@ -442,7 +450,7 @@ namespace SChat
             _pivot.Items.Add(Page("我", _meBody, null));
             _pivot.SelectionChanged += (s, e) => ReloadCurrent();
 
-            Grid.SetRow(_pivot, 0);
+            Grid.SetRow(_pivot, 1);
             root.Children.Add(_pivot);
 
             // 底部操作条：搜索 / 设置（对齐安卓 AppBar）
@@ -453,15 +461,23 @@ namespace SChat
             var bSet = Ui.Ghost("设置", () => Nav.To(new SettingsPage()));
             Grid.SetColumn(bSearch, 0); bar.Children.Add(bSearch);
             Grid.SetColumn(bSet, 1); bar.Children.Add(bSet);
-            Grid.SetRow(bar, 1);
+            Grid.SetRow(bar, 2);
             root.Children.Add(bar);
 
             Content = root;
 
             Loaded += (s, e) =>
             {
+                Notify.BannerHost = _bannerHost;   // 前台横幅挂到这里
+                Notify.OpenConv = 0;               // 回到列表 = 不在任何会话里
+                Notify.Start();                    // 开始轮询新消息
                 ReloadCurrent();
                 CheckUpdate();
+            };
+            Unloaded += (s, e) =>
+            {
+                Notify.Stop();
+                Notify.BannerHost = null;
             };
         }
 
@@ -902,10 +918,15 @@ namespace SChat
             _timer.Tick += (s, e) => Poll();
             Loaded += (s, e) =>
             {
+                Notify.OpenConv = _convId;   // 正在看这个会话，别再为它弹提醒
                 if (_convId <= 0 && CurrentPeer > 0) StartDirect(CurrentPeer);
                 else { Poll(); _timer.Start(); }
             };
-            Unloaded += (s, e) => _timer.Stop();
+            Unloaded += (s, e) =>
+            {
+                _timer.Stop();
+                Notify.OpenConv = 0;
+            };
         }
 
         /// 从联系人点进来时还没有会话，先开单聊
@@ -921,7 +942,7 @@ namespace SChat
                     if (id == 0) id = Json.Int(d, "id");
                     Dispatcher.BeginInvoke(() =>
                     {
-                        if (id > 0) { _convId = id; CurrentConv = id; _status.Text = ""; Poll(); _timer.Start(); }
+                        if (id > 0) { _convId = id; CurrentConv = id; Notify.OpenConv = id; _status.Text = ""; Poll(); _timer.Start(); }
                         else _status.Text = "打不开这个会话";
                     });
                 }
@@ -1522,8 +1543,10 @@ namespace SChat
             body.Children.Add(dark);
 
             Ui.SectionTitle(body, "通知");
-            body.Children.Add(new ToggleSwitchRow("新消息提醒", true, null));
-            body.Children.Add(new ToggleSwitchRow("声音", true, null));
+            body.Children.Add(new ToggleSwitchRow("新消息提醒", Notify.Enabled, v => Notify.Enabled = v));
+            body.Children.Add(new ToggleSwitchRow("提示音 / 震动", Notify.Sound, v => Notify.Sound = v));
+            body.Children.Add(Ui.Label("提醒需要应用在后台运行；彻底关闭后收不到。",
+                                       Theme.Micro, Theme.Dim, 4));
 
             Ui.SectionTitle(body, "关于");
             var st = Ui.Status(body);
