@@ -87,6 +87,19 @@ object ChunkTransfer {
         md.digest().joinToString("") { b -> "%02x".format(b) }
     }.getOrNull()
 
+    /**
+     * 对面接受了就删通道 —— 接收方拉完完整文件后调一次。
+     *
+     * 语义：这份文件现在两端各有一份了，tracker 上留着 seed/want 只会让别人
+     * 继续来拉，没有意义。删掉后 tracker 上这个 hash 彻底消失。
+     */
+    suspend fun done(ticket: Ticket) {
+        val h = blobHash(ticket)
+        if (h.length < 16) return
+        runCatching { ChatApi.seedDone(h) }
+            .onSuccess { android.util.Log.d("SChatChunk", "通道已删（对面已接受）：${h.take(16)}") }
+    }
+
     /** 从服务器把块拉下来拼成完整文件。 */
     suspend fun receive(ticket: Ticket, dest: File, onProgress: (Int) -> Unit = {}): Boolean =
         withContext(Dispatchers.IO) {

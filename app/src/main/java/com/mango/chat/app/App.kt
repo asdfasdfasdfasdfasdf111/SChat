@@ -1,5 +1,7 @@
 package com.mango.chat.app
 
+import com.mango.chat.infra.call.CallManager
+import com.mango.chat.feature.call.CallScreen
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -455,6 +457,9 @@ private fun Navigator(
     var profileContact by remember { mutableStateOf<String?>(null) }
     var profileOpen by remember { mutableStateOf(false) }
 
+    // 通话界面盖在一切之上：只要 CallManager 不在 Idle，就全屏接管。
+    val callState = CallManager.state
+    Box(Modifier.fillMaxSize()) {
     MetroNavHost(
         backStack = nav,
         modifier = Modifier.fillMaxSize()
@@ -599,5 +604,10 @@ private fun Navigator(
                 }
             )
         }
+    }
+    // 通话中：盖在整个导航之上，返回键不穿透
+    if (callState !is CallManager.State.Idle) {
+        CallScreen(onClose = {})
+    }
     }
 }

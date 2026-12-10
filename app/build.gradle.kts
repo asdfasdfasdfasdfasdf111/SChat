@@ -9,6 +9,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        ndk {
+            // WebRTC 带了全 ABI 的 .so（arm64/armv7/x86/x86_64），四个全打进去 APK 会到 22MB。
+            // 只留真机在用的两个，模拟器用 x86_64 时临时去掉这行。
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
         applicationId = "com.mango.chat"
         minSdk = 21          // Android 5.0：Compose 和 AGP 能接受的最低值
         targetSdk = 36
@@ -63,6 +68,9 @@ dependencies {
     // mirror that serves the POM but not reliably the AAR; the bytes are the Central ones (sha256
     // 0d1016268b4c9d5a98ad193bc06dbb6776ec8cd1bd02a5a2e8ae43be9ec3a253).
     implementation(files("libs/metro-1.0.1.aar"))
+    // 视频通话：社区维护的 WebRTC 构建（google-webrtc 已从 maven.google 下架）。
+    // 只用于点对点音视频，信令走我们自己的 /api?action=call*
+    implementation("io.github.webrtc-sdk:android:125.6422.07")
 
     // What the kit exposes as api(), declared here because a local AAR carries no metadata.
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

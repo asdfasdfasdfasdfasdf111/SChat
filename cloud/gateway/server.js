@@ -107,6 +107,20 @@ const WRITE_ROUTES = {
                rename: { conv: 'conv_id', limit: 'limit_' } },
   recalls:   { fn: 'recalled_list', args: { conv: 'int' } },
   uploadlog: { fn: 'diag_log',      args: { note: 'str', payload: 'str' } },
+  // ── P2P 快传通道（老站 action=seed|want|wants|seeds，新站一直缺）──
+  seed:      { fn: 'seed_put',     args: { hash: 'str', addr: 'str' } },
+  want:      { fn: 'want_put',     args: { hash: 'str', addr: 'str' } },
+  wants:     { fn: 'wants_get',    args: { hash: 'str' } },
+  seeds:     { fn: 'seeds_get',    args: { hash: 'str' } },
+  // 对面接受了就删通道：接收方拉完调一次，这个 hash 的 seed/want 一起没
+  seeddone:  { fn: 'seed_done',    args: { hash: 'str' } },
+  // ── 附件 5 天保存 ──
+  blobgc:    { fn: 'blob_gc',      args: {} },
+  blobtouch: { fn: 'blob_touch',   args: { id: 'int' } },
+  // ── 视频通话信令（只传 SDP/ICE，媒体走 WebRTC 点对点）──
+  callpush:  { fn: 'call_push',    args: { conv_id: 'int', to_id: 'int', kind: 'str', payload: 'json' } },
+  callpull:  { fn: 'call_pull',    args: { conv_id: 'int', after_id: 'int' } },
+  callend:   { fn: 'call_end',     args: { conv_id: 'int' } },
 }
 
 // 读切片：这些 action 客户端在调，但库里没有对应函数 —— 它们本来就是 boot(/poll)
@@ -139,6 +153,11 @@ function buildWriteArgs(route, query, body, token) {
     } else if (kind === 'bool') {
       // 011 新增：客户端可能传 true/false、"1"/"0"、"true"/"false"
       v = v === true || v === 1 || v === '1' || String(v).toLowerCase() === 'true'
+    } else if (kind === 'json') {
+      // 013 新增：通话信令的 payload 是对象，原样透传；字符串则尝试解析
+      if (typeof v === 'object') { /* 已是对象 */ }
+      else { try { v = JSON.parse(String(v)) } catch { v = null } }
+      if (v === null) continue
     }
     const target = (route.rename && route.rename[name]) || name
     out[target] = v

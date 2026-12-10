@@ -394,7 +394,10 @@ class StoreMessages(private val b: StoreBase) {
             // 三种来源：分块中转 / 服务器上的图片（5 天）/ 老的单文件
             val ticket = ChunkTransfer.parse(remote)
             val ok = when {
-                ticket != null -> ChunkTransfer.receive(ticket, file)
+                ticket != null -> ChunkTransfer.receive(ticket, file).also { ok ->
+                    // 对面接受了就删通道：拉完立刻把这个 hash 的 seed/want 从 tracker 上抹掉
+                    if (ok) ChunkTransfer.done(ticket)
+                }
                 BlobFetcher.hashOfPath(remote).length >= 16 -> BlobFetcher.fetch(BlobFetcher.hashOfPath(remote), file)
                 else -> {
                     val bytes = HPlus.fetchBytes(remote) ?: return@launch

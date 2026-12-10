@@ -1,5 +1,7 @@
 package com.mango.chat.feature.chat
 
+import kotlinx.coroutines.awaitCancellation
+import com.mango.chat.infra.call.CallManager
 import com.mango.chat.store.ChatStore
 import com.mango.chat.UiSpec
 import com.mango.chat.ui.AvatarLoader
@@ -155,6 +157,12 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     // 草稿：切到别的会话再回来，没发出去的字还在
     val draftCtx = LocalContext.current
+    // 在这个会话里等来电：进来开始监听，离开就停（没有通话时）
+    LaunchedEffect(chatId) {
+        val convId = chatId.removePrefix("c").toLongOrNull() ?: 0L
+        if (convId > 0) CallManager.watchIncoming(draftCtx, convId)
+        try { awaitCancellation() } finally { CallManager.stopWatching() }
+    }
     val draftStore = remember { draftCtx.getSharedPreferences("schat_drafts", android.content.Context.MODE_PRIVATE) }
     var draft by rememberSaveable(chatId) { mutableStateOf(draftStore.getString(chatId, "") ?: "") }
     var replyTo by remember(chatId) { mutableStateOf<Message?>(null) }
@@ -317,6 +325,10 @@ fun ChatScreen(
             continuum = continuum,
             onOpenInfo = onOpenInfo,
             onOpenProfile = onOpenProfile,
+            onCall = { video ->
+                val convId = chat.id.removePrefix("c").toLongOrNull() ?: 0L
+                if (convId > 0) CallManager.start(draftCtx, convId, video)
+            },
         )
 
         if (chat.isGroup && chat.announcement.isNotBlank()) {
@@ -549,6 +561,7 @@ private fun ChatHeader(
     continuum: Boolean,
     onOpenInfo: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    onCall: (Boolean) -> Unit,
 ) {
     val colors = MetroTheme.colors
     val press = remember { MutableInteractionSource() }
@@ -601,7 +614,18 @@ private fun ChatHeader(
                         else chat.memberIds.firstOrNull()?.let(onOpenProfile)
                     }
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
+            // 视频通话入口。单聊和群聊都放：群聊是「呼叫这个会话」，由服务端广播给成员。
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .metroPress(press)
+                    .clickable(interactionSource = press, indication = null) { onCall(true) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("▣", color = colors.fg, fontFamily = MetroLight, fontSize = 22.sp)
+            }
+            Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
                     .size(46.dp)

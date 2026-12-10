@@ -392,6 +392,18 @@ object ChatApi {
         return out
     }
 
+    /**
+     * 对面接受了就删通道：接收方拿到完整文件后调一次，
+     * 这个 hash 的 seed / want 记录一起删掉，tracker 上立刻消失。
+     * 失败不影响本地已落盘的文件，只是通道多留一会儿（会被 TTL 清掉）。
+     */
+    suspend fun seedDone(hash: String): Boolean {
+        if (hash.length < 16) return false
+        val payload = JSONObject().put("hash", hash)
+        val root = json(HPlus.call("POST", action("seeddone"), payload.toString())) ?: return false
+        return !root.has("error")
+    }
+
     /** 告诉 tracker「我这儿有这份文件」。 */
     suspend fun announceSeed(hash: String, addr: String): Boolean {
         if (hash.length < 16 || addr.isBlank()) return false
