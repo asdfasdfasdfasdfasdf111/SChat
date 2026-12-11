@@ -14,7 +14,7 @@ entries = [
     # WP8.1 XAP 必须带 AppxManifest.xml，否则 AppDeployCmd 报
     # "The package does not contain the expected manifest file."
     # 让 AppDeployCmd 跳过 MDIL 再编译（见 src/MDILFileList.xml 注释）
-    ("MDILFileList.xml", os.path.join(SRC, "MDILFileList.xml")),
+    ("MDILProjectFiles.xml", os.path.join(SRC, "MDILProjectFiles.xml")),
     ("AppxManifest.xml", os.path.join(SRC, "AppxManifest.xml")),
     ("AppManifest.xaml", os.path.join(SRC, "AppManifest.xaml")),
     ("WMAppManifest.xml", os.path.join(SRC, "WMAppManifest.xml")),
