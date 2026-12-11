@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "about",
+      "title": "关于",
+      "subtitle": "SChat · 内核 + 插件",
+      "sections": [
+        { "type": "text", "text": "这个页面不是写在 XAP 里的，而是服务端下发的一份 JSON。更新它只需要覆盖手机上那一小段存储，不用重新安装。", "size": "body", "color": "dim" },
+        { "type": "hairline" },
+        { "type": "row", "title": "插件版本", "subtitle": "1", "action": "" },
+        { "type": "row", "title": "重新拉取插件", "subtitle": "从服务器取最新定义", "action": "refresh" },
+        { "type": "button", "text": "返回", "action": "back" }
+      ]
+    }
+  ]
+}

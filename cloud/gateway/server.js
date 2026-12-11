@@ -546,15 +546,66 @@ function withFreshRelease(text) {
   }
 }
 
+// ---------------------------------------------------------------- WP8.1 包元数据
+
+// WP8.1（Silverlight XAP）端的版本信息：从 public/SChat-WP81.json 读 code/name，
+// size 与 sha256 直接对 public/SChat.xap 现算（避免 JSON 与真实文件漂移 —— 这个项目
+// 历史上因为 size/sha 与文件不一致踩过三次）。文件不在就返回 code=0，
+// 客户端据此判断「这一版没发 WP8.1 包」，不会误提示更新。
+const WP81_META = path.join(__dirname, 'public', 'SChat-WP81.json')
+const wp81Cache = { stamp: '', meta: null }
+
+function readWp81() {
+  let st
+  try { st = fs.statSync(LOCAL_XAP) } catch { return null }
+  if (!st.isFile() || st.size <= 0) return null
+
+  const stamp = `${st.size}:${st.mtimeMs}`
+  if (wp81Cache.meta && wp81Cache.stamp === stamp) return wp81Cache.meta
+
+  let code = 0
+  let name = ''
+  try {
+    const j = JSON.parse(fs.readFileSync(WP81_META, 'utf8'))
+    if (j && typeof j === 'object') {
+      code = Number(j.code) || 0
+      name = String(j.name || '')
+    }
+  } catch { /* 没有 JSON 就只给 size/sha，code=0 */ }
+
+  let sha = ''
+  try { sha = crypto.createHash('sha256').update(fs.readFileSync(LOCAL_XAP)).digest('hex') } catch { }
+
+  const meta = {
+    code,
+    name,
+    url: XAP_PATH,
+    size: st.size,
+    sha256: sha,
+  }
+  wp81Cache.meta = meta
+  wp81Cache.stamp = stamp
+  return meta
+}
+
 /** 对外的六个键，顺序固定；内部字段一律不外泄。 */
-const publicRelease = (d) => ({
-  versionCode: d.versionCode,
-  versionName: d.versionName,
-  url: d.url,
-  size: d.size,
-  sha256: d.sha256,
-  notes: d.notes,
-})
+const publicRelease = (d) => {
+  const x = readWp81()
+  return {
+    versionCode: d.versionCode,
+    versionName: d.versionName,
+    url: d.url,
+    size: d.size,
+    sha256: d.sha256,
+    notes: d.notes,
+    // WP8.1 客户端只认这几项；code=0 或 url 空表示这一版没发 XAP
+    wp81Code: x ? x.code : 0,
+    wp81Name: x ? x.name : '',
+    wp81Url: x ? x.url : '',
+    wp81Size: x ? x.size : 0,
+    wp81Sha256: x ? x.sha256 : '',
+  }
+}
 
 // ---------------------------------------------------------------- 安装包直链
 
@@ -899,6 +950,18 @@ async function handleApi(req, res, url) {
       return json(res, 200, publicRelease(data), { 'x-schat-release-cache': cache })
     } catch (e) {
       return json(res, 502, { error: '版本信息暂不可用', detail: String(e.message || e).slice(0, 200) })
+    }
+  }
+
+  // 插件下发：内核+插件架构里「插件」就是这份 JSON。
+  // 客户端拉到后覆盖隔离存储里的那一小段，不需要重装 XAP。
+  if (action === 'plugins') {
+    try {
+      const raw = fs.readFileSync(path.join(__dirname, 'public', 'SChat-Plugins.json'), 'utf8')
+      const obj = JSON.parse(raw)
+      return json(res, 200, obj, { 'cache-control': 'no-store' })
+    } catch (e) {
+      return json(res, 200, { version: 0, pages: [], error: '插件暂不可用' })
     }
   }
 

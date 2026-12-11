@@ -26,7 +26,7 @@ fi
 mkdir -p "$OUT"
 REFS=""
 for d in "$REFDIR"/*.dll; do REFS="$REFS -r:$d"; done
-mcs -nostdlib -noconfig -target:library -out:"$OUT/SChat.dll" $REFS "$SRC"/*.cs
+mcs -nostdlib -noconfig -target:library -out:"$OUT/SChat.dll" $REFS "$SRC"/*.cs "$SRC"/Pages/*.cs
 echo "DLL: $(ls -la "$OUT/SChat.dll" | awk '{print $5}') bytes"
 
 # 3) 打 XAP：逐条 CreateEntry，条目名强制 /（CreateFromDirectory 写 \ 手机解不开）

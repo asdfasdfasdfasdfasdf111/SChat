@@ -10,15 +10,16 @@ dll, out = sys.argv[1], sys.argv[2]
 entries = [
     # XAP 是 OPC 包：缺 [Content_Types].xml 时 Package.Open 失败，
     # 部署工具就报 "The package does not contain the expected manifest file"。
-    ("[Content_Types].xml", os.path.join(SRC, "_ContentTypes.xml")),
     # WP8.1 XAP 必须带 AppxManifest.xml，否则 AppDeployCmd 报
     # "The package does not contain the expected manifest file."
     # 让 AppDeployCmd 跳过 MDIL 再编译（见 src/MDILFileList.xml 注释）
-    ("MDILProjectFiles.xml", os.path.join(SRC, "MDILProjectFiles.xml")),
-    ("AppxManifest.xml", os.path.join(SRC, "AppxManifest.xml")),
     ("AppManifest.xaml", os.path.join(SRC, "AppManifest.xaml")),
     ("WMAppManifest.xml", os.path.join(SRC, "WMAppManifest.xml")),
     ("SChat.dll", dll),
+    ("Assets/appbar-new.png", os.path.join(SRC, "Assets", "appbar-new.png")),
+    ("Assets/appbar-search.png", os.path.join(SRC, "Assets", "appbar-search.png")),
+    ("Assets/appbar-settings.png", os.path.join(SRC, "Assets", "appbar-settings.png")),
+    ("Assets/appbar-me.png", os.path.join(SRC, "Assets", "appbar-me.png")),
     ("Assets/ApplicationIcon.png", os.path.join(SRC, "ApplicationIcon.png")),
     ("Assets/FlipCycleTileLarge.png", os.path.join(SRC, "FlipCycleTileLarge.png")),
     ("Assets/FlipCycleTileMedium.png", os.path.join(SRC, "FlipCycleTileMedium.png")),
