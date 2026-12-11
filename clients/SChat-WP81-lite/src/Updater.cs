@@ -18,8 +18,8 @@ namespace SChat
     public static class Updater
     {
         /// 本机版本号。与 WMAppManifest.xml 的 Version="4.8.0.0" 保持一致，发版时两处同改。
-        public const int LocalCode = 6100;
-        public const string LocalName = "Beta 6.1";
+        public const int LocalCode = 6200;
+        public const string LocalName = "Beta 6.2";
 
         private const string PREF_SKIP = "updater_skip_code";
 
@@ -86,10 +86,24 @@ namespace SChat
         }
 
         /// 打开浏览器下载。XAP 无法程序内安装，这是最后一步能做到的事。
+        /// 服务端返回的 wp81Url 是相对路径（/dl/SChat.xap），
+        /// 直接 new Uri(url, UriKind.Absolute) 会抛 UriFormatException，
+        /// 表现就是「点了更新没反应」。这里统一补成绝对地址。
+        public static string AbsoluteUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return "";
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return url;
+            if (!url.StartsWith("/")) url = "/" + url;
+            return Api.BASE + url;
+        }
+
         public static void OpenDownload(Info info)
         {
+            string abs = AbsoluteUrl(info == null ? "" : info.url);
+            if (string.IsNullOrEmpty(abs)) return;
             var task = new WebBrowserTask();
-            task.Uri = new Uri(info.url, UriKind.Absolute);
+            task.Uri = new Uri(abs, UriKind.Absolute);
             task.Show();
         }
 

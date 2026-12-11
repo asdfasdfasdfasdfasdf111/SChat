@@ -144,21 +144,11 @@ namespace SChat
             });
         }
 
-        /// 轮询回调跑在后台线程，DispatcherTimer.Interval 必须回 UI 线程改，
-        /// 否则抛 UnauthorizedAccessException: Invalid cross-thread access。
         private static void SetInterval(int sec)
         {
             if (sec == _intervalSec) return;
             _intervalSec = sec;
-            var t = _timer;
-            if (t == null) return;
-            if (System.Windows.Deployment.Current.Dispatcher.CheckAccess())
-                t.Interval = TimeSpan.FromSeconds(sec);
-            else
-                System.Windows.Deployment.Current.Dispatcher.BeginInvoke(() =>
-                {
-                    try { t.Interval = TimeSpan.FromSeconds(sec); } catch { }
-                });
+            _timer.Interval = TimeSpan.FromSeconds(sec);
         }
 
         // ---------------- 提醒 ----------------
@@ -229,9 +219,9 @@ namespace SChat
             bar.MouseLeftButtonUp += (s, e) =>
             {
                 host.Children.Remove(bar);
-                ChatThreadPage.ConvId = convId;
-                ChatThreadPage.ConvTitle = string.IsNullOrEmpty(title) ? ("会话 " + convId) : title;
-                Nav.To(new ChatThreadPage());
+                ChatPage.CurrentConv = convId;
+                ChatPage.CurrentTitle = string.IsNullOrEmpty(title) ? ("会话 " + convId) : title;
+                Nav.To(new ChatPage());
             };
 
             host.Children.Clear();

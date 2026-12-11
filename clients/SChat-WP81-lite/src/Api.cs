@@ -211,47 +211,9 @@ namespace SChat
             return "?action=" + action + "&sharecode=" + SHARECODE;
         }
 
-        /// 诊断日志：写隔离存储 crash.txt，桌面用 ISETool 拉回来看。
-        public static void Diag(string msg)
-        {
-            try
-            {
-                using (var store = IsolatedStorageFile.GetUserStoreForApplication())
-                using (var fs = new IsolatedStorageFileStream("crash.txt", FileMode.Append, store))
-                using (var sw = new StreamWriter(fs))
-                    sw.WriteLine(DateTime.Now.ToString("HH:mm:ss") + "  " + msg);
-            }
-            catch { }
-        }
-
         private static readonly Dictionary<string, string> _cookies = new Dictionary<string, string>();
         private static readonly object _lock = new object();
         private const string PREF_COOKIE = "schat_cookies";
-
-        /// 会话 token：登录接口在 JSON 里直接给（服务端也认 cookie，但 Silverlight 下
-        /// cookie 不可靠），每个请求带 X-SChat-Token 头最稳。curl 实测两种都通。
-        public static string SessionToken = "";
-        private const string PREF_TOKEN = "schat_token";
-
-        public static void SaveToken()
-        {
-            try
-            {
-                IsolatedStorageSettings.ApplicationSettings[PREF_TOKEN] = SessionToken;
-                IsolatedStorageSettings.ApplicationSettings.Save();
-            }
-            catch { }
-        }
-
-        private static void LoadToken()
-        {
-            try
-            {
-                string t;
-                if (IsolatedStorageSettings.ApplicationSettings.TryGetValue(PREF_TOKEN, out t)) SessionToken = t ?? "";
-            }
-            catch { }
-        }
 
         public static HUser Me;
 
@@ -285,24 +247,12 @@ namespace SChat
         }
 
         // ---------- cookie ----------
-        /// 存单个 cookie（服务端一次会下发多个，必须逐个存，不能只取第一个）
-        private static void StorePair(string name, string value)
+        private static void StoreCookie(string header)
         {
-            if (string.IsNullOrEmpty(name)) return;
-            lock (_lock) { _cookies[name] = value ?? ""; }
-        }
-
-        /// 兜底：解析 Set-Cookie 头（可能被逗号合并成多个）
-        private static void StoreCookieHeader(string header)
-        {
-            if (string.IsNullOrEmpty(header)) return;
-            foreach (var part in header.Split(','))
-            {
-                var pair = part.Split(';')[0].Trim();
-                int eq = pair.IndexOf('=');
-                if (eq <= 0) continue;
-                StorePair(pair.Substring(0, eq).Trim(), pair.Substring(eq + 1).Trim());
-            }
+            var pair = header.Split(';')[0].Trim();
+            int eq = pair.IndexOf('=');
+            if (eq <= 0) return;
+            lock (_lock) { _cookies[pair.Substring(0, eq)] = pair.Substring(eq + 1); }
         }
 
         private static string CookieHeader()
@@ -327,11 +277,7 @@ namespace SChat
             catch { }
         }
 
-        public static bool RestoreCookies()
-        {
-            LoadToken();
-            Diag("restore token len=" + (SessionToken == null ? 0 : SessionToken.Length));
-            if (!string.IsNullOrEmpty(SessionToken)) return true;
+        public static bool RestoreCookies()        {
             try
             {
                 string raw;
@@ -412,27 +358,13 @@ namespace SChat
                 attempt++;
                 try
                 {
-                    Diag("HTTP " + method + " " + retryUrl);
                     var req = (HttpWebRequest)WebRequest.Create(retryUrl);
                     req.Method = method;
                     req.Accept = "application/json";
                     req.UserAgent = "SChat/1.0 (WP81)";
                     req.Headers["X-Client"] = "schat";
-                    if (!string.IsNullOrEmpty(SessionToken)) req.Headers["X-SChat-Token"] = SessionToken;
-
-                    // 会话 cookie 走 CookieContainer：Silverlight 下手写 Cookie 头会被忽略，
-                    // 而且服务端登录时一次下发 __wb_rsc + schat_token 两个，必须都带上。
-                    var jar = new CookieContainer();
-                    var reqUri = new Uri(retryUrl);
-                    lock (_lock)
-                    {
-                        foreach (var kv in _cookies)
-                        {
-                            try { jar.Add(reqUri, new Cookie(kv.Key, kv.Value, "/", reqUri.Host)); }
-                            catch { }
-                        }
-                    }
-                    req.CookieContainer = jar;
+                    string cookie = CookieHeader();
+                    if (cookie.Length > 0) req.Headers["Cookie"] = cookie;
 
                     Action send = () =>
                     {
@@ -443,12 +375,7 @@ namespace SChat
                             {
                                 using (var resp = (HttpWebResponse)req.EndGetResponse(ar))
                                 {
-                                    try
-                                    {
-                                        foreach (Cookie c in resp.Cookies) StorePair(c.Name, c.Value);
-                                    }
-                                    catch { }
-                                    StoreCookieHeader(resp.Headers["Set-Cookie"]);
+                                    if (resp.Headers["Set-Cookie"] != null) StoreCookie(resp.Headers["Set-Cookie"]);
                                     using (var sr = new StreamReader(resp.GetResponseStream())) body = sr.ReadToEnd();
                                 }
                             }
@@ -460,9 +387,7 @@ namespace SChat
                                     try { using (var sr = new StreamReader(resp.GetResponseStream())) body = sr.ReadToEnd(); } catch { }
                                 }
                             }
-                            catch (Exception ex) { Diag("HTTP EX " + ex.GetType().Name + ": " + ex.Message); if (fail != null) fail(ex.Message); return; }
-
-                            Diag("RESP " + (body.Length > 300 ? body.Substring(0, 300) : body));
+                            catch (Exception ex) { if (fail != null) fail(ex.Message); return; }
 
                             if (body.Contains("slowAES.decrypt") && attempt < 3 && SolveChallenge(body))
                             {
@@ -487,7 +412,7 @@ namespace SChat
                     }
                     else send();
                 }
-                catch (Exception ex) { Diag("HTTP THROW " + ex.GetType().Name + ": " + ex.Message); if (fail != null) fail(ex.Message); }
+                catch (Exception ex) { if (fail != null) fail(ex.Message); }
             };
             loop();
         }
@@ -566,7 +491,6 @@ namespace SChat
                     req.ContentType = "multipart/form-data; boundary=" + boundary;
                     req.UserAgent = "SChat/1.0 (WP8.1)";
                     req.Headers["X-Client"] = "schat";
-                    if (!string.IsNullOrEmpty(SessionToken)) req.Headers["X-SChat-Token"] = SessionToken;
                     req.ContentLength = body.Length;
                     string ck = CookieHeader();
                     if (!string.IsNullOrEmpty(ck)) req.Headers["Cookie"] = ck;
@@ -585,9 +509,8 @@ namespace SChat
                                 using (var sr = new StreamReader(resp.GetResponseStream()))
                                 {
                                     string text = sr.ReadToEnd();
-                                    try { foreach (Cookie c in resp.Cookies) StorePair(c.Name, c.Value); } catch { }
                                     foreach (string h in resp.Headers.AllKeys)
-                                        if (h.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) StoreCookieHeader(resp.Headers[h]);
+                                        if (h.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) StoreCookie(resp.Headers[h]);
                                     string path = null; long size = 0;
                                     try
                                     {
@@ -674,8 +597,6 @@ namespace SChat
             }
             catch { }
             Me = null;
-            SessionToken = "";
-            try { IsolatedStorageSettings.ApplicationSettings.Remove(PREF_TOKEN); IsolatedStorageSettings.ApplicationSettings.Save(); } catch { }
         }
 
         // 登录：走 auth.php，session cookie 制
@@ -688,8 +609,6 @@ namespace SChat
                     var d = Json.ParseObject(body);
                     if (Json.Str(d, "error") != "") { if (fail != null) fail(Json.Str(d, "error")); return; }
                     var u = UserFrom(d);
-                    var tk = Json.Str(d, "token");
-                    if (!string.IsNullOrEmpty(tk)) { SessionToken = tk; SaveToken(); Diag("token saved " + tk.Substring(0, Math.Min(8, tk.Length))); }
                     if (u != null) { Me = u; PersistCookies(); if (ok != null) ok(u); }
                     else if (fail != null) fail("返回里没人");
                 }
