@@ -9215,9 +9215,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 6300;
+	public const int LocalCode = 6400;
 
-	public const string LocalName = "Beta 6.3";
+	public const string LocalName = "Beta 6.4";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
@@ -9303,6 +9303,13 @@ public static class Updater
 		if (!url.StartsWith("/"))
 		{
 			url = "/" + url;
+		}
+		// 下载直链必须先过 sharecode 门：/dl/xxx 不带 sharecode 会返回 403
+		// （实测 /dl/SChat.xap → 403，加 ?sharecode= → 200）。
+		// 少了这一步，自动更新点「下载」会静默失败。
+		if (url.IndexOf("sharecode=", StringComparison.OrdinalIgnoreCase) < 0)
+		{
+			url = url + ((url.IndexOf('?') >= 0) ? "&" : "?") + "sharecode=" + Api.SHARECODE;
 		}
 		return Api.BASE + url;
 	}
