@@ -26,6 +26,13 @@ fi
 mkdir -p "$OUT"
 REFS=""
 for d in "$REFDIR"/*.dll; do REFS="$REFS -r:$d"; done
+# src/Pages/*.cs：按文件拆分的页面（一个文件一个页面类）。目录不存在时通配符不展开，
+# 会当成一个不存在的文件名传给 mcs，所以这里先探测再拼。
+# 只编译 src/*.cs（Beta18 反编译恢复的单文件基线）。
+# src/Pages/ 是「彻底重写」那一轮留下的重构版页面（ChatsPage/ChatThreadPage/
+# ContactPage 等），已在 361c34d 整体回退。若把它拼进编译，XAP 里会同时存在
+# 两套页面类（ChatListPage + ChatsPage），dll 从 165KB 涨到 264KB，
+# 且启动走的是哪一套取决于 SChat.cs，极易出错。目录保留但**不参与编译**。
 mcs -nostdlib -noconfig -target:library -out:"$OUT/SChat.dll" $REFS "$SRC"/*.cs
 echo "DLL: $(ls -la "$OUT/SChat.dll" | awk '{print $5}') bytes"
 
