@@ -18,8 +18,8 @@ namespace SChat
     public static class Updater
     {
         /// 本机版本号。与 WMAppManifest.xml 的 Version="4.8.0.0" 保持一致，发版时两处同改。
-        public const int LocalCode = 6000;
-        public const string LocalName = "Beta 6.0";
+        public const int LocalCode = 6100;
+        public const string LocalName = "Beta 6.1";
 
         private const string PREF_SKIP = "updater_skip_code";
 
