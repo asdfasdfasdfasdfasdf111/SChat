@@ -543,6 +543,41 @@ public static class Api
 		return "?action=" + action + "&sharecode=XCKN4N4XCB";
 	}
 
+	/// 把底层英文异常翻译成用户能看懂的中文提示。
+	/// 之前直接把 ex.Message 显示在红字里（"The remote server returned an error:
+	/// NotFound." 这种），用户完全不知道发生了什么。
+	public static string FriendlyNetError(Exception ex)
+	{
+		string m = (ex == null) ? "" : (ex.Message ?? "");
+		string low = m.ToLowerInvariant();
+		if (low.Contains("timeout") || low.Contains("timed out") || low.Contains("超时"))
+		{
+			return "网络超时，请检查网络后重试";
+		}
+		if (low.Contains("notfound") || low.Contains("not found") || low.Contains("404"))
+		{
+			return "服务器找不到该接口（可能服务未更新）";
+		}
+		if (low.Contains("name resolution") || low.Contains("dns") || low.Contains("host"))
+		{
+			return "无法解析服务器地址，请检查网络";
+		}
+		if (low.Contains("connect") || low.Contains("network") || low.Contains("unreachable"))
+		{
+			return "连不上服务器，请检查网络";
+		}
+		if (low.Contains("401") || low.Contains("403") || low.Contains("unauthorized"))
+		{
+			return "登录已过期，请重新登录";
+		}
+		if (low.Contains("500") || low.Contains("502") || low.Contains("503"))
+		{
+			return "服务器暂时不可用，请稍后重试";
+		}
+		// 兜底：保留原始信息，但标明是网络错误
+		return "网络错误：" + (m.Length > 80 ? m.Substring(0, 80) : m);
+	}
+
 	public static void Diag(string msg)
 	{
 		try
@@ -805,6 +840,8 @@ public static class Api
 				req.Method = method;
 				req.Accept = "application/json";
 				req.UserAgent = "SChat/1.0 (WP81)";
+				// 注意：Silverlight 的 HttpWebRequest 没有 Timeout / ReadWriteTimeout 属性
+				// （那是完整版 .NET 的），只能靠下面的失败重试兜住冷启动超时。
 				req.Headers["X-Client"] = "schat";
 				if (!string.IsNullOrEmpty(SessionToken))
 				{
@@ -871,9 +908,17 @@ public static class Api
 						catch (Exception ex4)
 						{
 							Diag("HTTP EX " + ex4.GetType().Name + ": " + ex4.Message);
+							// 网络类异常自动重试一次：冷启动超时 / 瞬时断连很常见，
+							// 让用户手动点第二遍体验很差，而且日志里全是英文异常。
+							if (attempt < 2)
+							{
+								Diag("retry after: " + ex4.Message);
+								loop();
+								return;
+							}
 							if (fail != null)
 							{
-								fail(ex4.Message);
+								fail(FriendlyNetError(ex4));
 							}
 							return;
 						}
@@ -1477,7 +1522,7 @@ public class App : Application
 		//IL_0010: Expected O, but got Unknown
 		try
 		{
-			ResourceDictionary val = (ResourceDictionary)XamlReader.Load("<ResourceDictionary\n                xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'\n                xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>\n              <!-- WP8.1 默认 TextBox 模板自带白底，改 Background 属性没用，必须换模板 -->\n              <Style TargetType='TextBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n                <Setter Property='Foreground' Value='#FFFFFFFF' />\n                <Setter Property='SelectionForeground' Value='#FFFFFFFF' />\n                <Setter Property='Template'>\n                  <Setter.Value>\n                    <ControlTemplate TargetType='TextBox'>\n                      <Grid Background='Transparent'>\n                        <ScrollViewer x:Name='ContentElement' BorderThickness='0'\n                                      Background='Transparent'\n                                      HorizontalScrollBarVisibility='Hidden'\n                                      VerticalScrollBarVisibility='Hidden'\n                                      Padding='{TemplateBinding Padding}' />\n                        <!-- 少了这一行就没有输入光标 -->\n                        <Rectangle x:Name='CursorElement' Fill='#FFFFFFFF' Width='2'\n                                   HorizontalAlignment='Left' VerticalAlignment='Center'\n                                   Height='26' IsHitTestVisible='False' Opacity='0' />\n                      </Grid>\n                    </ControlTemplate>\n                  </Setter.Value>\n                </Setter>\n              </Style>\n              <Style TargetType='PasswordBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n                <Setter Property='Foreground' Value='#FFFFFFFF' />\n                <Setter Property='Template'>\n                  <Setter.Value>\n                    <ControlTemplate TargetType='PasswordBox'>\n                      <Grid Background='Transparent'>\n                        <ScrollViewer x:Name='ContentElement' BorderThickness='0'\n                                      Background='Transparent'\n                                      HorizontalScrollBarVisibility='Hidden'\n                                      VerticalScrollBarVisibility='Hidden'\n                                      Padding='{TemplateBinding Padding}' />\n                        <Rectangle x:Name='CursorElement' Fill='#FFFFFFFF' Width='2'\n                                   HorizontalAlignment='Left' VerticalAlignment='Center'\n                                   Height='26' IsHitTestVisible='False' Opacity='0' />\n                      </Grid>\n                    </ControlTemplate>\n                  </Setter.Value>\n                </Setter>\n              </Style>\n              <Style TargetType='Button'>\n                <Setter Property='BorderThickness' Value='0' />\n              </Style>\n              <Style TargetType='ListBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n              </Style>\n            </ResourceDictionary>");
+			ResourceDictionary val = (ResourceDictionary)XamlReader.Load("<ResourceDictionary\n                xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'\n                xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>\n              <!--\n                WP8.1 默认 TextBox 模板自带白底，改 Background 属性没用，必须换模板。\n                但换模板有两个硬性要求，少一个就没有输入光标：\n                  1) ContentElement 必须是 ContentControl（不是 ScrollViewer）——\n                     系统靠它承载文本视图，光标是它内部的原生 caret；\n                  2) 不要自己画 CursorElement 的 Rectangle —— 系统不会驱动它。\n                之前把 ContentElement 写成 ScrollViewer 并自绘 Rectangle，\n                结果就是文字能显示、却完全没有光标。\n              -->\n              <Style TargetType='TextBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n                <Setter Property='Foreground' Value='#FFFFFFFF' />\n                <Setter Property='SelectionForeground' Value='#FFFFFFFF' />\n                <Setter Property='CaretBrush' Value='#FFFFFFFF' />\n                <Setter Property='Template'>\n                  <Setter.Value>\n                    <ControlTemplate TargetType='TextBox'>\n                      <Grid Background='Transparent'>\n                        <Border x:Name='EnabledBorder' Background='Transparent'\n                                BorderThickness='0' Padding='{TemplateBinding Padding}'>\n                          <ContentControl x:Name='ContentElement' IsTabStop='False'\n                                          HorizontalContentAlignment='Stretch'\n                                          VerticalContentAlignment='Center'\n                                          Foreground='{TemplateBinding Foreground}'\n                                          Background='Transparent' />\n                        </Border>\n                      </Grid>\n                    </ControlTemplate>\n                  </Setter.Value>\n                </Setter>\n              </Style>\n              <Style TargetType='PasswordBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n                <Setter Property='Foreground' Value='#FFFFFFFF' />\n                <Setter Property='CaretBrush' Value='#FFFFFFFF' />\n                <Setter Property='Template'>\n                  <Setter.Value>\n                    <ControlTemplate TargetType='PasswordBox'>\n                      <Grid Background='Transparent'>\n                        <Border x:Name='EnabledBorder' Background='Transparent'\n                                BorderThickness='0' Padding='{TemplateBinding Padding}'>\n                          <ContentControl x:Name='ContentElement' IsTabStop='False'\n                                          HorizontalContentAlignment='Stretch'\n                                          VerticalContentAlignment='Center'\n                                          Foreground='{TemplateBinding Foreground}'\n                                          Background='Transparent' />\n                        </Border>\n                      </Grid>\n                    </ControlTemplate>\n                  </Setter.Value>\n                </Setter>\n              </Style>\n              <Style TargetType='Button'>\n                <Setter Property='BorderThickness' Value='0' />\n              </Style>\n              <Style TargetType='ListBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n              </Style>\n            </ResourceDictionary>");
 			Application.Current.Resources.MergedDictionaries.Add(val);
 			Log("global styles applied");
 		}
@@ -3170,6 +3215,13 @@ public static class Notify
 
 	private static void ShowBanner(string text, Msg first)
 	{
+		// 轮询回调在后台线程，创建 Border/TextBlock 这类 DependencyObject 必须回 UI 线程，
+		// 否则抛 UnauthorizedAccessException: Invalid cross-thread access。
+		if (!Deployment.Current.Dispatcher.CheckAccess())
+		{
+			Deployment.Current.Dispatcher.BeginInvoke((Action)delegate { ShowBanner(text, first); });
+			return;
+		}
 		//IL_001e: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0024: Expected O, but got Unknown
 		//IL_0054: Unknown result type (might be due to invalid IL or missing references)
@@ -3289,7 +3341,36 @@ public static class Ui
 		Color.FromArgb(byte.MaxValue, (byte)100, (byte)118, (byte)135)
 	};
 
-	public static void Swap(StackPanel host, Action<StackPanel> build)
+	/// 清空列表内容但保留指定控件。
+	/// 各 Section 的 status TextBlock 在构造时就挂进了 body，直接 Clear 会把它一起摘掉，
+	/// 之后 _xxxStatus.Text = "加载中…" 就写到脱离界面的控件上 ——
+	/// 表现为「加载提示不动」「报错看不见」。
+	public static void ClearKeep(StackPanel body, params FrameworkElement[] keep)
+	{
+		if (body == null)
+		{
+			return;
+		}
+		for (int i = ((Panel)body).Children.Count - 1; i >= 0; i--)
+		{
+			UIElement child = ((Panel)body).Children[i];
+			bool kept = false;
+			for (int k = 0; k < keep.Length; k++)
+			{
+				if (ReferenceEquals(keep[k], child))
+				{
+					kept = true;
+					break;
+				}
+			}
+			if (!kept)
+			{
+				((Panel)body).Children.RemoveAt(i);
+			}
+		}
+	}
+
+	public static void Swap(StackPanel host, Action<StackPanel> build, params FrameworkElement[] keep)
 	{
 		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0013: Expected O, but got Unknown
@@ -3314,10 +3395,19 @@ public static class Ui
 				return;
 			}
 		}
-		((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Clear();
+		// 关键：不能直接把 val.Children[i] 挂到 host —— 它们此时还属于 val，
+		// 再 Add 会抛 "Element is already the child of another element"。
+		// 必须先把它们从 val 上摘下来（收集后 Clear），再挂到 host。
+		List<UIElement> items = new List<UIElement>();
 		for (int i = 0; i < ((PresentationFrameworkCollection<UIElement>)(object)((Panel)val).Children).Count; i++)
 		{
-			((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add(((PresentationFrameworkCollection<UIElement>)(object)((Panel)val).Children)[i]);
+			items.Add(((PresentationFrameworkCollection<UIElement>)(object)((Panel)val).Children)[i]);
+		}
+		((PresentationFrameworkCollection<UIElement>)(object)((Panel)val).Children).Clear();
+		ClearKeep(host, keep);
+		for (int j = 0; j < items.Count; j++)
+		{
+			((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add(items[j]);
 		}
 	}
 
@@ -5004,7 +5094,7 @@ public class ChatListPage : PhoneApplicationPage
 							((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add(ChatRowUi(list2[j]));
 						}
 					}
-				});
+				}, _chatsStatus);
 			});
 		}, delegate(string err2)
 		{
@@ -5023,7 +5113,7 @@ public class ChatListPage : PhoneApplicationPage
 					val.TextWrapping = (TextWrapping)2;
 					((FrameworkElement)val).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
 					((PresentationFrameworkCollection<UIElement>)(object)children).Add((UIElement)(object)val);
-				});
+				}, _chatsStatus);
 			});
 		});
 	}
@@ -5232,7 +5322,7 @@ public class ChatListPage : PhoneApplicationPage
 				//IL_01ae: Unknown result type (might be due to invalid IL or missing references)
 				//IL_01b4: Expected O, but got Unknown
 				//IL_01fb: Unknown result type (might be due to invalid IL or missing references)
-				((PresentationFrameworkCollection<UIElement>)(object)((Panel)_hotBody).Children).Clear();
+				Ui.ClearKeep(_hotBody, _hotStatus);
 				_hotStatus.Text = "";
 				if (list.Count == 0)
 				{
@@ -5351,7 +5441,7 @@ public class ChatListPage : PhoneApplicationPage
 				//IL_0429: Unknown result type (might be due to invalid IL or missing references)
 				//IL_042f: Expected O, but got Unknown
 				//IL_043a: Unknown result type (might be due to invalid IL or missing references)
-				((PresentationFrameworkCollection<UIElement>)(object)((Panel)_peopleBody).Children).Clear();
+				Ui.ClearKeep(_peopleBody, _peopleStatus);
 				_peopleStatus.Text = "";
 				Grid val = new Grid();
 				((FrameworkElement)val).Margin = new Thickness(32.0, 12.0, 32.0, 12.0);
@@ -5541,7 +5631,7 @@ public class ChatListPage : PhoneApplicationPage
 				//IL_036c: Unknown result type (might be due to invalid IL or missing references)
 				//IL_0372: Expected O, but got Unknown
 				//IL_0407: Unknown result type (might be due to invalid IL or missing references)
-				((PresentationFrameworkCollection<UIElement>)(object)((Panel)_feedBody).Children).Clear();
+				Ui.ClearKeep(_feedBody, _feedStatus);
 				_feedStatus.Text = "";
 				Grid val = new Grid();
 				((FrameworkElement)val).Margin = new Thickness(32.0, 4.0, 32.0, 8.0);
@@ -5778,7 +5868,7 @@ public class ChatListPage : PhoneApplicationPage
 			//IL_0220: Unknown result type (might be due to invalid IL or missing references)
 			//IL_023b: Unknown result type (might be due to invalid IL or missing references)
 			//IL_0245: Expected O, but got Unknown
-			((PresentationFrameworkCollection<UIElement>)(object)((Panel)_meBody).Children).Clear();
+			Ui.ClearKeep(_meBody, _meStatus);
 			UIElementCollection children = ((Panel)_meBody).Children;
 			TextBlock val = new TextBlock();
 			val.Text = ((me == null || !(me.username != "")) ? "我" : me.username);
@@ -8542,6 +8632,14 @@ public class MePage : PhoneApplicationPage
 			Nav.Back();
 		}));
 		HUser me = Api.Me;
+		// 头像：方形色块 + 首字母（与安卓 Atoms.kt 的 Avatar 一致），96px。
+		// 之前「我」页根本没有头像 —— 只显示了名字和 #id。
+		string meName = ((me == null || !(me.username != "")) ? "我" : me.username);
+		string meInitial = ((meName.Length > 0) ? meName.Substring(0, 1).ToUpperInvariant() : "?");
+		Border meAvatar = Metro.Avatar(meInitial, 96.0, meName);
+		((FrameworkElement)meAvatar).HorizontalAlignment = HorizontalAlignment.Left;
+		((FrameworkElement)meAvatar).Margin = new Thickness(0.0, 8.0, 0.0, 12.0);
+		((PresentationFrameworkCollection<UIElement>)(object)((Panel)body).Children).Add((UIElement)(object)meAvatar);
 		UIElementCollection children = ((Panel)body).Children;
 		TextBlock val = new TextBlock();
 		val.Text = ((me == null || !(me.username != "")) ? "我" : me.username);
@@ -9117,9 +9215,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 5900;
+	public const int LocalCode = 6300;
 
-	public const string LocalName = "Beta 5.9";
+	public const string LocalName = "Beta 6.3";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
@@ -9188,12 +9286,43 @@ public static class Updater
 		return IsNewer(info) && info.code != SkippedCode();
 	}
 
+	/// 服务端返回的 wp81Url 是相对路径（/dl/SChat.xap）。
+	/// 直接 new Uri(url, UriKind.Absolute) 会抛 UriFormatException，
+	/// 表现就是「点了更新按钮完全没反应」。这里统一补成绝对地址。
+	public static string AbsoluteUrl(string url)
+	{
+		if (string.IsNullOrEmpty(url))
+		{
+			return "";
+		}
+		if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+		    url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			return url;
+		}
+		if (!url.StartsWith("/"))
+		{
+			url = "/" + url;
+		}
+		return Api.BASE + url;
+	}
+
+	/// 打开系统浏览器下载 XAP。
+	///
+	/// 为什么只能到这一步：WP8.1 的 Silverlight 运行时不允许访问
+	/// Windows.Management.Deployment（那是 appx/WinRT 的能力，且需要
+	/// packageManagement 受限能力），所以 XAP 不能在程序内静默安装。
+	/// 系统里唯一能触发 XAP 安装器的入口就是「浏览器下载 → 点下载项」。
+	/// 所以这里把直链交给浏览器，下载完用户在「文件 → 下载」里点一下即可。
 	public static void OpenDownload(Info info)
 	{
-		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0006: Expected O, but got Unknown
+		string abs = AbsoluteUrl((info == null) ? "" : info.url);
+		if (string.IsNullOrEmpty(abs))
+		{
+			return;
+		}
 		WebBrowserTask val = new WebBrowserTask();
-		val.Uri = new Uri(info.url, UriKind.Absolute);
+		val.Uri = new Uri(abs, UriKind.Absolute);
 		val.Show();
 	}
 
@@ -9204,7 +9333,8 @@ public static class Updater
 			return "";
 		}
 		string text = ((info.size <= 0) ? "" : ("（" + info.size / 1024 / 1024 + " MB）"));
-		return "新版本 " + ((!(info.name == "")) ? info.name : info.code.ToString()) + text + "\n下载后需要手动点安装。";
+		return "新版本 " + ((!(info.name == "")) ? info.name : info.code.ToString()) + text +
+			"\n\n点「下载」会用浏览器下载安装包。\n下载完成后在「文件 → 下载」里点它，\n系统会自动弹出安装。";
 	}
 }
 }
