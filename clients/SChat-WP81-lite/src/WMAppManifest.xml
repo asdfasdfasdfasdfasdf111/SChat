@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Deployment xmlns="http://schemas.microsoft.com/windowsphone/2014/deployment" AppPlatformVersion="8.1">
-  <DefaultLanguage code="zh-CN" />
-  <App ProductID="{A7C5F120-6B44-4E1D-9C33-8F0D2B41E5A1}"
+  <DefaultLanguage xmlns="" code="zh-CN" />
+  <App xmlns="" ProductID="{A7C5F120-6B44-4E1D-9C33-8F0D2B41E5A1}"
        Title="SChat" RuntimeType="Silverlight" Version="5.0.0.0" Genre="apps.normal"
-       Author="SChat" Description="聊天，本该这么轻。" Publisher="SChat"
+       Author="SChat" Description="聊天，本该这么轻。" Publisher="CN=SChatDev"
        PublisherID="{B8D6E231-7C55-4F2E-AD44-9A1E3C52F6B2}">
     <IconPath IsRelative="true" IsResource="false">Assets/ApplicationIcon.png</IconPath>
     <Capabilities>
       <Capability Name="ID_CAP_NETWORKING" />
-      <!-- PhotoChooserTask（选图/拍照）必需，缺了调用会直接抛异常 -->
-      <Capability Name="ID_CAP_MEDIALIB_PHOTO" />
-      <Capability Name="ID_CAP_ISV_CAMERA" />
     </Capabilities>
     <Tasks>
       <DefaultTask Name="_default" NavigationPage="MainPage.xaml" />

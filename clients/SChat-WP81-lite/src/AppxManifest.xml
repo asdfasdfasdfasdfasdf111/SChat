@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/2010/manifest" xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest" xmlns:m3="http://schemas.microsoft.com/appx/2014/manifest">
+  <Identity Name="a7c5f120-6b44-4e1d-9c33-8f0d2b41e5a1" Publisher="CN=b8d6e231-7c55-4f2e-ad44-9a1e3c52f6b2" Version="5.0.0.0" />
+  <mp:PhoneIdentity PhoneProductId="{a7c5f120-6b44-4e1d-9c33-8f0d2b41e5a1}" PhonePublisherId="{b8d6e231-7c55-4f2e-ad44-9a1e3c52f6b2}" />
+  <Properties>
+    <DisplayName>SChat</DisplayName>
+    <PublisherDisplayName>SChat</PublisherDisplayName>
+    <Logo>Assets\ApplicationIcon.png</Logo>
+  </Properties>
+  <Prerequisites>
+    <OSMinVersion>6.3.1</OSMinVersion>
+    <OSMaxVersionTested>6.3.1</OSMaxVersionTested>
+  </Prerequisites>
+  <Resources>
+    <Resource Language="zh-CN" />
+  </Resources>
+  <Capabilities>
+    <Capability Name="internetClient" />
+  </Capabilities>
+  <Applications>
+    <Application Id="App" Executable="SChat.dll" EntryPoint="SChat.App">
+      <m3:VisualElements DisplayName="SChat" Description="chat" BackgroundColor="transparent" Square150x150Logo="Assets\FlipCycleTileMedium.png" Square44x44Logo="Assets\FlipCycleTileSmall.png" />
+    </Application>
+  </Applications>
+</Package>

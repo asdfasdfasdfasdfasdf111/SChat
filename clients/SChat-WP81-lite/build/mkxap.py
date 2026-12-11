@@ -8,6 +8,14 @@ dll, out = sys.argv[1], sys.argv[2]
 
 # (zip 内路径, 本地文件)
 entries = [
+    # XAP 是 OPC 包：缺 [Content_Types].xml 时 Package.Open 失败，
+    # 部署工具就报 "The package does not contain the expected manifest file"。
+    ("[Content_Types].xml", os.path.join(SRC, "_ContentTypes.xml")),
+    # WP8.1 XAP 必须带 AppxManifest.xml，否则 AppDeployCmd 报
+    # "The package does not contain the expected manifest file."
+    # 让 AppDeployCmd 跳过 MDIL 再编译（见 src/MDILFileList.xml 注释）
+    ("MDILFileList.xml", os.path.join(SRC, "MDILFileList.xml")),
+    ("AppxManifest.xml", os.path.join(SRC, "AppxManifest.xml")),
     ("AppManifest.xaml", os.path.join(SRC, "AppManifest.xaml")),
     ("WMAppManifest.xml", os.path.join(SRC, "WMAppManifest.xml")),
     ("SChat.dll", dll),

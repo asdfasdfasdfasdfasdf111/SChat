@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AppDeployCmd 的 Utils.IsXapApplicableForMDILGeneration：
+     XAP 根目录只要有 MDILFileList.xml / MDILFileListXap.xml / MDILFileListAppx.xml 之一，
+     就返回 false —— 即跳过 PC 端 MDIL 再编译，直接按 IL 部署。
+     不跳过的话它会去找 <解包目录>\MSIL\MDILProjectFiles.xml（VS 构建中间产物），
+     手写 XAP 不可能有，于是报 FileNotFoundException。
+     Silverlight 应用本来就是 IL 由设备 JIT，跳过 MDIL 不影响运行。 -->
+<MDILFileList />
