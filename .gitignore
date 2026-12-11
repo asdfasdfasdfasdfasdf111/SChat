@@ -28,3 +28,6 @@ clients/SChat-WP/Gen/
 
 # 宣传片工程与成片
 宣传片/
+
+# WP8.1 签名私钥，绝不入库
+signing/*.pfx
