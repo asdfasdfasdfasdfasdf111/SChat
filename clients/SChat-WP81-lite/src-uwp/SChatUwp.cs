@@ -1691,6 +1691,13 @@ public partial class App : Application
 				Window.Current.Content = RootFrame;
 				Log("Window.Content set");
 
+				// 【关键】必须在这里就激活窗口。
+				// UWP 的启动画面会一直停着，直到应用渲染出第一帧；
+				// 如果 Activate 放在后面、而前面任何一步抛了异常，
+				// 就会跳到 catch 永远不激活 —— 表现就是「一直停在 logo」。
+				Window.Current.Activate();
+				Log("Window activated (early)");
+
 				ApplyGlobalStyles();
 
 				// 系统返回键：UWP 用 SystemNavigationManager，不再有 BackKeyPress
@@ -1733,9 +1740,6 @@ public partial class App : Application
 				CurrentPage = _start;
 				Log("content set OK");
 
-				Window.Current.Activate();
-				Log("Window activated");
-
 				// 调试用：每 5 秒自截一张到 LocalFolder
 				DispatcherQueueTimer val = DispatcherQueue.GetForCurrentThread().CreateTimer();
 				val.Interval = TimeSpan.FromSeconds(5.0);
@@ -1757,9 +1761,11 @@ public partial class App : Application
 				try
 				{
 					RootFrame.Content = ErrorPage(ex2);
+					Window.Current.Activate();
 				}
-				catch
+				catch (Exception ex3)
 				{
+					Log("even ErrorPage failed: " + ex3);
 				}
 			}
 		}
@@ -1853,10 +1859,15 @@ public partial class App : Application
 		val2.TextWrapping = (TextWrapping)2;
 		val2.FontSize = 14.0;
 		((FrameworkElement)val2).Margin = new Thickness(12.0);
-		val2.Text = "SChat 启动失败\n\n" + ex.GetType().FullName + "\n" + ex.Message;
+		val2.Text = "SChat 启动失败\n\n" + ex.GetType().FullName + "\n\n" + ex.Message +
+			"\n\n--- StackTrace ---\n" + ex.StackTrace;
+		// 明确设置颜色，避免在浅色主题下白字看不见
+		val2.Foreground = new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+		val2.IsTextSelectionEnabled = true;
 		ScrollViewer val3 = new ScrollViewer();
 		((ContentControl)val3).Content = val2;
 		((UserControl)val).Content = (UIElement)(object)val3;
+		val.Background = new SolidColorBrush(Color.FromArgb(byte.MaxValue, 0, 0, 0));
 		return val;
 	}
 }

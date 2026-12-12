@@ -20,7 +20,7 @@
     <ProjectTypeGuids>{A5A43C5B-DE2A-4C0C-9213-0A381AF9435A};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
     <WindowsAppContainer>true</WindowsAppContainer>
     <LangVersion>latest</LangVersion>
-    <RuntimeIdentifiers>win10;win10-arm;win10-x64;win10-x86;win10-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers>win10;win10-arm;win10-arm-aot;win10-x64;win10-x64-aot;win10-x86;win10-x86-aot;win10-arm64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)'=='Debug'">
@@ -31,6 +31,11 @@
   <PropertyGroup Condition="'$(Configuration)'=='Release'">
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
+    <!-- 关键：开启 .NET Native，编译期把 IL 编成原生码。
+         这样产物不再需要 Microsoft.NET.CoreRuntime 框架包（Debug 版才需要），
+         启动更快、内存更省。 -->
+    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
+    <UseDotNetNativeSharedAssemblyFrameworkPackage>false</UseDotNetNativeSharedAssemblyFrameworkPackage>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM'"><PlatformTarget>ARM</PlatformTarget>
