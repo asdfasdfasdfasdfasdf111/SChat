@@ -3711,6 +3711,11 @@ public static class Ui
 		//IL_00a8: Expected O, but got Unknown
 		Button val = new Button();
 		((ContentControl)val).Content = text;
+		// 关键：WP8.1 的 Button 默认 MinWidth=109、Padding=(6,6,6,6)。
+		// 只设 Width=56 会被 MinWidth 撑到 109 —— 聊天页顶栏的「←」返回键
+		// 就是这样被挤到列中间、看起来「没有渲染」，其实点得到。
+		((FrameworkElement)val).MinWidth = 0.0;
+		((Control)val).Padding = new Thickness(0.0);
 		((FrameworkElement)val).Height = height;
 		((Control)val).FontSize = 15.0;
 		((Control)val).Background = Theme.Transparent;
@@ -6337,9 +6342,12 @@ public class ChatPage : PhoneApplicationPage
 		((PresentationFrameworkCollection<ColumnDefinition>)(object)columnDefinitions8).Add(val6);
 		Button val14 = new Button();
 		((ContentControl)val14).Content = "@";
-		((FrameworkElement)val14).Width = 52.0;
+		// WP8.1 的 Button 默认 MinWidth=109：只设 Width=52 会被 MinWidth 撑到 109，
+		// 列宽不够就把文字裁成半个字符（截图里只剩一个「(」）。必须显式归零。
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 56.0;
 		((FrameworkElement)val14).Height = 64.0;
-		((Control)val14).FontSize = 27.0;
+		((Control)val14).FontSize = 22.0;
 		((Control)val14).Background = Theme.Transparent;
 		((Control)val14).Foreground = Theme.Accent;
 		((Control)val14).BorderThickness = new Thickness(0.0);
@@ -6348,9 +6356,10 @@ public class ChatPage : PhoneApplicationPage
 		((PresentationFrameworkCollection<UIElement>)(object)((Panel)val13).Children).Add((UIElement)(object)val15);
 		val14 = new Button();
 		((ContentControl)val14).Content = "+";
-		((FrameworkElement)val14).Width = 52.0;
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 56.0;
 		((FrameworkElement)val14).Height = 64.0;
-		((Control)val14).FontSize = 30.0;
+		((Control)val14).FontSize = 24.0;
 		((Control)val14).Background = Theme.Transparent;
 		((Control)val14).Foreground = Theme.Accent;
 		((Control)val14).BorderThickness = new Thickness(0.0);
@@ -9428,9 +9437,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 7300;
+	public const int LocalCode = 7400;
 
-	public const string LocalName = "Beta 7.3";
+	public const string LocalName = "Beta 7.4";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
