@@ -1467,6 +1467,28 @@ async function handleAuthCompat(req, res, url, body) {
     })
   }
 
+  // 改资料（昵称 / 签名 / 头像）。客户端 MePage 打的就这个 action，
+  // 之前这里没实现，所以「保存资料」永远失败。
+  if (action === 'profile' || action === 'update_profile') {
+    const tk = String(req.headers['x-schat-token'] || q('token') || '').trim()
+    if (!tk) return json(res, 200, { error: '请先登录' })
+    const payload = { token: tk }
+    const uname = q('username').trim()
+    if (uname) payload.username = uname.slice(0, 32)
+    if (url.searchParams.get('bio') !== null || body.bio !== undefined) {
+      payload.bio = q('bio').slice(0, 500)
+    }
+    if (url.searchParams.get('avatar') !== null || body.avatar !== undefined) {
+      payload.avatar = q('avatar').slice(0, 500)
+    }
+    try {
+      const text = await callUpstreamPost('user_update', payload)
+      return send(res, 200, text, 'application/json; charset=utf-8')
+    } catch (e) {
+      return json(res, 200, { error: '保存失败', detail: String(e.message || e).slice(0, 200) })
+    }
+  }
+
   if (action === 'sendcode' || action === 'register_code') {
     const r = await issueCode(res, 'register', q('email'))
     if (!r.ok) return json(res, 200, { error: r.error })
