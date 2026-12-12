@@ -7543,6 +7543,10 @@ public class ChatPage : Page
 	/// 上一次渲染的消息内容签名：没变化就不重建，避免轮询时整页闪烁
 	private long _lastSig;
 
+	/// 发送中的本地图片气泡：轮询重画后必须重新挂回列表末尾，
+	/// 否则 Children.Clear 会把它们一起清掉，看起来就是"图没发出去"。
+	private readonly List<UIElement> _pendingShells = new List<UIElement>();
+
 	public ChatPage()
 	{
 		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
@@ -8081,6 +8085,20 @@ public class ChatPage : Page
 					{
 						_scroll.ScrollToVerticalOffset(prevOffset);
 					}
+					// 把"发送中"的本地图片气泡重新挂回末尾
+					foreach (UIElement ps in _pendingShells)
+					{
+						try
+						{
+							if (!((Panel)_bubbles).Children.Contains(ps))
+							{
+								((Panel)_bubbles).Children.Add(ps);
+							}
+						}
+						catch
+						{
+						}
+					}
 				}
 			});
 		};
@@ -8355,21 +8373,9 @@ public class ChatPage : Page
 		{
 			_scroll.UpdateLayout();
 			_scroll.ScrollToVerticalOffset(double.MaxValue);
-			DispatcherTimer t = new DispatcherTimer();
-			t.Interval = TimeSpan.FromMilliseconds(60.0);
-			t.Tick += delegate(object ts, object te)
-			{
-				t.Stop();
-				try
-				{
-					_scroll.UpdateLayout();
-					_scroll.ScrollToVerticalOffset(double.MaxValue);
-				}
-				catch
-				{
-				}
-			};
-			t.Start();
+			// 只在输入框变矮（消息区变高）时补一次；
+			// Poll 的渲染自己会贴底，这里不再加 Timer 与它竞争 ——
+			// 两个滚动动作打架就是"发完消息弹上去"的来源。
 		}
 		catch
 		{
@@ -8506,31 +8512,28 @@ public class ChatPage : Page
 			((Panel)_bubbles).Children.Add((UIElement)(object)shell);
 			ScrollToBottomSoon();
 
-			ProgressRing ring = new ProgressRing();
-			ring.IsActive = true;
-			ring.Width = 46.0;
-			ring.Height = 46.0;
-			ring.Foreground = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
-			Grid overlay = new Grid();
-			((Panel)overlay).Children.Add((UIElement)(object)ring);
+			// 不要进度环（用户明确说可以不做），只放一行"发送中…"角标：
+			// 界面先发出去，后端确认后由 Poll 用真实消息替换。
 			TextBlock pct = new TextBlock();
-			pct.Text = "0%";
-			pct.FontSize = 13.0;
-			pct.Foreground = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
-			pct.HorizontalAlignment = HorizontalAlignment.Center;
-			pct.VerticalAlignment = VerticalAlignment.Center;
-			((Panel)overlay).Children.Add((UIElement)(object)pct);
-			// cell（预览+失败提示）在下、overlay（圆环+百分比）在上
+			pct.Text = "发送中…";
+			pct.FontSize = 14.0;
+			pct.Foreground = Theme.Dim;
+			pct.HorizontalAlignment = HorizontalAlignment.Right;
+			pct.Margin = new Thickness(0.0, 2.0, 6.0, 4.0);
 			Grid host2 = new Grid();
 			((Panel)host2).Children.Add((UIElement)(object)cell);
-			((Panel)host2).Children.Add((UIElement)(object)overlay);
+			((Panel)host2).Children.Add((UIElement)(object)pct);
 			shell.Child = (UIElement)(object)host2;
+			// 记入挂起列表：每次轮询重画后都要重新挂回去，否则会被 Clear 掉，
+			// 看起来就是"图片气泡根本没出现"。
+			_pendingShells.Add(shell);
 
 			Action<string> done = delegate(string err2)
 			{
 				UwpCompat.UiPost(delegate
 				{
 					try { ((Panel)_bubbles).Children.Remove(shell); } catch { }
+					try { _pendingShells.Remove(shell); } catch { }
 					if (err2 != null && err2 != "")
 					{
 						_status.Text = "发送失败：" + err2;
@@ -8547,9 +8550,7 @@ public class ChatPage : Page
 			Action trySend = null;
 			trySend = delegate
 			{
-				ring.IsActive = true;
-				ring.Visibility = Visibility.Visible;
-				pct.Visibility = Visibility.Visible;
+				pct.Text = "发送中…";
 				failed.Visibility = Visibility.Collapsed;
 				preview.Opacity = 0.65;
 				Api.UploadAttachment(data, "photo.jpg", delegate(string path, long size)
@@ -8571,16 +8572,11 @@ public class ChatPage : Page
 				{
 					UwpCompat.UiPost(delegate
 					{
-						ring.IsActive = false;
-						ring.Visibility = Visibility.Collapsed;
 						pct.Visibility = Visibility.Collapsed;
 						failed.Visibility = Visibility.Visible;
 						preview.Opacity = 1.0;
 					});
-				}, delegate(int p5)
-				{
-					UwpCompat.UiPost(delegate { pct.Text = p5 + "%"; });
-				});
+				}, null);
 			};
 			shell.Tapped += delegate(object ts, TappedRoutedEventArgs te)
 			{
