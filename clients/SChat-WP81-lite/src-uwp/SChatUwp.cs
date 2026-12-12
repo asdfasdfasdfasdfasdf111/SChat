@@ -2033,6 +2033,11 @@ public partial class App : Application
 		// 连 App 构造函数都能写，所以即使 OnLaunched 没跑到也能证明 CLR 起来了。
 		internal static async void MarkStage(string stage)
 		{
+			// 诊断总开关关闭时，任何截图路径都必须直接返回
+			if (!Api.Verbose)
+			{
+				return;
+			}
 			try
 			{
 				StorageFolder lib = KnownFolders.PicturesLibrary;
@@ -2055,6 +2060,11 @@ public partial class App : Application
 
 		private static async void ShootAfter(int ms, string name)
 		{
+			// 诊断总开关关闭时，任何截图路径都必须直接返回
+			if (!Api.Verbose)
+			{
+				return;
+			}
 			try
 			{
 				await Task.Delay(ms);
@@ -2408,6 +2418,11 @@ public partial class App : Application
 
 	public static void CaptureScreen(string name)
 	{
+			// 诊断总开关关闭时，任何截图路径都必须直接返回
+			if (!Api.Verbose)
+			{
+				return;
+			}
 		// UWP 没有 Silverlight 的 new WriteableBitmap(UIElement) 和 SaveJpeg 扩展，
 		// 改用 RenderTargetBitmap 渲染 + BitmapEncoder 编码。整体是异步的，
 		// 这里 fire-and-forget：截图只是调试辅助，失败不影响业务。
@@ -2418,6 +2433,11 @@ public partial class App : Application
 	/// manifest 已声明 picturesLibrary，所以不需要额外权限。
 	private static async void CaptureToCameraRoll(string name)
 	{
+			// 诊断总开关关闭时，任何截图路径都必须直接返回
+			if (!Api.Verbose)
+			{
+				return;
+			}
 		try
 		{
 			UIElement root = (Window.Current == null) ? null : (Window.Current.Content as UIElement);
@@ -2469,6 +2489,11 @@ public partial class App : Application
 
 	private static async void CaptureScreenAsync(string name)
 	{
+			// 诊断总开关关闭时，任何截图路径都必须直接返回
+			if (!Api.Verbose)
+			{
+				return;
+			}
 		try
 		{
 			UIElement root = null;
