@@ -860,15 +860,20 @@ namespace SChat
         }
 
         /// 安卓 ChatHeader:612-636 的点击：群聊 → 群信息页，单聊 → 联系人资料页。
-        ///
-        /// 这一版 WP8.1 的页面清单里还没有这两个页面（Pages/ 下只有 ChatsPage，
-        /// SettingsPages 里的 SettingsPageV2 / MePageV2 / ProfilePageV2，后者是「我的资料」），
-        /// 所以先不跳转，只在输入栏上方给一句提示；等 GroupInfoScreen / 带 user_id 的资料页
-        /// 落地后，把这里换成 Nav.To(...) 即可，页面其余部分不用动。
+        /// WP 端：群聊进 Pages/ContentPages.cs 的 GroupInfoPageV2（静态 ConvId 入口），
+        /// 单聊进 ProfilePage（静态 UserId / UserName 入口，和旧 ChatPage 的用法一致）。
         private void OpenInfo()
         {
             if (_convId <= 0) return;
-            Notice(_isGroup ? "群信息页还没移植" : "联系人资料页还没移植");
+            if (_isGroup)
+            {
+                GroupInfoPageV2.ConvId = _convId;
+                Nav.To(new GroupInfoPageV2());
+                return;
+            }
+            ProfilePage.UserId = _peerId;
+            ProfilePage.UserName = _peerName != "" ? _peerName : _title;
+            Nav.To(new ProfilePage());
         }
 
         // =====================================================================
@@ -996,6 +1001,8 @@ namespace SChat
         // 7. 图片 / 文件 / 语音气泡的媒体体：WP8.1 端不做图片解码与文件下载，
         //    正文沿用 Msg.DisplayText() 的占位标签（[图片] / 📎 文件名 / 🎤 语音）。
         // 8. 会话背景色（安卓 chat.bg）：需要服务端背景图与 6 档预设色，本页未接（保持 Metro.Bg）。
+        // 9. 顶栏「在线小圆点」（安卓 OnlineDot）：Metro 没有 dot 构件，且服务端不给在线状态，
+        //    按「不许手拼看起来像的控件」这条规矩，本页不画这个点。
         // =====================================================================
 
         /// <summary>
