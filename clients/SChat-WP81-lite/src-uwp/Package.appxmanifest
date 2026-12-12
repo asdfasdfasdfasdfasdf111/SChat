@@ -7,7 +7,7 @@
   IgnorableNamespaces="uap mp rescap">
 
   <Identity Name="SChat.UWP" Publisher="CN=SChatDev"
-            Version="9.2.1.0" ProcessorArchitecture="arm" />
+            Version="9.2.3.0" ProcessorArchitecture="arm" />
 
   <mp:PhoneIdentity PhoneProductId="a7c5f120-6b44-4e1d-9c33-8f0d2b41e5a1"
                     PhonePublisherId="00000000-0000-0000-0000-000000000000" />
@@ -45,6 +45,7 @@
   <Capabilities>
     <!-- 只要联网。工具链/安装都不再依赖任何受限能力。 -->
     <Capability Name="internetClient" />
+    <Capability Name="privateNetworkClientServer" />
     <uap:Capability Name="picturesLibrary" />
     <!-- 受限能力：允许应用自己调用 PackageManager 安装/更新包。
          这样 SChat 就能自己装新版本，不用再绕 ImMobile。

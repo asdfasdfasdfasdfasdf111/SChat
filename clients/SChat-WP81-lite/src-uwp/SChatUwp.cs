@@ -897,6 +897,37 @@ public static class Api
 	/// 最近几条 Diag，供屏幕诊断叠层显示（这样截图就能看到 HTTP 到底发生了什么）
 	public static readonly StringBuilder DiagTail = new StringBuilder();
 
+	/// 日志推送专用客户端：与业务 HttpClient 完全隔离，
+	/// 即使业务请求全部挂死，这条通道也能独立工作。
+	private static readonly HttpClient _logHttp = CreateLogHttp();
+	private static DateTime _lastPush = DateTime.MinValue;
+
+	private static HttpClient CreateLogHttp()
+	{
+		HttpClient h = new HttpClient();
+		try { h.Timeout = TimeSpan.FromSeconds(5.0); } catch { }
+		return h;
+	}
+
+	/// 把当前日志 POST 到电脑上的接收服务器（局域网直连）。
+	/// 这条通道也是网络诊断的一部分：能连局域网说明网络栈没坏。
+	public static async void PushLog()
+	{
+		try
+		{
+			if ((DateTime.Now - _lastPush).TotalMilliseconds < 1200.0)
+			{
+				return;
+			}
+			_lastPush = DateTime.Now;
+			StringContent c = new StringContent(DiagTail.ToString(), Encoding.UTF8, "text/plain");
+			await _logHttp.PostAsync("http://192.168.1.27:8099/log", c);
+		}
+		catch
+		{
+		}
+	}
+
 	private static HttpClient CreateHttp()
 	{
 		HttpClient h = new HttpClient();
@@ -917,9 +948,26 @@ public static class Api
 			try
 			{
 				DiagTail.Append(msg).Append("\n");
-				if (DiagTail.Length > 1400)
+				if (DiagTail.Length > 4000)
 				{
-					DiagTail.Remove(0, DiagTail.Length - 1400);
+					DiagTail.Remove(0, DiagTail.Length - 4000);
+				}
+				// 全量覆盖写到图片库：MTP 直接可读，且覆盖写不存在并发追加冲突
+				try
+				{
+					string dpath = System.IO.Path.Combine(KnownFolders.PicturesLibrary.Path, "schat-diag.txt");
+					System.IO.File.WriteAllText(dpath, DiagTail.ToString(), Encoding.UTF8);
+				}
+				catch
+				{
+				}
+				// 局域网推送：电脑端实时可见
+				try
+				{
+					PushLog();
+				}
+				catch
+				{
 				}
 			}
 			catch
@@ -1793,6 +1841,29 @@ public partial class App : Application
 			// 所以真正的初始化必须搬到 OnLaunched。这里只挂全局异常钩子。
 			Log("=== App ctor enter ===");
 			MarkStage("A. App ctor 开始");
+
+			// 全局异常捕获：任何未处理异常都写进日志文件，电脑端可直接取
+			try
+			{
+				this.UnhandledException += delegate(object us, Windows.UI.Xaml.UnhandledExceptionEventArgs ue)
+				{
+					Api.Diag("!! UNHANDLED " + ue.Message + " | " + ue.Exception);
+					ue.Handled = true;
+				};
+				TaskScheduler.UnobservedTaskException += delegate(object ts, UnobservedTaskExceptionEventArgs te)
+				{
+					Api.Diag("!! UNOBSERVED " + te.Exception);
+					te.SetObserved();
+				};
+			}
+			catch (Exception exH)
+			{
+				Log("hook exceptions failed: " + exH.Message);
+			}
+			Api.Diag("=== SChat UWP 启动，日志开始 ===");
+			Api.Diag("包版本 " + Windows.ApplicationModel.Package.Current.Id.Version.Major + "." +
+				Windows.ApplicationModel.Package.Current.Id.Version.Minor + "." +
+				Windows.ApplicationModel.Package.Current.Id.Version.Build);
 			try
 			{
 				InitializeComponent();
@@ -2053,6 +2124,27 @@ public partial class App : Application
 				AttachScaledContent(RootFrame);
 				Window.Current.Activate();
 				Log("[boot] window activated");
+
+				// 网络状态探测：这一条就能断定设备到底有没有外网
+				try
+				{
+					Windows.Networking.Connectivity.ConnectionProfile prof =
+						Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+					if (prof == null)
+					{
+						Api.Diag("NET profile=NULL 设备无网络连接");
+					}
+					else
+					{
+						Api.Diag("NET profile=" + prof.ProfileName +
+							" level=" + prof.GetNetworkConnectivityLevel() +
+							" cost=" + prof.GetConnectionCost().NetworkCostType);
+					}
+				}
+				catch (Exception exNet)
+				{
+					Api.Diag("NET probe failed: " + exNet.GetType().Name + " " + exNet.Message);
+				}
 
 				// 诊断叠层持续刷新，保证截图里是布局稳定后的数值
 				// 诊断叠层永久显示，不自动隐藏：随时都能截图取证
@@ -4104,6 +4196,8 @@ public static class Nav
 
 	public static void To(Page page)
 	{
+			try { Api.Diag("NAV To..."); } catch {}
+
 		if (page == null)
 		{
 			return;
@@ -5829,8 +5923,9 @@ public class ChatListPage : Page
 		}
 		// WP8.1 Pivot 的默认模板给内容留了「左 24、右 12」的内边距（不对称），
 		// 叠加行自己的 12 之后左边 36、右边 24，看起来就是「整页被缩小、头像推不到边」。
-		// Pivot 没有 ItemMargin 属性（那是 WPF 的），只能用负 margin 抵掉。
-		((FrameworkElement)val).Margin = new Thickness(-24.0, 0.0, -12.0, 0.0);
+		// 原本用负 margin 抵 WP8.1 Pivot 的内部留白，但 UWP 的 Pivot 留白不同，
+		// 负值把内容整体推出左边界 —— 表现就是「全部已读」贴在屏幕左边外面。
+		((FrameworkElement)val).Margin = new Thickness(0.0);
 		ScrollViewer content = val;
 		PivotItem val2 = new PivotItem();
 		// 用默认字号，不做任何压缩。
