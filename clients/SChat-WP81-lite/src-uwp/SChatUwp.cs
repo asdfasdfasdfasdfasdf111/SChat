@@ -10375,6 +10375,14 @@ public class MePage : Page
 			});
 		}, 56.0));
 
+		// ---- 更换头像 ----
+		// 取图 -> 上传到 /backend/api.php?r=upload-attachment 拿 /dl/blob/N
+		// -> 连同昵称/签名一起存进 profile。
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("更换头像", delegate
+		{
+			PickAndUploadAvatar(st, name, bio);
+		}, 56.0));
+
 		// ---- 诊断日志开关（默认关闭）----
 		// 排障时打开，开启后所有日志会写 Pictures\schat-diag.txt 并推送到电脑；
 		// 关闭则完全静默。选择会持久化，下次启动沿用。
@@ -10397,6 +10405,85 @@ public class MePage : Page
 
 		((UserControl)this).Content = (UIElement)(object)content;
 	}
+
+	private async void PickAndUploadAvatar(TextBlock st, TextBox name, TextBox bio)
+	{
+		try
+		{
+			Windows.Storage.Pickers.FileOpenPicker picker = new Windows.Storage.Pickers.FileOpenPicker();
+			picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary;
+			picker.FileTypeFilter.Add(".jpg");
+			picker.FileTypeFilter.Add(".jpeg");
+			picker.FileTypeFilter.Add(".png");
+			Windows.Storage.StorageFile file = await picker.PickSingleFileAsync();
+			if (file == null)
+			{
+				return;
+			}
+			st.Text = "读取图片…";
+			Windows.Storage.Streams.IBuffer buf = await Windows.Storage.FileIO.ReadBufferAsync(file);
+			byte[] bytes = buf.ToArray();
+			if (bytes == null || bytes.Length == 0)
+			{
+				st.Text = "读取失败";
+				return;
+			}
+			st.Text = "上传头像中…";
+			Api.UploadAttachment(bytes, file.Name, delegate(string path, long size)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "保存资料中…";
+					Api.AuthPost("profile", new Dictionary<string, object>
+					{
+						{ "username", name.Text.Trim() },
+						{ "bio", bio.Text.Trim() },
+						{ "avatar", path }
+					}, delegate(string r)
+					{
+						UwpCompat.UiPost(delegate
+						{
+							Dictionary<string, object> d = new Dictionary<string, object>();
+							try { d = Json.ParseObject(r); } catch { }
+							string err = Json.Str(d, "error");
+							if (err != "")
+							{
+								st.Text = "保存失败：" + err;
+								return;
+							}
+							if (Api.Me != null)
+							{
+								Api.Me.avatar = path;
+								Api.Me.username = name.Text.Trim();
+								Api.Me.bio = bio.Text.Trim();
+							}
+							st.Text = "头像已更新";
+						});
+					}, delegate(string e2)
+					{
+						UwpCompat.UiPost(delegate
+						{
+							st.Text = "保存失败：" + e2;
+						});
+					});
+				});
+			}, delegate(string e3)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "上传失败：" + e3;
+				});
+			});
+		}
+		catch (Exception ex)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				st.Text = "取图失败：" + ex.Message;
+			});
+		}
+	}
+
 }
 public class PostPage : Page
 {
