@@ -3072,6 +3072,10 @@ public static class Notify
 			return;
 		}
 		_busy = true;
+		// 首次同步时 Cursor 还是 0，服务端会把全部历史消息都返回，
+		// 于是每一条都被当成「新消息」弹通知（实测一启动就弹 29 条）。
+		// 首次只推进游标、不弹通知。
+		bool firstSync = (Cursor == 0);
 		Api.Action("poll&since=" + Cursor, delegate(string body)
 		{
 			_busy = false;
@@ -3107,7 +3111,10 @@ public static class Notify
 			{
 				_idleTicks = 0;
 				SetInterval(20);
-				Raise(list);
+				if (!firstSync)
+				{
+					Raise(list);
+				}
 			}
 			else
 			{
@@ -3181,7 +3188,9 @@ public static class Notify
 		{
 			text = text.Substring(0, 60) + "…";
 		}
-		ShowBanner(text, list[0]);
+		// 只用 WP8.1 原生的 ShellToast（系统从顶部滑下，样式与系统一致）。
+		// 之前另外还调了一个自绘的 ShowBanner(Border 拼的横幅)，既不是原生控件，
+		// 又和 ShellToast 重复弹两次。
 		ShowToast(text);
 		if (!Sound)
 		{
@@ -3387,7 +3396,7 @@ public static class Ui
 		{
 			try
 			{
-				Api.Diag("Swap build failed: " + ex);
+				Api.Diag("Swap build failed: " + ex.GetType().Name + " @ " + (ex.StackTrace ?? ""));
 				return;
 			}
 			catch
@@ -4073,8 +4082,10 @@ public class MField
 
 	private void Sync()
 	{
+		// flag = 输入为空。占位符应该在「空」的时候显示、有内容时隐藏。
+		// 原代码写成了 (!flag)，正好反过来：一输入文字占位符反而冒出来盖在上面。
 		bool flag = ((Pass == null) ? string.IsNullOrEmpty(Text.Text) : (Pass.Password.Length == 0));
-		((UIElement)_ph).Visibility = (!flag) ? Visibility.Visible : Visibility.Collapsed;
+		((UIElement)_ph).Visibility = flag ? Visibility.Visible : Visibility.Collapsed;
 	}
 
 	public void Clear()
@@ -5012,6 +5023,7 @@ public class ChatListPage : PhoneApplicationPage
 			}
 			((DependencyObject)this).Dispatcher.BeginInvoke((Action)delegate
 			{
+				Api.Diag("ReloadChats: err=" + (err3 ?? "(null)") + " count=" + list.Count);
 				Ui.Swap(_chatsBody, delegate(StackPanel host)
 				{
 					//IL_0032: Unknown result type (might be due to invalid IL or missing references)
@@ -5064,7 +5076,10 @@ public class ChatListPage : PhoneApplicationPage
 					Grid.SetColumn((FrameworkElement)(object)val7, 1);
 					((PresentationFrameworkCollection<UIElement>)(object)((Panel)val3).Children).Add((UIElement)(object)val7);
 					((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add((UIElement)(object)val3);
-					if (err3 != null)
+					// 关键：Json.Str 在没有 error 字段时返回 ""（空串），不是 null。
+					// 写成 err3 != null 恒为真，于是永远走「载入失败」分支并 return，
+					// 会话列表一条都渲染不出来 —— 日志里 err= 空、count=8 就是这个原因。
+					if (!string.IsNullOrEmpty(err3))
 					{
 						UIElementCollection children2 = ((Panel)host).Children;
 						val5 = new TextBlock();
@@ -9215,9 +9230,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 6400;
+	public const int LocalCode = 6700;
 
-	public const string LocalName = "Beta 6.4";
+	public const string LocalName = "Beta 6.7";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
