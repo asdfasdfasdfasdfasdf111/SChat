@@ -33,7 +33,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ApplicationDefinition Include="App.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </ApplicationDefinition>
     <Compile Include="SChatUwp.cs" />
+    <Page Include="App.xaml" />
   </ItemGroup>
 
   <ItemGroup>

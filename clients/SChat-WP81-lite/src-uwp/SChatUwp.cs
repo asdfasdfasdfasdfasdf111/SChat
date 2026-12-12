@@ -1640,7 +1640,7 @@ public class HUser
 
 	public string bio = "";
 }
-public class App : Application
+public partial class App : Application
 	{
 		private Page _start;
 
@@ -1653,6 +1653,14 @@ public class App : Application
 			// UWP 的 App 构造函数跑在 Window.Current 还不存在的时候，
 			// 所以真正的初始化必须搬到 OnLaunched。这里只挂全局异常钩子。
 			Log("=== App ctor enter ===");
+			try
+			{
+				InitializeComponent();
+			}
+			catch (Exception exI)
+			{
+				Log("InitializeComponent failed: " + exI.Message);
+			}
 			UnhandledException += delegate(object s2, Windows.UI.Xaml.UnhandledExceptionEventArgs e2)
 			{
 				Exception ex = e2.Exception;
