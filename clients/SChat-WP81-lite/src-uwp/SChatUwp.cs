@@ -121,9 +121,35 @@ public static class UwpCompat
 		}
 	}
 
-	/// 缓存 UI 线程的 DispatcherQueue。UWP 没有 DependencyObject.Dispatcher，
-	/// 全靠在 App 启动时抓一次当前（UI）线程的队列。
-	public static DispatcherQueue UiQueue;
+	/// 缓存 UI 线程的 CoreDispatcher。
+	///
+	/// 注意：这里**不能**用 DispatcherQueue.GetForCurrentThread()。
+	/// 实测这台 W10M 上它直接抛：
+	///   System.InvalidCastException: Unable to cast object of type
+	///   'System.__ComObject' to type 'Windows.System.IDispatcherQueueStats'
+	/// 这是 WinRT 投影在该 OS 版本上的互操作缺陷。
+	/// CoreDispatcher（Windows.UI.Core）从 Windows 8 起就稳定存在，改用它。
+	public static Windows.UI.Core.CoreDispatcher UiDispatcher;
+
+	/// 确保拿到 UI 调度器
+	public static Windows.UI.Core.CoreDispatcher Ui()
+	{
+		if (UiDispatcher == null)
+		{
+			try
+			{
+				if (Window.Current != null && Window.Current.CoreWindow != null)
+				{
+					UiDispatcher = Window.Current.CoreWindow.Dispatcher;
+				}
+			}
+			catch (Exception ex)
+			{
+				Api.Diag("Ui() failed: " + ex.Message);
+			}
+		}
+		return UiDispatcher;
+	}
 
 	/// 替代 ((DependencyObject)x).Dispatcher.BeginInvoke(...)
 	public static void UiPost(Action a)
@@ -132,27 +158,21 @@ public static class UwpCompat
 		{
 			return;
 		}
-		if (UiQueue == null)
+		Windows.UI.Core.CoreDispatcher d = Ui();
+		if (d == null || d.HasThreadAccess)
 		{
-			UiQueue = DispatcherQueue.GetForCurrentThread();
-		}
-		if (UiQueue == null)
-		{
-			// 没有 UI 队列（极早期或非 UI 上下文），直接跑
 			a();
 			return;
 		}
-		UiQueue.TryEnqueue(() => a());
+		d.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal,
+			delegate { a(); });
 	}
 
 	/// 替代 Dispatcher.CheckAccess()
 	public static bool UiAccess()
 	{
-		if (UiQueue == null)
-		{
-			UiQueue = DispatcherQueue.GetForCurrentThread();
-		}
-		return UiQueue == null || UiQueue.HasThreadAccess;
+		Windows.UI.Core.CoreDispatcher d = Ui();
+		return d == null || d.HasThreadAccess;
 	}
 
 	/// 打开外部链接（替代 WebBrowserTask）
@@ -1659,9 +1679,11 @@ public partial class App : Application
 			// UWP 的 App 构造函数跑在 Window.Current 还不存在的时候，
 			// 所以真正的初始化必须搬到 OnLaunched。这里只挂全局异常钩子。
 			Log("=== App ctor enter ===");
+			MarkStage("A. App ctor 开始");
 			try
 			{
 				InitializeComponent();
+				MarkStage("B. InitializeComponent OK");
 			}
 			catch (Exception exI)
 			{
@@ -1676,29 +1698,129 @@ public partial class App : Application
 			Log("=== App ctor leave ===");
 		}
 
+		// ---- 诊断面包屑：往「图片库」写文本，MTP 直接可读 ----
+		// 连 App 构造函数都能写，所以即使 OnLaunched 没跑到也能证明 CLR 起来了。
+		private static async void MarkStage(string stage)
+		{
+			try
+			{
+				StorageFolder lib = KnownFolders.PicturesLibrary;
+				StorageFile f = await lib.CreateFileAsync("schat-stage.txt", CreationCollisionOption.OpenIfExists);
+				string old = "";
+				try { old = await FileIO.ReadTextAsync(f); } catch { }
+				string line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + stage + "\n";
+				await FileIO.WriteTextAsync(f, old + line);
+			}
+			catch (Exception ex)
+			{
+				try { Log("MarkStage failed: " + ex.Message); } catch { }
+			}
+		}
+
+		// ---- 诊断用：开机日志直接画在屏幕上 ----
+		private static TextBlock _bootLog;
+		private static int _bootLines;
+		private static readonly StringBuilder _bootBuf = new StringBuilder();
+
+		private static async void ShootAfter(int ms, string name)
+		{
+			try
+			{
+				await Task.Delay(ms);
+				CaptureToCameraRoll(name);
+			}
+			catch
+			{
+			}
+		}
+
+		private static void Boot(string msg)
+		{
+			try
+			{
+				Log("[boot] " + msg);
+				MarkStage("[boot] " + msg);
+				if (_bootLog == null)
+				{
+					return;
+				}
+				_bootLines++;
+				string line = _bootLines.ToString("00") + ". " + msg + "\n";
+				_bootLog.Text = _bootLog.Text + line;
+				_bootBuf.Append(line);
+			}
+			catch
+			{
+			}
+		}
+
+		/// 只用最原始的控件建一个日志页，绝不碰 Theme/Ui 等静态构造器，
+		/// 保证在其它东西全部失败时这个页面仍然能显示出来。
+		private void ShowBootLogPage(string first)
+		{
+			try
+			{
+				Page p = new Page();
+				StackPanel sp = new StackPanel();
+				sp.Margin = new Thickness(8, 28, 8, 8);
+				TextBlock tb = new TextBlock();
+				tb.FontSize = 13;
+				tb.TextWrapping = TextWrapping.Wrap;
+				tb.Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
+				tb.Text = first + "\n";
+				sp.Children.Add(tb);
+				ScrollViewer sv = new ScrollViewer();
+				sv.Content = sp;
+				p.Content = sv;
+				p.Background = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
+				_bootLog = tb;
+				RootFrame.Content = p;
+			}
+			catch (Exception ex)
+			{
+				Log("ShowBootLogPage failed: " + ex);
+			}
+		}
+
 		protected override void OnLaunched(LaunchActivatedEventArgs e)
 		{
 			Log("=== OnLaunched enter ===");
+
+			// 1) 先把窗口挂上并激活 —— 这三行不做任何可能失败的事
+			try
+			{
+				RootFrame = new Frame();
+				Window.Current.Content = RootFrame;
+				Window.Current.Activate();
+				Log("[boot] window activated");
+			}
+			catch (Exception exW)
+			{
+				Log("FATAL window: " + exW);
+				return;
+			}
+
+			// 2) 立刻显示开机日志页
+			ShowBootLogPage("SChat 启动中…");
+			Boot("window activated");
+
+			// 【诊断】截图调度必须放在最前面：放在末尾的话，
+			// 一旦前面抛异常就永远走不到，什么也留不下来。
+			ShootAfter(800,  "schat-t1s.png");
+			ShootAfter(2500, "schat-t3s.png");
+			ShootAfter(6000, "schat-t7s.png");
+
 			try
 			{
 				// 抓一次 UI 线程队列，供全应用 Post 回主线程
-				UwpCompat.UiQueue = DispatcherQueue.GetForCurrentThread();
+				UwpCompat.UiDispatcher = Window.Current.CoreWindow.Dispatcher;
+				Boot("dispatcher queue ok");
 
-				RootFrame = new Frame();
 				RootFrame.Background = Theme.Bg;
-				Log("RootFrame created");
-
-				Window.Current.Content = RootFrame;
-				Log("Window.Content set");
-
-				// 【关键】必须在这里就激活窗口。
-				// UWP 的启动画面会一直停着，直到应用渲染出第一帧；
-				// 如果 Activate 放在后面、而前面任何一步抛了异常，
-				// 就会跳到 catch 永远不激活 —— 表现就是「一直停在 logo」。
-				Window.Current.Activate();
-				Log("Window activated (early)");
+				Boot("theme ok");
 
 				ApplyGlobalStyles();
+				Boot("global styles ok");
 
 				// 系统返回键：UWP 用 SystemNavigationManager，不再有 BackKeyPress
 				SystemNavigationManager.GetForCurrentView().BackRequested += delegate(object s2, BackRequestedEventArgs e2)
@@ -1711,6 +1833,7 @@ public partial class App : Application
 					}
 				};
 
+				Boot("hooks ok");
 				Log("try restore cookies");
 				bool flag = false;
 				try
@@ -1722,9 +1845,11 @@ public partial class App : Application
 					Log("RestoreCookies threw: " + ex);
 				}
 				Log("restored=" + flag);
+				Boot("restore=" + flag);
 				if (flag)
 				{
 					Log("building ChatListPage");
+					Boot("building ChatListPage");
 					_start = (Page)(object)new ChatListPage();
 					// 自动登录路径必须补拉 me，否则 Api.Me 为 null，
 					// 聊天页所有消息都会判定成「不是我发的」（全在左边灰色）。
@@ -1733,17 +1858,19 @@ public partial class App : Application
 				else
 				{
 					Log("building LoginPage");
+					Boot("building LoginPage");
 					_start = (Page)(object)new LoginPage();
 				}
 				Log("page built: " + ((object)_start).GetType().Name);
 				RootFrame.Content = _start;
 				CurrentPage = _start;
 				Log("content set OK");
+				Boot("content set OK -> 启动完成");
 
 				// 调试用：每 5 秒自截一张到 LocalFolder
-				DispatcherQueueTimer val = DispatcherQueue.GetForCurrentThread().CreateTimer();
+				DispatcherTimer val = new DispatcherTimer();
 				val.Interval = TimeSpan.FromSeconds(5.0);
-				val.Tick += delegate
+				val.Tick += delegate(object tickS, object tickE)
 				{
 					try
 					{
@@ -1762,6 +1889,7 @@ public partial class App : Application
 				{
 					RootFrame.Content = ErrorPage(ex2);
 					Window.Current.Activate();
+					ShootAfter(500, "schat-error.png");
 				}
 				catch (Exception ex3)
 				{
@@ -1807,6 +1935,59 @@ public partial class App : Application
 		// 改用 RenderTargetBitmap 渲染 + BitmapEncoder 编码。整体是异步的，
 		// 这里 fire-and-forget：截图只是调试辅助，失败不影响业务。
 		CaptureScreenAsync(name);
+	}
+
+	/// 把当前窗口渲染成 PNG 存到「相册」，方便从电脑端 MTP 直接取回。
+	/// manifest 已声明 picturesLibrary，所以不需要额外权限。
+	private static async void CaptureToCameraRoll(string name)
+	{
+		try
+		{
+			UIElement root = (Window.Current == null) ? null : (Window.Current.Content as UIElement);
+			if (root == null)
+			{
+				Log("shotsave: no content");
+				return;
+			}
+			RenderTargetBitmap rtb = new RenderTargetBitmap();
+			await rtb.RenderAsync(root);
+			IBuffer buf = await rtb.GetPixelsAsync();
+			byte[] px = buf.ToArray();
+
+			// 两处都存：相册 + 图片库根，哪个能被 MTP 看到就用哪个
+			try
+			{
+				StorageFolder lib = KnownFolders.PicturesLibrary;
+				StorageFile lf = await lib.CreateFileAsync("lib-" + name, CreationCollisionOption.ReplaceExisting);
+				using (IRandomAccessStream raf0 = await lf.OpenAsync(FileAccessMode.ReadWrite))
+				{
+					BitmapEncoder enc0 = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, raf0);
+					enc0.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+						(uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96.0, 96.0, px);
+					await enc0.FlushAsync();
+				}
+				Log("shotsave lib ok -> lib-" + name);
+			}
+			catch (Exception exL)
+			{
+				Log("shotsave lib failed: " + exL.Message);
+			}
+
+			StorageFolder cam = KnownFolders.CameraRoll;
+			StorageFile file = await cam.CreateFileAsync(name, CreationCollisionOption.ReplaceExisting);
+			using (IRandomAccessStream raf = await file.OpenAsync(FileAccessMode.ReadWrite))
+			{
+				BitmapEncoder enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, raf);
+				enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+					(uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96.0, 96.0, px);
+				await enc.FlushAsync();
+			}
+			Log("shotsave ok -> " + name + " " + rtb.PixelWidth + "x" + rtb.PixelHeight);
+		}
+		catch (Exception ex)
+		{
+			Log("shotsave failed: " + ex.Message);
+		}
 	}
 
 	private static async void CaptureScreenAsync(string name)
@@ -1860,7 +2041,8 @@ public partial class App : Application
 		val2.FontSize = 14.0;
 		((FrameworkElement)val2).Margin = new Thickness(12.0);
 		val2.Text = "SChat 启动失败\n\n" + ex.GetType().FullName + "\n\n" + ex.Message +
-			"\n\n--- StackTrace ---\n" + ex.StackTrace;
+			"\n\n--- 启动日志 ---\n" + _bootBuf.ToString() +
+			"\n--- StackTrace ---\n" + ex.StackTrace;
 		// 明确设置颜色，避免在浅色主题下白字看不见
 		val2.Foreground = new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue));
 		val2.IsTextSelectionEnabled = true;
@@ -3259,7 +3441,7 @@ public static class Notify
 
 	private const string P_CURSOR = "notify_cursor";
 
-	private static DispatcherQueueTimer _timer;
+	private static DispatcherTimer _timer;
 
 	private static int _intervalSec = 20;
 
@@ -3353,7 +3535,7 @@ public static class Notify
 			_intervalSec = 20;
 			_idleTicks = 0;
 			_timer.Interval = TimeSpan.FromSeconds(_intervalSec);
-			_timer.Tick += delegate
+			_timer.Tick += delegate(object tickS, object tickE)
 			{
 				Tick();
 			};
@@ -3449,7 +3631,7 @@ public static class Notify
 			return;
 		}
 		_intervalSec = sec;
-		DispatcherQueueTimer t = _timer;
+		DispatcherTimer t = _timer;
 		if (t == null)
 		{
 			return;
@@ -3569,10 +3751,10 @@ public static class Notify
 			};
 			host.Children.Clear();
 			host.Children.Add((UIElement)(object)bar);
-			DispatcherQueueTimer val3 = DispatcherQueue.GetForCurrentThread().CreateTimer();
+			DispatcherTimer val3 = new DispatcherTimer();
 			val3.Interval = TimeSpan.FromSeconds(2.6);
-			DispatcherQueueTimer life = val3;
-			life.Tick += delegate
+			DispatcherTimer life = val3;
+			life.Tick += delegate(object tickS, object tickE)
 			{
 				life.Stop();
 				host.Children.Remove((UIElement)(object)bar);
@@ -4156,10 +4338,10 @@ public static class Ui
 		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
 		Button b = val;
 		bool held = false;
-		DispatcherQueueTimer val2 = DispatcherQueue.GetForCurrentThread().CreateTimer();
+		DispatcherTimer val2 = new DispatcherTimer();
 		val2.Interval = TimeSpan.FromMilliseconds(550.0);
-		DispatcherQueueTimer timer = val2;
-		timer.Tick += delegate
+		DispatcherTimer timer = val2;
+		timer.Tick += delegate(object tickS, object tickE)
 		{
 			timer.Stop();
 			held = true;
@@ -6401,7 +6583,7 @@ public class ChatPage : Page
 
 	private readonly TextBlock _status;
 
-	private readonly DispatcherQueueTimer _timer;
+	private readonly DispatcherTimer _timer;
 
 	private int _convId;
 
@@ -6497,7 +6679,7 @@ public class ChatPage : Page
 		StackPanel val = new StackPanel();
 		((FrameworkElement)val).Margin = new Thickness(14.0, 0.0, 14.0, 10.0);
 		_bubbles = val;
-		_timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+		_timer = new DispatcherTimer();
 		_recalled = new HashSet<long>();
 		ChatPage chatPage = this;
 		((Control)this).Background = Theme.Bg;
@@ -6705,7 +6887,7 @@ public class ChatPage : Page
 		((Panel)val2).Children.Add((UIElement)(object)val12);
 		((UserControl)this).Content = (UIElement)(object)val2;
 		_timer.Interval = TimeSpan.FromSeconds(5.0);
-		_timer.Tick += delegate
+		_timer.Tick += delegate(object tickS, object tickE)
 		{
 			chatPage.Poll();
 		};
