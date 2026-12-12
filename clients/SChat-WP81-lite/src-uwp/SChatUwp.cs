@@ -4687,90 +4687,54 @@ public static class Ui
 		popup.IsOpen = true;
 	}
 
-	public static Button HoldRow(UIElement content, Action onTap, Action onHold)
+	/// 把一行内容包成「可点 / 可长按」的容器。
+	///
+	/// 【为什么重写】之前用 Button + DispatcherTimer 自己判长按：
+	/// Button 内部会吞掉 PointerReleased，计时器停不下来，
+	/// 550ms 后 held=true，点击一律被当成"长按" -> 任何一个聊天都点不进去。
+	/// 改用 UWP 原生 Tapped / Holding，语义正确且互不干扰。
+	public static FrameworkElement HoldRow(UIElement content, Action onTap, Action onHold)
 	{
-		//IL_0015: Unknown result type (might be due to invalid IL or missing references)
-		//IL_001b: Expected O, but got Unknown
-		//IL_0037: Unknown result type (might be due to invalid IL or missing references)
-		//IL_004b: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0071: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0077: Expected O, but got Unknown
-		//IL_00ba: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00bf: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00c9: Expected O, but got Unknown
-		//IL_0151: Unknown result type (might be due to invalid IL or missing references)
-		//IL_015b: Expected O, but got Unknown
-		Button val = new Button();
-		((ContentControl)val).Content = content;
-		((Control)val).Background = Theme.Transparent;
-		((Control)val).BorderThickness = new Thickness(0.0);
-		((Control)val).Padding = new Thickness(0.0);
-		((Control)val).HorizontalContentAlignment = (HorizontalAlignment)3;
-		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
-		Button b = val;
-		bool held = false;
-		DispatcherTimer val2 = new DispatcherTimer();
-		val2.Interval = TimeSpan.FromMilliseconds(550.0);
-		DispatcherTimer timer = val2;
-		timer.Tick += delegate(object tickS, object tickE)
+		Grid host = new Grid();
+		// 透明背景是必须的：没有背景的 Grid 不参与命中测试，Tapped 不会触发
+		host.Background = Theme.Transparent;
+		if (content != null)
 		{
-			timer.Stop();
-			held = true;
-			if (onHold != null)
-			{
-				onHold();
-			}
-		};
-		SolidColorBrush pressTint = new SolidColorBrush(Color.FromArgb((byte)18, byte.MaxValue, byte.MaxValue, byte.MaxValue));
-		Action down = delegate
+			(host.Children).Add(content);
+		}
+		if (onTap != null)
 		{
-			((Control)b).Background = (Brush)(object)pressTint;
-		};
-		Action up = delegate
-		{
-			((Control)b).Background = Theme.Transparent;
-		};
-		// 【重要】不能用 UIElement.AddHandler(RoutedEvent, object, bool)。
-		// 这条 WinRT 重载要求传入的委托与 RoutedEvent 期望的处理程序类型
-		// 在运行期完全一致，C# 里强制转成 (Delegate) 传进去会在
-		// AddHandler 内部抛异常 —— 而 HoldRow 用在每一行对话/好友/动态上，
-		// 于是整个列表渲染到第一行就中断，表现为「所有数据页面全空白」。
-		// 改用 UWP 标准的强类型指针事件订阅。
-		((UIElement)b).PointerPressed += delegate(object ps, PointerRoutedEventArgs pe)
-		{
-			held = false;
-			down();
-			timer.Start();
-		};
-		((UIElement)b).PointerReleased += delegate(object rs, PointerRoutedEventArgs re)
-		{
-			up();
-			timer.Stop();
-		};
-		((UIElement)b).PointerCanceled += delegate(object cs, PointerRoutedEventArgs ce)
-		{
-			up();
-			timer.Stop();
-		};
-		((UIElement)b).PointerCaptureLost += delegate(object ls, PointerRoutedEventArgs le)
-		{
-			up();
-			timer.Stop();
-		};
-		((ButtonBase)b).Click += (RoutedEventHandler)delegate
-		{
-			up();
-			timer.Stop();
-			if (held)
-			{
-				held = false;
-			}
-			else if (onTap != null)
+			host.Tapped += delegate(object ts, TappedRoutedEventArgs te)
 			{
 				onTap();
-			}
+			};
+		}
+		if (onHold != null)
+		{
+			host.Holding += delegate(object hs, HoldingRoutedEventArgs he)
+			{
+				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+				{
+					he.Handled = true;
+					onHold();
+				}
+			};
+		}
+		// 按下高亮，纯视觉反馈，不影响 Tapped
+		SolidColorBrush tint = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+		host.PointerPressed += delegate(object ps, PointerRoutedEventArgs pe)
+		{
+			host.Background = tint;
 		};
-		return b;
+		host.PointerReleased += delegate(object rs, PointerRoutedEventArgs re)
+		{
+			host.Background = Theme.Transparent;
+		};
+		host.PointerExited += delegate(object es, PointerRoutedEventArgs ee)
+		{
+			host.Background = Theme.Transparent;
+		};
+		return host;
 	}
 
 	public static void PopIn(UIElement el)
@@ -6742,9 +6706,23 @@ public class ChatListPage : Page
 		//IL_0384: Expected O, but got Unknown
 		//IL_038d: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0397: Expected O, but got Unknown
+		// 弹层背景：半透明遮罩 + 居中卡片，之前是裸 Popup 直接怼内容，
+		// 没有背景、没有边界，看起来像浮在黑底上的孤儿控件。
+		Grid shade = new Grid();
+		shade.Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0));
 		Grid val = new Grid();
+		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Center;
+		((FrameworkElement)val).VerticalAlignment = VerticalAlignment.Center;
+		((FrameworkElement)val).Width = 440.0;
+		((FrameworkElement)val).Margin = new Thickness(12.0);
+		Border card = new Border();
+		card.Background = Theme.Card;
+		card.CornerRadius = new CornerRadius(6.0);
+		card.Padding = new Thickness(18.0, 16.0, 18.0, 16.0);
+		card.Child = val;
+		shade.Children.Add(card);
 		StackPanel val2 = new StackPanel();
-		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
+		((FrameworkElement)val2).Margin = new Thickness(0.0);
 		StackPanel val3 = val2;
 		UIElementCollection children = ((Panel)val3).Children;
 		TextBlock val4 = new TextBlock();
@@ -6798,7 +6776,7 @@ public class ChatListPage : Page
 		((Panel)val3).Children.Add((UIElement)(object)val6);
 		((Panel)val).Children.Add((UIElement)(object)val3);
 		Popup popup = new Popup();
-		popup.Child = (UIElement)(object)val;
+		popup.Child = (UIElement)(object)shade;
 		popup.IsOpen = true;
 		((ButtonBase)val8).Click += (RoutedEventHandler)delegate
 		{
@@ -6813,7 +6791,9 @@ public class ChatListPage : Page
 			}
 			else
 			{
-				Api.ActionPost("posts", new Dictionary<string, object> { { "text", text } }, delegate
+				// 网关里创建动态是 action=post（post_create，参数 text/image），
+				// posts 是列表接口，POST 过去只会把列表再返回一遍，什么都创建不出来。
+				Api.ActionPost("post", new Dictionary<string, object> { { "text", text } }, delegate
 				{
 					UwpCompat.UiPost(delegate
 					{
