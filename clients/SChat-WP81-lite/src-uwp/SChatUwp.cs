@@ -7637,6 +7637,9 @@ public class ChatPage : Page
 		val11.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		((Control)val11).Background = Theme.Bg;
 		_scroll = val11;
+		// 首次渲染完成前先隐藏：否则会先看到「顶部那几帧」，再被滚到底，
+		// 视觉上就是从最上面滑到最下面。
+		_scroll.Opacity = 0.0;
 		Grid.SetRow((FrameworkElement)(object)_scroll, 1);
 		((Panel)val2).Children.Add((UIElement)(object)_scroll);
 		StackPanel val12 = new StackPanel();
@@ -7891,6 +7894,13 @@ public class ChatPage : Page
 				// 于是点进聊天看到的是最上面 —— 正常聊天应该停在最新消息。
 				bool firstLoad = (lastRenderedMax <= 0);
 
+				// 首次进入必须先藏起来，等滚到底再显示 ——
+				// 否则会先看到顶部那几帧然后被拉到底，看起来就是从最上面滑下来。
+				if (firstLoad)
+				{
+					_scroll.Opacity = 0.0;
+				}
+
 				((Panel)_bubbles).Children.Clear();
 				if (list.Count == 0)
 				{
@@ -7928,21 +7938,38 @@ public class ChatPage : Page
 					bool anyNew = (lastRenderedMax > 0) && (_lastRenderedMax > lastRenderedMax);
 					if (firstLoad || wasAtBottom || anyNew)
 					{
+						// 先强制跑一次布局，ScrollableHeight 才是准的，
+						// 这样这一次滚动就能到底，不会出现"滑过去"的过程。
+						try { _scroll.UpdateLayout(); } catch { }
 						_scroll.ScrollToVerticalOffset(double.MaxValue);
-						// 布局还没算完时直接滚到底会落空，补一次延迟修正
-						try
+
+						if (firstLoad)
 						{
-							DispatcherTimer fix = new DispatcherTimer();
-							fix.Interval = TimeSpan.FromMilliseconds(120.0);
-							fix.Tick += delegate(object fs, object fe)
+							// 再兜一层：布局若还没算完，120ms 后再对齐一次，
+							// 对齐完才把消息区显示出来。
+							try
 							{
-								fix.Stop();
-								try { _scroll.ScrollToVerticalOffset(double.MaxValue); } catch { }
-							};
-							fix.Start();
-						}
-						catch
-						{
+								DispatcherTimer fix = new DispatcherTimer();
+								fix.Interval = TimeSpan.FromMilliseconds(120.0);
+								fix.Tick += delegate(object fs, object fe)
+								{
+									fix.Stop();
+									try
+									{
+										_scroll.UpdateLayout();
+										_scroll.ScrollToVerticalOffset(double.MaxValue);
+									}
+									catch
+									{
+									}
+									_scroll.Opacity = 1.0;
+								};
+								fix.Start();
+							}
+							catch
+							{
+								_scroll.Opacity = 1.0;
+							}
 						}
 					}
 					else
@@ -7952,6 +7979,12 @@ public class ChatPage : Page
 				}
 			});
 		};
+		// 缓存优先，而且是**同步**先渲染：进页面立刻有内容，不用等网络。
+		// 顺序很重要 —— 放在网络请求之前，否则会先画空页再画内容。
+		if (Cache.Has("sync"))
+		{
+			handleSync(Cache.Get("sync"));
+		}
 		Api.Action("sync&since=0", delegate(string body)
 		{
 			Cache.Put("sync", body);
@@ -7961,13 +7994,9 @@ public class ChatPage : Page
 			UwpCompat.UiPost(delegate
 			{
 				_status.Text = "同步失败：" + err;
+				_scroll.Opacity = 1.0;
 			});
 		});
-		// 缓存优先：先把上次的消息渲染出来，再让网络结果覆盖
-		if (Cache.Has("sync"))
-		{
-			handleSync(Cache.Get("sync"));
-		}
 	}
 
 	/// 气泡底部的小尖角（安卓 MessageBubble 下沿那个小三角）。
