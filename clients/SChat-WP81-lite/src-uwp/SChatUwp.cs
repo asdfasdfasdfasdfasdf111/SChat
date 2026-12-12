@@ -5776,14 +5776,12 @@ public class ChatListPage : Page
 		((FrameworkElement)val).Margin = new Thickness(-24.0, 0.0, -12.0, 0.0);
 		ScrollViewer content = val;
 		PivotItem val2 = new PivotItem();
-		// UWP 的 PivotHeaderItem 默认字号是 24，比 WP8.1 大很多，
-		// 5 个中文标签（最近/公共频道/联系人/动态/我）在 480 宽下放不下，
-		// 第 5 个会被顶出可视区。这里改用显式 TextBlock 控制字号与边距。
-		TextBlock hdr2 = new TextBlock();
-		hdr2.Text = header;
-		hdr2.FontSize = 15.0;
-		hdr2.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
-		val2.Header = hdr2;
+		// 用默认字号，不做任何压缩。
+		// 顶上 5 个标签在 480 宽下本来就放不全、最后一两个要横向滑动才看到 ——
+		// 原始版本就是这个样子，不是缺陷。
+		// 之前为了「塞下 5 个」把字号压到 15，乘 0.75 缩放后只剩 11，
+		// 反而变成「非常非常小」，属于过度修正。
+		val2.Header = header;
 		((ContentControl)val2).Content = content;
 		return val2;
 	}
@@ -9148,11 +9146,7 @@ public class SettingsPage : Page
 		//IL_000e: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0014: Expected O, but got Unknown
 		PivotItem val = new PivotItem();
-		TextBlock hdr1 = new TextBlock();
-		hdr1.Text = header;
-		hdr1.FontSize = 15.0;
-		hdr1.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
-		val.Header = hdr1;
+		val.Header = header;
 		ScrollViewer val2 = new ScrollViewer();
 		val2.HorizontalScrollMode = ScrollMode.Disabled;
 		val2.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
