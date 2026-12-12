@@ -904,9 +904,9 @@ public static class Api
 			try
 			{
 				DiagTail.Append(msg).Append("\n");
-				if (DiagTail.Length > 600)
+				if (DiagTail.Length > 1400)
 				{
-					DiagTail.Remove(0, DiagTail.Length - 600);
+					DiagTail.Remove(0, DiagTail.Length - 1400);
 				}
 			}
 			catch
@@ -4627,22 +4627,33 @@ public static class Ui
 		{
 			((Control)b).Background = Theme.Transparent;
 		};
-		((UIElement)b).AddHandler(UIElement.ManipulationStartedEvent, (Delegate)(EventHandler<ManipulationStartedRoutedEventArgs>)delegate
+		// 【重要】不能用 UIElement.AddHandler(RoutedEvent, object, bool)。
+		// 这条 WinRT 重载要求传入的委托与 RoutedEvent 期望的处理程序类型
+		// 在运行期完全一致，C# 里强制转成 (Delegate) 传进去会在
+		// AddHandler 内部抛异常 —— 而 HoldRow 用在每一行对话/好友/动态上，
+		// 于是整个列表渲染到第一行就中断，表现为「所有数据页面全空白」。
+		// 改用 UWP 标准的强类型指针事件订阅。
+		((UIElement)b).PointerPressed += delegate(object ps, PointerRoutedEventArgs pe)
 		{
 			held = false;
 			down();
 			timer.Start();
-		}, true);
-		((UIElement)b).AddHandler(UIElement.ManipulationCompletedEvent, (Delegate)(EventHandler<ManipulationCompletedRoutedEventArgs>)delegate
+		};
+		((UIElement)b).PointerReleased += delegate(object rs, PointerRoutedEventArgs re)
 		{
 			up();
 			timer.Stop();
-		}, true);
-		((UIElement)b).AddHandler(UIElement.ManipulationDeltaEvent, (Delegate)(EventHandler<ManipulationDeltaRoutedEventArgs>)delegate
+		};
+		((UIElement)b).PointerCanceled += delegate(object cs, PointerRoutedEventArgs ce)
 		{
 			up();
 			timer.Stop();
-		}, true);
+		};
+		((UIElement)b).PointerCaptureLost += delegate(object ls, PointerRoutedEventArgs le)
+		{
+			up();
+			timer.Stop();
+		};
 		((ButtonBase)b).Click += (RoutedEventHandler)delegate
 		{
 			up();
