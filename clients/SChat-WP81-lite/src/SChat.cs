@@ -718,6 +718,38 @@ public static class Api
 		}
 	}
 
+	/// 自动登录（token 恢复）之后必须调一次。
+	/// RestoreCookies 只恢复了 token，没有恢复 Api.Me；
+	/// 而 Msg.Mine() 依赖 Api.Me.id，为 null 时恒 false，
+	/// 结果就是自己的消息也被画在左边灰色（表现成「收发反了」）。
+	public static void LoadMe()
+	{
+		Action("me", delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				HUser hUser = UserFrom(d);
+				if (hUser != null && hUser.id > 0)
+				{
+					Me = hUser;
+					Diag("me loaded id=" + hUser.id + " name=" + hUser.username);
+				}
+				else
+				{
+					Diag("me load empty: " + (body ?? ""));
+				}
+			}
+			catch (Exception ex)
+			{
+				Diag("LoadMe failed: " + ex.Message);
+			}
+		}, delegate(string err)
+		{
+			Diag("LoadMe error: " + err);
+		});
+	}
+
 	public static bool RestoreCookies()
 	{
 		LoadToken();
@@ -1331,9 +1363,14 @@ public static class Api
 	private static HUser UserFrom(Dictionary<string, object> d)
 	{
 		Dictionary<string, object> dictionary = null;
+		// 登录返回 {"user":{...}}，me 接口返回 {"me":{...}}，两种都要认。
 		if (d.TryGetValue("user", out var value) && value is Dictionary<string, object>)
 		{
 			dictionary = (Dictionary<string, object>)value;
+		}
+		else if (d.TryGetValue("me", out var value2) && value2 is Dictionary<string, object>)
+		{
+			dictionary = (Dictionary<string, object>)value2;
 		}
 		else if (d.ContainsKey("id"))
 		{
@@ -1462,6 +1499,9 @@ public class App : Application
 			{
 				Log("building ChatListPage");
 				_start = (PhoneApplicationPage)(object)new ChatListPage();
+				// 自动登录路径必须补拉 me，否则 Api.Me 为 null，
+				// 聊天页所有消息都会判定成「不是我发的」（全在左边灰色）。
+				Api.LoadMe();
 			}
 			else
 			{
@@ -3327,7 +3367,39 @@ public static class Theme
 }
 public static class Nav
 {
+	/// 自己的导航栈。
+	/// 之前 To() 只是把 RootFrame.Content 换掉，完全没接入系统的导航历史，
+	/// 后果是：按系统返回键时框架找不到上一页，直接把应用退出到桌面
+	/// （聊天页里按返回回不到聊天列表）。
+	private static readonly System.Collections.Generic.Stack<PhoneApplicationPage> _history =
+		new System.Collections.Generic.Stack<PhoneApplicationPage>();
+
+	/// 当前是否还有可返回的页面
+	public static bool CanGoBack()
+	{
+		return _history.Count > 0;
+	}
+
+	/// 清空历史（登录成功、退出登录时用，避免返回键退到登录页）
+	public static void Reset()
+	{
+		_history.Clear();
+	}
+
 	public static void To(PhoneApplicationPage page)
+	{
+		if (page == null)
+		{
+			return;
+		}
+		if (App.CurrentPage != null && !object.ReferenceEquals(App.CurrentPage, page))
+		{
+			_history.Push(App.CurrentPage);
+		}
+		Show(page);
+	}
+
+	private static void Show(PhoneApplicationPage page)
 	{
 		UIElement rootVisual = Application.Current.RootVisual;
 		PhoneApplicationFrame val = (PhoneApplicationFrame)(object)((rootVisual is PhoneApplicationFrame) ? rootVisual : null);
@@ -3336,11 +3408,30 @@ public static class Nav
 			((ContentControl)val).Content = page;
 		}
 		App.CurrentPage = page;
+
+		// 关键：把系统的返回键接到我们自己的栈上。
+		// 有历史就吃掉这次返回并回上一页；没有历史（首页）就不拦截，让系统正常退出。
+		page.BackKeyPress += delegate(object sender, System.ComponentModel.CancelEventArgs e)
+		{
+			if (_history.Count > 0)
+			{
+				e.Cancel = true;
+				Back();
+			}
+		};
 	}
 
 	public static void Back()
 	{
-		To((PhoneApplicationPage)(object)new ChatListPage());
+		if (_history.Count > 0)
+		{
+			Show(_history.Pop());
+		}
+		else
+		{
+			// 没有历史了，回主界面（而不是把应用退掉）
+			Show((PhoneApplicationPage)(object)new ChatListPage());
+		}
 	}
 }
 public static class Ui
@@ -4358,6 +4449,8 @@ public class LoginPage : PhoneApplicationPage
 					((DependencyObject)this).Dispatcher.BeginInvoke((Action)delegate
 					{
 						_status.Text = "";
+						// 登录成功后清空导航历史：否则按返回会退回登录页
+						Nav.Reset();
 						Nav.To((PhoneApplicationPage)(object)new ChatListPage());
 					});
 				}, delegate(string err)
@@ -6150,7 +6243,9 @@ public class ChatPage : PhoneApplicationPage
 		val3.Height = GridLength.Auto;
 		((PresentationFrameworkCollection<RowDefinition>)(object)rowDefinitions3).Add(val3);
 		Grid val4 = new Grid();
-		((FrameworkElement)val4).Margin = new Thickness(8.0, 20.0, 12.0, 6.0);
+		// 顶部 20 被系统状态栏（约 32px）裁掉，返回键完全看不见但点得到；
+		// 左右也改对称。用户反馈「聊天上面的字再往下移 10px、返回键不可见」就是这里。
+		((FrameworkElement)val4).Margin = new Thickness(12.0, 32.0, 12.0, 6.0);
 		Grid val5 = val4;
 		ColumnDefinitionCollection columnDefinitions = val5.ColumnDefinitions;
 		ColumnDefinition val6 = new ColumnDefinition();
@@ -6220,7 +6315,9 @@ public class ChatPage : PhoneApplicationPage
 		StackPanel val12 = new StackPanel();
 		((PresentationFrameworkCollection<UIElement>)(object)((Panel)val12).Children).Add((UIElement)(object)Ui.Hairline());
 		val4 = new Grid();
-		((FrameworkElement)val4).Margin = new Thickness(16.0, 8.0, 16.0, 12.0);
+		// 底部留 26：W10M 的虚拟导航栏会盖住屏幕最下面一条，
+		// 之前写 12，「@」「+」「发送」三个按钮的下半截被系统挡住了。
+		((FrameworkElement)val4).Margin = new Thickness(16.0, 8.0, 16.0, 26.0);
 		Grid val13 = val4;
 		ColumnDefinitionCollection columnDefinitions5 = val13.ColumnDefinitions;
 		val6 = new ColumnDefinition();
@@ -6278,6 +6375,17 @@ public class ChatPage : PhoneApplicationPage
 		((Control)val20).Foreground = Theme.Text;
 		((FrameworkElement)val20).Height = 44.0;
 		_input = val20;
+		// 单行输入：AcceptsReturn=false 才会把回车当作提交而不是换行
+		_input.AcceptsReturn = false;
+		_input.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
+		{
+			if (e.Key == System.Windows.Input.Key.Enter)
+			{
+				e.Handled = true;
+				// 系统软键盘的回车键（ImeAction.Done/Send）在这里落到 Enter
+				chatPage.DoSend();
+			}
+		};
 		((PresentationFrameworkCollection<UIElement>)(object)((Panel)val19).Children).Add((UIElement)(object)_input);
 		TextBlock val21 = new TextBlock();
 		val21.Text = "输入消息";
@@ -6465,8 +6573,42 @@ public class ChatPage : PhoneApplicationPage
 		});
 	}
 
+	/// 气泡底部的小尖角（安卓 MessageBubble 下沿那个小三角）。
+	/// Silverlight 的 Border 只能圆角，做不出尖角，所以单独用 Polygon 拼一个贴在气泡下沿。
+	private static System.Windows.Shapes.Polygon BubbleTail(bool mine, Brush fill)
+	{
+		System.Windows.Shapes.Polygon val = new System.Windows.Shapes.Polygon();
+		PointCollection pts = new PointCollection();
+		if (mine)
+		{
+			pts.Add(new Point(0.0, 0.0));
+			pts.Add(new Point(11.0, 0.0));
+			pts.Add(new Point(11.0, 9.0));
+		}
+		else
+		{
+			pts.Add(new Point(11.0, 0.0));
+			pts.Add(new Point(0.0, 0.0));
+			pts.Add(new Point(0.0, 9.0));
+		}
+		val.Points = pts;
+		val.Fill = fill;
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)(mine ? 2 : 0);
+		((UIElement)val).IsHitTestVisible = false;
+		return val;
+	}
+
+	private static int _bubbleDiag;
+
 	private UIElement Bubble(Msg m)
 	{
+		// 诊断：为什么气泡全在左边。只记前 6 条，避免日志爆掉。
+		if (_bubbleDiag < 6)
+		{
+			_bubbleDiag++;
+			Api.Diag("Bubble# " + m.msg_id + " mine=" + m.Mine() + " from=" + m.from_id +
+				" meId=" + ((Api.Me == null) ? "(Me=NULL)" : Api.Me.id.ToString()));
+		}
 		//IL_0014: Unknown result type (might be due to invalid IL or missing references)
 		//IL_001a: Expected O, but got Unknown
 		//IL_003f: Unknown result type (might be due to invalid IL or missing references)
@@ -6487,8 +6629,6 @@ public class ChatPage : PhoneApplicationPage
 		val.Background = ((!flag) ? Theme.Bubble : Theme.Accent);
 		val.CornerRadius = new CornerRadius(11.0);
 		val.Padding = new Thickness(21.0, 11.0, 21.0, 11.0);
-		((FrameworkElement)val).Margin = new Thickness((double)(flag ? 70 : 0), 4.0, (double)((!flag) ? 70 : 0), 4.0);
-		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)(flag ? 2 : 0);
 		Border val2 = val;
 		StackPanel val3 = new StackPanel();
 		TextBlock val4;
@@ -6520,7 +6660,16 @@ public class ChatPage : PhoneApplicationPage
 		((PresentationFrameworkCollection<UIElement>)(object)children3).Add((UIElement)(object)val4);
 		val2.Child = (UIElement)(object)val3;
 		Msg mm = m;
-		return (UIElement)(object)Ui.Row((UIElement)(object)val2, delegate
+		// 外层 Grid 负责对齐（我的靠右、别人的靠左）和 70 的留白，
+		// 里面叠气泡 + 底部小角，这样角始终贴在气泡下沿。
+		Grid wrap = new Grid();
+		((FrameworkElement)wrap).Margin = new Thickness((double)(flag ? 70 : 0), 4.0, (double)((!flag) ? 70 : 0), 4.0);
+		((FrameworkElement)wrap).HorizontalAlignment = (HorizontalAlignment)(flag ? 2 : 0);
+		((Panel)wrap).Children.Add((UIElement)(object)val2);
+		System.Windows.Shapes.Polygon ta = BubbleTail(flag, val.Background);
+		((FrameworkElement)ta).VerticalAlignment = (VerticalAlignment)2;
+		((Panel)wrap).Children.Add((UIElement)(object)ta);
+		return (UIElement)(object)Ui.Row((UIElement)(object)wrap, delegate
 		{
 			BubbleMenu(mm);
 		});
@@ -9279,9 +9428,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 7100;
+	public const int LocalCode = 7300;
 
-	public const string LocalName = "Beta 7.1";
+	public const string LocalName = "Beta 7.3";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
