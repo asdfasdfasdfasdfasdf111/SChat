@@ -775,6 +775,17 @@ async function handleXap(req, res) {
 }
 
 
+async function handleAppx(req, res) {
+  try {
+    const st = fs.statSync(LOCAL_APPX)
+    if (st.isFile() && st.size > 0) {
+      return sendFile(req, res, LOCAL_APPX, st.size, 'application/vnd.ms-appx', 'SChat-UWP.appx')
+    }
+  } catch { /* 落空 */ }
+  return json(res, 404, { error: 'UWP 包暂未放置', hint: '把 SChat.appx 放到 gateway/public/dl/' })
+}
+
+
 /** 从 multipart/form-data 里取出第一个文件部分。够用即可，不追求完整 RFC。 */
 function parseMultipart(buf, contentType) {
   const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '')
@@ -1559,6 +1570,10 @@ const server = http.createServer(async (req, res) => {
   // 安装包直链：公开，不需要 token（平台那道分享口令仍挡在前面）。
   if (p.toLowerCase() === APK_PATH.toLowerCase()) return handleApk(req, res)
   if (p.toLowerCase() === XAP_PATH.toLowerCase()) return handleXap(req, res)
+  // UWP 安装包直链（自动更新用）。之前只挂了 apk/xap，appx 落到下面的
+  // /dl/*.wuts 白名单之外，于是返回 openresty 的纯文本 404 ——
+  // 客户端自动更新下载必然失败。
+  if (p.toLowerCase() === APPX_PATH.toLowerCase()) return handleAppx(req, res)
 
   // /dl/ 下的静态附件：只放行 .wuts（ImMobile WUTScript 启动器）。
   // URL 里是百分号编码，先解码；名字段不允许目录穿越。
