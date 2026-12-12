@@ -913,11 +913,26 @@ public static class Api
 	{
 		try
 		{
+			if (string.IsNullOrEmpty(SessionToken))
+			{
+				// UWP 的 LocalSettings 不接受 null，必须 Remove
+				AppSettings.ApplicationSettings.Remove("schat_token");
+				App.MarkStage("SaveToken: empty -> removed");
+				return;
+			}
 			AppSettings.ApplicationSettings["schat_token"] = SessionToken;
 			AppSettings.ApplicationSettings.Save();
+
+			// 立刻回读，确认真的写进去了（不再静默失败）
+			string back;
+			bool okRead = AppSettings.ApplicationSettings.TryGetValue<string>("schat_token", out back);
+			App.MarkStage("SaveToken: write=" + SessionToken.Length +
+				" readback=" + (okRead ? back.Length : -1));
 		}
-		catch
+		catch (Exception ex)
 		{
+			Diag("SaveToken FAILED: " + ex);
+			App.MarkStage("SaveToken FAILED: " + ex.GetType().Name + " " + ex.Message);
 		}
 	}
 
@@ -926,10 +941,12 @@ public static class Api
 		try
 		{
 			string text = default(string);
-			if (AppSettings.ApplicationSettings.TryGetValue<string>("schat_token", out text))
+			bool hit = AppSettings.ApplicationSettings.TryGetValue<string>("schat_token", out text);
+			if (hit)
 			{
 				SessionToken = text ?? "";
 			}
+			App.MarkStage("LoadToken: hit=" + hit + " len=" + ((SessionToken == null) ? -1 : SessionToken.Length));
 		}
 		catch
 		{
@@ -1700,7 +1717,7 @@ public partial class App : Application
 
 		// ---- 诊断面包屑：往「图片库」写文本，MTP 直接可读 ----
 		// 连 App 构造函数都能写，所以即使 OnLaunched 没跑到也能证明 CLR 起来了。
-		private static async void MarkStage(string stage)
+		internal static async void MarkStage(string stage)
 		{
 			try
 			{
@@ -1782,6 +1799,67 @@ public partial class App : Application
 			}
 		}
 
+		/// 设计画布宽度：整套 UI 的像素值都是按 WP8.1 的 480 逻辑宽度调的。
+		private const double DesignWidth = 480.0;
+
+		/// 把 UI 装进 480 宽的设计画布并等比放大到真实窗口。
+		///
+		/// 为什么必须这么做：同一台 1080p 手机，
+		///   WP8.1 Silverlight 上报 480x853（缩放 2.25）
+		///   UWP           上报 720x1280（缩放 1.5）
+		/// 我们的字号/间距/控件高度全是按 480 宽写死的，
+		/// 直接放到 720 宽画布上会整体放大 1.5 倍 —— 表现就是
+		/// 「标题巨大、控件松散、按钮文字错位」。
+		/// 装回 480 宽再等比放大，就能和 WP8.1 / 安卓版完全对齐。
+		private Grid _designHost;
+
+		private void AttachScaledContent(UIElement content)
+		{
+			if (_designHost == null)
+			{
+				_designHost = new Grid();
+				_designHost.Background = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
+			}
+			_designHost.Children.Clear();
+			ApplyDesignScale();
+			if (content != null)
+			{
+				_designHost.Children.Add(content);
+			}
+		}
+
+		private void ApplyDesignScale()
+		{
+			try
+			{
+				if (_designHost == null || RootFrame == null)
+				{
+					return;
+				}
+				double w = Window.Current.Bounds.Width;
+				double h = Window.Current.Bounds.Height;
+				if (w <= 0.0)
+				{
+					w = 720.0;
+					h = 1280.0;
+				}
+				double scale = w / DesignWidth;
+				RootFrame.Width = w / scale;
+				RootFrame.Height = h / scale;
+				ScaleTransform st = new ScaleTransform();
+				st.ScaleX = scale;
+				st.ScaleY = scale;
+				RootFrame.RenderTransform = st;
+				RootFrame.RenderTransformOrigin = new Point(0.0, 0.0);
+				Log("[scale] window=" + w + "x" + h + " scale=" + scale +
+					" design=" + RootFrame.Width + "x" + RootFrame.Height);
+			}
+			catch (Exception ex)
+			{
+				Log("ApplyDesignScale failed: " + ex.Message);
+			}
+		}
+
 		protected override void OnLaunched(LaunchActivatedEventArgs e)
 		{
 			Log("=== OnLaunched enter ===");
@@ -1790,8 +1868,13 @@ public partial class App : Application
 			try
 			{
 				RootFrame = new Frame();
-				Window.Current.Content = RootFrame;
+				AttachScaledContent(RootFrame);
+				Window.Current.Content = _designHost;
 				Window.Current.Activate();
+				Window.Current.SizeChanged += delegate(object sw, WindowSizeChangedEventArgs we)
+				{
+					ApplyDesignScale();
+				};
 				Log("[boot] window activated");
 			}
 			catch (Exception exW)
@@ -9917,7 +10000,10 @@ public static class TokenVault
 		try
 		{
 			AppSettings.ApplicationSettings[Key] = token;
+			string vb;
+			bool vok = AppSettings.ApplicationSettings.TryGetValue<string>(Key, out vb);
 			Api.Diag("vault saved len=" + token.Length);
+			App.MarkStage("vault: write=" + token.Length + " readback=" + (vok ? vb.Length : -1));
 		}
 		catch (Exception ex)
 		{
