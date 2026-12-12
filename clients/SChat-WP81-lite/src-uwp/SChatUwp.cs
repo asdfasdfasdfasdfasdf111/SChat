@@ -4577,15 +4577,29 @@ public static class Ui
 		}
 		catch (Exception ex)
 		{
+			// 之前只写日志就 return：诊断开关一关，界面一片空白且毫无解释。
+			// 现在把异常直接画进 host，"最近"页至少能看到错在哪。
 			try
 			{
 				Api.Diag("Swap build failed: " + ex.GetType().Name + " @ " + (ex.StackTrace ?? ""));
-				return;
 			}
 			catch
 			{
-				return;
 			}
+			try
+			{
+				TextBlock err = new TextBlock();
+				err.Text = "渲染失败：" + ex.Message;
+				err.FontSize = 14.0;
+				err.Foreground = Theme.Danger;
+				err.TextWrapping = TextWrapping.Wrap;
+				err.Margin = new Thickness(12.0, 24.0, 12.0, 0.0);
+				((Panel)host).Children.Add(err);
+			}
+			catch
+			{
+			}
+			return;
 		}
 		// 关键：不能直接把 val.Children[i] 挂到 host —— 它们此时还属于 val，
 		// 再 Add 会抛 "Element is already the child of another element"。
@@ -6431,6 +6445,13 @@ public class ChatListPage : Page
 		{
 			UwpCompat.UiPost(delegate
 			{
+			// 网络失败但有旧缓存 -> 先渲染旧数据（标注"缓存"），别让页面空着
+			if (_chatsCache != null && _chatsCache.Count > 0)
+			{
+				RenderChats(_chatsCache, null);
+				_chatsStatus.Text = "网络异常，显示缓存列表";
+				return;
+			}
 				Ui.Swap(_chatsBody, delegate(StackPanel host)
 				{
 					//IL_0006: Unknown result type (might be due to invalid IL or missing references)
