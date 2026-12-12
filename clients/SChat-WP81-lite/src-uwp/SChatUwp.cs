@@ -897,6 +897,19 @@ public static class Api
 	/// 最近几条 Diag，供屏幕诊断叠层显示（这样截图就能看到 HTTP 到底发生了什么）
 	public static readonly StringBuilder DiagTail = new StringBuilder();
 
+	private static HttpClient CreateHttp()
+	{
+		HttpClient h = new HttpClient();
+		try
+		{
+			h.Timeout = TimeSpan.FromSeconds(15.0);
+		}
+		catch
+		{
+		}
+		return h;
+	}
+
 	public static void Diag(string msg)
 	{
 		try
@@ -1306,7 +1319,9 @@ public static class Api
 		}
 	}
 
-	private static readonly HttpClient _http = new HttpClient();
+	// 必须显式设超时：默认 100 秒，断网时会静默挂住很久，
+// 期间既不回调成功也不回调失败，界面上就像「什么都没发生」。
+	private static readonly HttpClient _http = CreateHttp();
 
 	private static void Http(string method, string url, string json, Action<string> ok, Action<string> fail)
 	{
@@ -1322,7 +1337,8 @@ public static class Api
 	{
 		try
 		{
-			Diag("HTTP " + method + " " + url);
+			Diag("HTTP " + method + " " + url + " token=" +
+				((SessionToken == null) ? -1 : SessionToken.Length));
 			HttpMethod m = (method == "POST") ? HttpMethod.Post : HttpMethod.Get;
 			HttpRequestMessage req = new HttpRequestMessage(m, new Uri(url, UriKind.Absolute));
 			req.Headers.TryAddWithoutValidation("X-Client", "schat");
@@ -1350,7 +1366,9 @@ public static class Api
 					StoreCookieHeader(one);
 				}
 			}
+			Diag("RESP-HEAD " + (int)resp.StatusCode);
 			string text = await resp.Content.ReadAsStringAsync();
+			Diag("RESP-LEN " + text.Length);
 			Diag("RESP " + ((text.Length <= 300) ? text : text.Substring(0, 300)));
 			if (text.Contains("slowAES.decrypt") && attempt < 2 && SolveChallenge(text))
 			{
@@ -1995,10 +2013,19 @@ public partial class App : Application
 			diag.FontSize = 9.0;
 			diag.TextWrapping = TextWrapping.Wrap;
 			diag.Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 80, 80));
+			diag.Margin = new Thickness(2.0);
 			diag.IsHitTestVisible = false;
 			diag.VerticalAlignment = VerticalAlignment.Top;
 			diag.HorizontalAlignment = HorizontalAlignment.Left;
-			host.Children.Add(diag);
+			// 半透明黑底，压在任意页面上都读得清
+			Border diagBg = new Border();
+			diagBg.Background = new SolidColorBrush(Color.FromArgb(210, 0, 0, 0));
+			diagBg.HorizontalAlignment = HorizontalAlignment.Left;
+			diagBg.VerticalAlignment = VerticalAlignment.Top;
+			diagBg.Padding = new Thickness(2.0);
+			diagBg.Child = diag;
+			diagBg.IsHitTestVisible = false;
+			host.Children.Add(diagBg);
 			_diagText = diag;
 
 			Window.Current.Content = host;
@@ -2028,19 +2055,12 @@ public partial class App : Application
 				Log("[boot] window activated");
 
 				// 诊断叠层持续刷新，保证截图里是布局稳定后的数值
+				// 诊断叠层永久显示，不自动隐藏：随时都能截图取证
 				DispatcherTimer diagTimer = new DispatcherTimer();
 				diagTimer.Interval = TimeSpan.FromMilliseconds(600.0);
-				int diagTicks = 0;
 				diagTimer.Tick += delegate(object dts, object dte)
 				{
-					diagTicks++;
 					RefreshDiag();
-					// 诊断红字只在启动后 8 秒内显示，之后自动隐藏，不污染正常界面
-					if (diagTicks > 13 && _diagText != null)
-					{
-						_diagText.Visibility = Visibility.Collapsed;
-						((DispatcherTimer)dts).Stop();
-					}
 				};
 				diagTimer.Start();
 			}
@@ -2059,6 +2079,10 @@ public partial class App : Application
 			ShootAfter(800,  "schat-t1s.png");
 			ShootAfter(2500, "schat-t3s.png");
 			ShootAfter(6000, "schat-t7s.png");
+			// 默认超时是 100 秒，网络挂住时前 7 秒什么都看不到。
+			// 补两个更晚的时间点，确保能拍到超时后的异常。
+			ShootAfter(20000, "schat-t20s.png");
+			ShootAfter(40000, "schat-t40s.png");
 
 			try
 			{
