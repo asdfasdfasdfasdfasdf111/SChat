@@ -5083,15 +5083,28 @@ public static class Ui
 		}
 		if (onHold != null)
 		{
-			host.Holding += delegate(object hs, HoldingRoutedEventArgs he)
-			{
-				Api.Diag("HOLDROW-HOLD state=" + he.HoldingState);
-				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+			// 【长按收不到的根因】容器若被 Button 包着（Ui.Row 就是 Button），
+			// Button 的类处理器会把 PointerPressed 标记为已处理，
+			// 手势识别被打断，普通 += 订阅的 Holding 永远不触发。
+			// 必须用 AddHandler(..., handledEventsToo: true)，和发送按钮同一个坑。
+			host.AddHandler(UIElement.HoldingEvent,
+				delegate(object hs, HoldingRoutedEventArgs he)
 				{
-					he.Handled = true;
-					onHold();
-				}
-			};
+					if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+					{
+						he.Handled = true;
+						onHold();
+					}
+				}, true);
+			// Tapped 同理，防止外层 Button 吞掉
+			if (onTap != null)
+			{
+				host.AddHandler(UIElement.TappedEvent,
+					(TappedEventHandler)delegate(object ts, TappedRoutedEventArgs te)
+					{
+						onTap();
+					}, true);
+			}
 		}
 		// 按下高亮，纯视觉反馈，不影响 Tapped
 		SolidColorBrush tint = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
@@ -8263,14 +8276,15 @@ public class ChatPage : Page
 			{
 				OpenPhotoViewer(msgRef);
 			};
-			((UIElement)wrap).Holding += delegate(object hs, HoldingRoutedEventArgs he)
-			{
-				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+			((UIElement)wrap).AddHandler(UIElement.HoldingEvent,
+				delegate(object hs, HoldingRoutedEventArgs he)
 				{
-					he.Handled = true;
-					BubbleMenu(msgRef);
-				}
-			};
+					if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+					{
+						he.Handled = true;
+						BubbleMenu(msgRef);
+					}
+				}, true);
 			return (UIElement)(object)wrap;
 		}
 		return (UIElement)(object)Ui.HoldRow((UIElement)(object)wrap, null, delegate
