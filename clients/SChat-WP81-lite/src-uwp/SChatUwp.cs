@@ -1835,6 +1835,16 @@ public partial class App : Application
 
 		public Frame RootFrame { get; private set; }
 
+		/// 静态访问器：Nav 等静态方法需要拿到根 Frame
+		public static Frame Frame_
+		{
+			get
+			{
+				App a = Application.Current as App;
+				return (a == null) ? null : a.RootFrame;
+			}
+		}
+
 		public App()
 		{
 			// UWP 的 App 构造函数跑在 Window.Current 还不存在的时候，
@@ -4196,13 +4206,51 @@ public static class Nav
 		Show(page);
 	}
 
+	/// 在可视化树里递归找 Frame（兜底用）
+	private static Frame FindFrame(DependencyObject root)
+	{
+		if (root == null)
+		{
+			return null;
+		}
+		Frame f = root as Frame;
+		if (f != null)
+		{
+			return f;
+		}
+		int n = VisualTreeHelper.GetChildrenCount(root);
+		for (int i = 0; i < n; i++)
+		{
+			Frame hit = FindFrame(VisualTreeHelper.GetChild(root, i));
+			if (hit != null)
+			{
+				return hit;
+			}
+		}
+		return null;
+	}
+
 	private static void Show(Page page)
 	{
-		UIElement rootVisual = Window.Current.Content;
-		Frame val = (Frame)(object)((rootVisual is Frame) ? rootVisual : null);
+		// 【Bug】这里原先假设 Window.Current.Content 就是 Frame。
+		// 但为了 480x853 设计画布缩放，Window.Current.Content 已经换成了
+		// 一个 host Grid，Frame 被埋在里面 —— is Frame 判定失败，
+		// val 为 null，于是每次导航都静默什么都不做。
+		// 表现就是：点击打点全部正常（HOLDROW-TAP / CHATTAP / NAV -> ChatPage 都有），
+		// 但界面永远停在原处，进不去任何聊天。
+		Frame val = App.Frame_;
+		if (val == null)
+		{
+			val = FindFrame(Window.Current.Content);
+		}
 		if (val != null)
 		{
 			((ContentControl)val).Content = page;
+		}
+		else
+		{
+			Api.Diag("Nav.Show FAILED: 找不到 RootFrame，导航被丢弃 page=" +
+				((page == null) ? "null" : page.GetType().Name));
 		}
 		App.CurrentPage = page;
 
@@ -6644,13 +6692,88 @@ public class ChatListPage : Page
 				((Control)val5).BorderThickness = new Thickness(0.0);
 				((Control)val5).Padding = new Thickness(20.0, 0.0, 20.0, 0.0);
 				Button val6 = val5;
-				((ButtonBase)val6).Click += (RoutedEventHandler)delegate
-				{
-					ShowCompose();
-				};
 				Grid.SetColumn((FrameworkElement)(object)val6, 1);
 				((Panel)val2).Children.Add((UIElement)(object)val6);
 				((Panel)_feedBody).Children.Add((UIElement)(object)val2);
+
+				// ---- 内嵌发动态框 ----
+				// 用户要求：点「发条动态」就地展开一个和界面同款的输入框，
+				// 直接输入、点发送即可。不要浮层、不要圆角卡片。
+				StackPanel composer = new StackPanel();
+				composer.Visibility = Visibility.Collapsed;
+				composer.Margin = new Thickness(12.0, 0.0, 12.0, 14.0);
+
+				TextBox box = new TextBox();
+				box.AcceptsReturn = true;
+				box.TextWrapping = TextWrapping.Wrap;
+				box.FontSize = 18.0;
+				box.Height = 110.0;
+				box.Background = Theme.Bg;
+				box.Foreground = Theme.Text;
+				box.BorderThickness = new Thickness(2.0);
+				box.BorderBrush = Theme.Dim;
+				box.Padding = new Thickness(12.0, 10.0, 12.0, 10.0);
+				composer.Children.Add(box);
+
+				TextBlock cerr = new TextBlock();
+				cerr.FontSize = 14.0;
+				cerr.Foreground = Theme.Danger;
+				composer.Children.Add(cerr);
+
+				StackPanel crow = new StackPanel();
+				crow.Orientation = Orientation.Horizontal;
+				crow.HorizontalAlignment = HorizontalAlignment.Right;
+				crow.Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
+
+				Button csend = new Button();
+				csend.Content = "发送";
+				csend.Height = 48.0;
+				csend.FontSize = 18.0;
+				csend.Background = Theme.Accent;
+				csend.Foreground = Theme.Text;
+				csend.BorderThickness = new Thickness(0.0);
+				csend.Padding = new Thickness(26.0, 0.0, 26.0, 0.0);
+				crow.Children.Add(csend);
+				composer.Children.Add(crow);
+
+				((Panel)_feedBody).Children.Add((UIElement)(object)composer);
+
+				((ButtonBase)val6).Click += (RoutedEventHandler)delegate
+				{
+					bool opening = (composer.Visibility != Visibility.Visible);
+					composer.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+					if (opening)
+					{
+						try { box.Focus(FocusState.Programmatic); } catch { }
+					}
+				};
+
+				((ButtonBase)csend).Click += (RoutedEventHandler)delegate
+				{
+					string body = (box.Text == null) ? "" : box.Text.Trim();
+					if (body.Length == 0)
+					{
+						cerr.Text = "说点什么再发";
+						return;
+					}
+					cerr.Text = "";
+					// 网关里创建动态是 action=post（post_create），posts 是列表接口
+					Api.ActionPost("post", new Dictionary<string, object> { { "text", body } }, delegate
+					{
+						UwpCompat.UiPost(delegate
+						{
+							box.Text = "";
+							composer.Visibility = Visibility.Collapsed;
+							ReloadFeed();
+						});
+					}, delegate(string e2)
+					{
+						UwpCompat.UiPost(delegate
+						{
+							cerr.Text = "发布失败：" + e2;
+						});
+					});
+				};
 				if (list.Count == 0)
 				{
 					UIElementCollection children2 = ((Panel)_feedBody).Children;
