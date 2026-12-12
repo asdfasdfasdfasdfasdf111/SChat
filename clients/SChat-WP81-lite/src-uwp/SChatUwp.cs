@@ -1815,17 +1815,24 @@ public partial class App : Application
 
 		private void AttachScaledContent(UIElement content)
 		{
-			if (_designHost == null)
+			// 【实测结论】不做任何缩放。
+			//
+			// 这台 W10M 上的 UWP 有效宽度就是 480 —— 与整套 UI 的设计画布一致。
+			// 之前的 ScaleTransform 方案反而是错的：
+			//   Window.Current.Bounds.Width 这里返回 360（不是真实的 480），
+			//   算出来 scale=0.75，把内容压到 75% 宽，右边 25% 直接空掉，
+			//   看起来就像「右边那一行被强行不渲染」。
+			// 对照证据：去掉缩放的版本输入框是 35→1075px（满宽），
+			//           加缩放的版本是 28→810px（75%）。
+			// 所以这里直接把内容挂上去，让 UWP 自己做 DPI 缩放。
+			if (_designHost != null)
 			{
-				_designHost = new Grid();
-				_designHost.Background = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
+				_designHost.Children.Clear();
+				_designHost = null;
 			}
-			_designHost.Children.Clear();
-			ApplyDesignScale();
-			if (content != null)
-			{
-				_designHost.Children.Add(content);
-			}
+			Window.Current.Content = content;
+			MarkStage("[attach] win=" + Window.Current.Bounds.Width + "x" + Window.Current.Bounds.Height +
+				" (不缩放)");
 		}
 
 		private void ApplyDesignScale()
@@ -1871,48 +1878,7 @@ public partial class App : Application
 			{
 				RootFrame = new Frame();
 				AttachScaledContent(RootFrame);
-				Window.Current.Content = _designHost;
 				Window.Current.Activate();
-				// 尺寸可能在多个时机才最终确定，全部挂上重算，
-				// 否则启动时拿到的 Bounds 偏小，缩放算小 → 右边留黑边。
-				Window.Current.SizeChanged += delegate(object sw, WindowSizeChangedEventArgs we)
-				{
-					ApplyDesignScale();
-				};
-				try
-				{
-					if (Window.Current.CoreWindow != null)
-					{
-						// CoreWindow.SizeChanged 是 TypedEventHandler<CoreWindow, WindowSizeChangedEventArgs>，
-						// 参数必须写成强类型，写 object 会被编译器拒绝。
-						Window.Current.CoreWindow.SizeChanged +=
-							delegate(Windows.UI.Core.CoreWindow cw, WindowSizeChangedEventArgs cwe)
-						{
-							ApplyDesignScale();
-						};
-					}
-				}
-				catch (Exception exCw)
-				{
-					Log("CoreWindow.SizeChanged hook failed: " + exCw.Message);
-				}
-				_designHost.Loaded += delegate
-				{
-					ApplyDesignScale();
-				};
-				int[] delays = new int[] { 120, 400, 900, 1800 };
-				for (int di = 0; di < delays.Length; di++)
-				{
-					DispatcherTimer dt = new DispatcherTimer();
-					dt.Interval = TimeSpan.FromMilliseconds((double)delays[di]);
-					DispatcherTimer dtRef = dt;
-					dt.Tick += delegate(object ts2, object te2)
-					{
-						dtRef.Stop();
-						ApplyDesignScale();
-					};
-					dt.Start();
-				}
 				Log("[boot] window activated");
 			}
 			catch (Exception exW)
@@ -5639,7 +5605,14 @@ public class ChatListPage : Page
 		((FrameworkElement)val).Margin = new Thickness(-24.0, 0.0, -12.0, 0.0);
 		ScrollViewer content = val;
 		PivotItem val2 = new PivotItem();
-		val2.Header = header;
+		// UWP 的 PivotHeaderItem 默认字号是 24，比 WP8.1 大很多，
+		// 5 个中文标签（最近/公共频道/联系人/动态/我）在 480 宽下放不下，
+		// 第 5 个会被顶出可视区。这里改用显式 TextBlock 控制字号与边距。
+		TextBlock hdr2 = new TextBlock();
+		hdr2.Text = header;
+		hdr2.FontSize = 15.0;
+		hdr2.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
+		val2.Header = hdr2;
 		((ContentControl)val2).Content = content;
 		return val2;
 	}
@@ -9001,7 +8974,11 @@ public class SettingsPage : Page
 		//IL_000e: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0014: Expected O, but got Unknown
 		PivotItem val = new PivotItem();
-		val.Header = header;
+		TextBlock hdr1 = new TextBlock();
+		hdr1.Text = header;
+		hdr1.FontSize = 15.0;
+		hdr1.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
+		val.Header = hdr1;
 		ScrollViewer val2 = new ScrollViewer();
 		((ContentControl)val2).Content = content;
 		val2.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
