@@ -860,15 +860,15 @@ namespace SChat
         }
 
         /// 安卓 ChatHeader:612-636 的点击：群聊 → 群信息页，单聊 → 联系人资料页。
-        /// WP 端：群聊进 Pages/ContentPages.cs 的 GroupInfoPageV2（静态 ConvId 入口），
-        /// 单聊进 ProfilePage（静态 UserId / UserName 入口，和旧 ChatPage 的用法一致）。
+        /// WP 端沿用现有页面的静态入口：GroupInfoPage.ConvId / ProfilePage.UserId+UserName
+        /// （与旧 ChatPage 的写法一致，两个类都在 src/SChat.cs 里）。
         private void OpenInfo()
         {
             if (_convId <= 0) return;
             if (_isGroup)
             {
-                GroupInfoPageV2.ConvId = _convId;
-                Nav.To(new GroupInfoPageV2());
+                GroupInfoPage.ConvId = _convId;
+                Nav.To(new GroupInfoPage());
                 return;
             }
             ProfilePage.UserId = _peerId;
