@@ -1655,6 +1655,12 @@ public static class Api
 
 	public static void UploadAttachment(byte[] data, string fileName, Action<string, long> ok, Action<string> fail)
 	{
+		UploadAttachment(data, fileName, ok, fail, null);
+	}
+
+	/// 带进度回调的上传：progress 传 0~100，null 表示收到但还没发出去。
+	public static void UploadAttachment(byte[] data, string fileName, Action<string, long> ok, Action<string> fail, Action<int> progress)
+	{
 		string boundary = "----SChat" + DateTime.UtcNow.Ticks;
 		string text = ((!string.IsNullOrEmpty(fileName)) ? fileName.Replace("\"", "").Replace("/", "_") : "file");
 		string s = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + text + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
@@ -1666,12 +1672,12 @@ public static class Api
 		System.Buffer.BlockCopy(data, 0, body, bytes.Length, data.Length);
 		System.Buffer.BlockCopy(bytes2, 0, body, bytes.Length + data.Length, bytes2.Length);
 
-		UploadAttachmentAsync(body, boundary, ok, fail);
+		UploadAttachmentAsync(body, boundary, ok, fail, progress);
 	}
 
 	/// UWP 版上传：HttpWebRequest -> HttpClient（ByteArrayContent 直接带 multipart 字节）。
 	private static async void UploadAttachmentAsync(byte[] body, string boundary,
-		Action<string, long> ok, Action<string> fail)
+		Action<string, long> ok, Action<string> fail, Action<int> progress)
 	{
 		try
 		{
@@ -1691,7 +1697,59 @@ public static class Api
 			ByteArrayContent content = new ByteArrayContent(body);
 			content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
 			req.Content = content;
-			HttpResponseMessage resp = await _http.SendAsync(req);
+			// 进度：System.Net.Http 的 SendAsync 没有进度机制，
+			// 上传改走 Windows.Web.Http.HttpClient（WinRT 原生），
+			// SendRequestAsync 返回 IAsyncOperationWithProgress，自带 BytesSent 回调。
+			long total = Math.Max(1, body.Length);
+			HttpResponseMessage resp = null;
+			Windows.Web.Http.HttpClient whc = new Windows.Web.Http.HttpClient();
+			try
+			{
+				Windows.Web.Http.HttpRequestMessage wreq =
+					new Windows.Web.Http.HttpRequestMessage(Windows.Web.Http.HttpMethod.Post, req.RequestUri);
+				wreq.Headers.TryAppendWithoutValidation("X-Client", "schat");
+				wreq.Headers.TryAppendWithoutValidation("User-Agent", "SChat/1.0 (UWP)");
+				if (!string.IsNullOrEmpty(SessionToken))
+				{
+					wreq.Headers.TryAppendWithoutValidation("X-SChat-Token", SessionToken);
+				}
+				string ck2 = CookieHeader();
+				if (!string.IsNullOrEmpty(ck2))
+				{
+					wreq.Headers.TryAppendWithoutValidation("Cookie", ck2);
+				}
+				wreq.Content = new Windows.Web.Http.HttpBufferContent(body.AsBuffer());
+
+				Windows.Foundation.IAsyncOperationWithProgress<Windows.Web.Http.HttpResponseMessage,
+					Windows.Web.Http.HttpProgress> op = whc.SendRequestAsync(wreq);
+				op.Progress = delegate(Windows.Foundation.IAsyncOperationWithProgress<Windows.Web.Http.HttpResponseMessage,
+					Windows.Web.Http.HttpProgress> o, Windows.Web.Http.HttpProgress p)
+				{
+					try
+					{
+						ulong sent = p.BytesSent;
+						int pct = (int)(sent * 100 / (ulong)total);
+						if (progress != null)
+						{
+							UwpCompat.UiPost(delegate { progress(Math.Min(100, pct)); });
+						}
+					}
+					catch
+					{
+					}
+				};
+				Windows.Web.Http.HttpResponseMessage wresp = await op;
+				resp = new HttpResponseMessage((System.Net.HttpStatusCode)(int)wresp.StatusCode);
+				resp.Content = new StringContent(await wresp.Content.ReadAsStringAsync(), Encoding.UTF8, "application/json");
+			}
+			catch (Exception wex)
+			{
+				Diag("upload WHC EX " + wex.Message);
+			}
+			if (resp == null)
+			{
+				resp = await _http.SendAsync(req);
+			}
 			IEnumerable<string> setCookies;
 			if (resp.Headers.TryGetValues("Set-Cookie", out setCookies))
 			{
@@ -8227,7 +8285,10 @@ public class ChatPage : Page
 
 			ScrollViewer sv = new ScrollViewer();
 			sv.ZoomMode = ZoomMode.Enabled;
-			sv.MinZoomFactor = 1.0f;
+			// 允许 0.5x~5x：图片天然比视口大（比如 4000x3000 的照片），
+			// MinZoom=1 会禁止把它缩小到一屏内 —— 看到的就是左上角一块，
+			// 且因为已经"大于视口"，系统认为没法再缩。
+			sv.MinZoomFactor = 0.5f;
 			sv.MaxZoomFactor = 5.0f;
 			sv.HorizontalScrollMode = ScrollMode.Auto;
 			sv.VerticalScrollMode = ScrollMode.Auto;
@@ -8236,8 +8297,18 @@ public class ChatPage : Page
 			sv.Width = sw;
 			sv.Height = sh;
 
+			// 关键：Image 若直接做 Content，会按**像素原尺寸**参与布局，
+			// 解码后比视口大好几倍，初始就停在左上角且被 MinZoom 锁死。
+			// 包一层按视口定尺寸的 Grid，Image 在里面 Uniform 适配，
+			// 默认就是"完整看到整张图、居中"，之后缩放由 ScrollViewer 接管。
+			Grid fit = new Grid();
+			((FrameworkElement)fit).Width = sw;
+			((FrameworkElement)fit).Height = sh;
+
 			Image big = new Image();
 			big.Stretch = Stretch.Uniform;
+			big.HorizontalAlignment = HorizontalAlignment.Center;
+			big.VerticalAlignment = VerticalAlignment.Center;
 			BitmapImage bi = new BitmapImage();
 			try
 			{
@@ -8247,7 +8318,8 @@ public class ChatPage : Page
 			catch
 			{
 			}
-			sv.Content = big;
+			((Panel)fit).Children.Add((UIElement)(object)big);
+			sv.Content = (UIElement)(object)fit;
 			shade.Children.Add(sv);
 
 			TextBlock hint = new TextBlock();
@@ -8379,7 +8451,8 @@ public class ChatPage : Page
 
 	private async void PickPhoto()
 	{
-		// WP8.1 的 PhotoChooserTask -> UWP 的 FileOpenPicker（异步）
+		// QQ 式发图：选完图立刻把本地图片作为一条"发送中"气泡插到列表最下面，
+		// 中央半透明圆环显示上传进度；失败显示重试，成功后由 Poll 换成真消息。
 		try
 		{
 			Windows.Storage.Pickers.FileOpenPicker picker =
@@ -8393,38 +8466,130 @@ public class ChatPage : Page
 			{
 				return;
 			}
-			_status.Text = "上传中…";
 			byte[] data;
+			BitmapImage localPreview;
 			using (Stream src = await file.OpenStreamForReadAsync())
 			{
 				MemoryStream ms = new MemoryStream();
 				await src.CopyToAsync(ms);
 				data = ms.ToArray();
 			}
-			Api.UploadAttachment(data, "photo.jpg", delegate(string path, long size)
+			using (Stream src2 = await file.OpenStreamForReadAsync())
 			{
-				if (string.IsNullOrEmpty(path))
+				localPreview = new BitmapImage();
+				await localPreview.SetSourceAsync(src2.AsRandomAccessStream());
+			}
+
+			// ---- 本地预览气泡 + 圆环 ----
+			Border shell = new Border();
+			shell.Background = Theme.Card;
+			shell.CornerRadius = new CornerRadius(6.0);
+			shell.Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
+			shell.HorizontalAlignment = HorizontalAlignment.Right;
+			Grid cell = new Grid();
+			Image preview = new Image();
+			preview.Source = (ImageSource)(object)localPreview;
+			preview.Stretch = Stretch.Uniform;
+			((FrameworkElement)preview).MaxHeight = 320.0;
+			((FrameworkElement)preview).MaxWidth = 320.0;
+			preview.Opacity = 0.65;
+			((Panel)cell).Children.Add((UIElement)(object)preview);
+			TextBlock failed = new TextBlock();
+			failed.Text = "上传失败 点按重试";
+			failed.FontSize = 16.0;
+			failed.Foreground = Theme.Danger;
+			failed.HorizontalAlignment = HorizontalAlignment.Center;
+			failed.VerticalAlignment = VerticalAlignment.Center;
+			failed.Visibility = Visibility.Collapsed;
+			((Panel)cell).Children.Add((UIElement)(object)failed);
+			shell.Child = (UIElement)(object)cell;
+			((Panel)_bubbles).Children.Add((UIElement)(object)shell);
+			ScrollToBottomSoon();
+
+			ProgressRing ring = new ProgressRing();
+			ring.IsActive = true;
+			ring.Width = 46.0;
+			ring.Height = 46.0;
+			ring.Foreground = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
+			Grid overlay = new Grid();
+			((Panel)overlay).Children.Add((UIElement)(object)ring);
+			TextBlock pct = new TextBlock();
+			pct.Text = "0%";
+			pct.FontSize = 13.0;
+			pct.Foreground = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
+			pct.HorizontalAlignment = HorizontalAlignment.Center;
+			pct.VerticalAlignment = VerticalAlignment.Center;
+			((Panel)overlay).Children.Add((UIElement)(object)pct);
+			// cell（预览+失败提示）在下、overlay（圆环+百分比）在上
+			Grid host2 = new Grid();
+			((Panel)host2).Children.Add((UIElement)(object)cell);
+			((Panel)host2).Children.Add((UIElement)(object)overlay);
+			shell.Child = (UIElement)(object)host2;
+
+			Action<string> done = delegate(string err2)
+			{
+				UwpCompat.UiPost(delegate
 				{
-					UwpCompat.UiPost(delegate { _status.Text = "上传失败"; });
-				}
-				else
+					try { ((Panel)_bubbles).Children.Remove(shell); } catch { }
+					if (err2 != null && err2 != "")
+					{
+						_status.Text = "发送失败：" + err2;
+					}
+					else
+					{
+						_status.Text = "";
+						Poll();
+					}
+				});
+			};
+
+			// 点按重试
+			Action trySend = null;
+			trySend = delegate
+			{
+				ring.IsActive = true;
+				ring.Visibility = Visibility.Visible;
+				pct.Visibility = Visibility.Visible;
+				failed.Visibility = Visibility.Collapsed;
+				preview.Opacity = 0.65;
+				Api.UploadAttachment(data, "photo.jpg", delegate(string path, long size)
 				{
+					if (string.IsNullOrEmpty(path))
+					{
+						done("上传失败");
+						return;
+					}
+					pct.Text = "发送中…";
 					Api.SendMedia(_convId, "photo", path, "photo.jpg", (size <= 0) ? data.Length : size, delegate
 					{
-						UwpCompat.UiPost(delegate
-						{
-							_status.Text = "";
-							Poll();
-						});
-					}, delegate(string err)
+						done(null);
+					}, delegate(string err3)
 					{
-						UwpCompat.UiPost(delegate { _status.Text = "发送失败：" + err; });
+						done(err3);
 					});
-				}
-			}, delegate(string err)
+				}, delegate(string err4)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						ring.IsActive = false;
+						ring.Visibility = Visibility.Collapsed;
+						pct.Visibility = Visibility.Collapsed;
+						failed.Visibility = Visibility.Visible;
+						preview.Opacity = 1.0;
+					});
+				}, delegate(int p5)
+				{
+					UwpCompat.UiPost(delegate { pct.Text = p5 + "%"; });
+				});
+			};
+			shell.Tapped += delegate(object ts, TappedRoutedEventArgs te)
 			{
-				UwpCompat.UiPost(delegate { _status.Text = "上传失败：" + err; });
-			});
+				if (failed.Visibility == Visibility.Visible)
+				{
+					trySend();
+				}
+			};
+			trySend();
 		}
 		catch (Exception ex)
 		{
