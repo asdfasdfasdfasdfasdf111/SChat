@@ -1,20 +1,45 @@
-# 当前进度
+# 状态：已成功出包
 
-## 已完成
-- UWP 代码移植（`SChatUwp.cs`，9,945 行，真实类型检查 0 错误）
-- 工程文件：`SChat.Uwp.csproj` / `Package.appxmanifest` / `Assets/`
-- 构建脚本：`build-uwp.ps1`（自动找 MSBuild、构建、签名）
-- 一键出包：`make-release.ps1`（构建→签名→收集→可选推手机）
-- PC 安装：`Install.ps1`（自动导入证书 + Add-AppxPackage）
-- 手机部署：`deploy-phone.ps1`（推 appx+cer 到 Downloads，带落地校验）
+## 产物
+`AppPackages/SChat.Uwp_9.0.0.0_ARM_Debug_Test/`
+- `SChat.Uwp_9.0.0.0_ARM_Debug.appx`  7,664,734 字节（已签名）
+- Identity: `SChat.UWP` / `CN=SChatDev` / `9.0.0.0` / `arm`
+- TargetDeviceFamily: `Windows.Universal` MinVersion `10.0.14393.0`
 
-## 进行中
-- Win11 (192.168.1.64) 安装 VS Build Tools + UWP 工作负载
-  - 网络正常，正在下载 Windows SDK CAB（约 2 GB）
-  - 卡点排查记录：
-    1. SSH 断开会把子进程一起杀掉 → 改用 WMI `Win32_Process.Create` 脱离会话
-    2. `--log` 参数 VS 安装器不认（exit 87）→ 已去掉
+ARM 运行依赖（必须一起装）：
+- `Microsoft.NET.CoreRuntime.1.1.appx`        7,146,557
+- `Microsoft.VCLibs.ARM.Debug.14.00.appx`     2,275,004
 
-## 待办
-- 装完 → 跑 `make-release.ps1` 出 ARM appx
-- 手机验证安装与自动更新
+## 编译环境
+Win11 `192.168.1.64` 已装：
+- VS Build Tools 2022（MSBuild 17.14）
+- UWP 工作负载（`Microsoft.VisualStudio.Workload.UniversalBuildTools` + `UWP.Support`）
+- Windows 11 SDK **10.0.22621.0**（必须 ≤22621；26100 不能打 ARM 包）
+- .NET Native CoreRuntime
+
+## 构建命令
+```
+MSBuild.exe SChat.Uwp.csproj /t:Restore /p:Platform=ARM
+MSBuild.exe SChat.Uwp.csproj /t:Build /p:Configuration=Debug /p:Platform=ARM /p:AppxBundle=Never
+signtool sign /fd SHA256 /a /f SChatDev2.pfx /p schat123 <appx>
+```
+
+## csproj 必须满足的 5 个条件（都踩过）
+1. `OutputPath` 要按 `Configuration|Platform` 逐组定义，否则 CS 报"没有设置 BaseOutputPath"
+2. `RuntimeIdentifiers` 要含**裸 `win10`**，不只是 `win10-arm`
+3. `PlatformTarget` 要显式写，否则 `WireUpCoreRuntime` 报缺 `TargetArch`
+4. `TargetPlatformVersion` ≤ `10.0.22621.0`，否则 ARM 打包报"必须 22H2 或更低"
+5. `App.xaml` 只能出现在 `ApplicationDefinition`，**不能再加 `Page`**，否则 WMC1013 重复路径
+
+## 图标尺寸（APPX1619 会逐个校验，必须精确）
+| 文件 | 尺寸 |
+|---|---|
+| Logo.png | 150×150 |
+| SmallLogo.png | 44×44 |
+| StoreLogo.png | 50×50 |
+| WideLogo.png | 310×150 |
+| SplashScreen.png | 620×300 |
+
+## 源码上的两处 UWP 适配
+- `Nav` 是静态类，`App.OnLaunched` 里不能 `as Nav`，直接 `Nav.CanGoBack()`
+- `Windows.Phone.Devices.Notification.VibrationDevice` 属 PhoneContract，通用工程引用不到（CS1069），改反射调用

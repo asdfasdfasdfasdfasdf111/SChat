@@ -198,9 +198,15 @@ public static class UwpCompat
 	{
 		try
 		{
-			Windows.Phone.Devices.Notification.VibrationDevice v =
-				Windows.Phone.Devices.Notification.VibrationDevice.GetDefault();
-			v.Vibrate(TimeSpan.FromMilliseconds(ms));
+			// Windows.Phone.Devices.Notification 在 PhoneContract 里，
+			// 通用 UWP 工程默认不引用，直接写会 CS1069。
+			// 反射调用：有就震，没有就静默跳过。
+			Type vt = Type.GetType("Windows.Phone.Devices.Notification.VibrationDevice, Windows.Phone.PhoneContract");
+			if (vt != null)
+			{
+				object dev = vt.GetMethod("GetDefault").Invoke(null, null);
+				vt.GetMethod("Vibrate").Invoke(dev, new object[] { TimeSpan.FromMilliseconds(ms) });
+			}
 		}
 		catch
 		{
@@ -1690,9 +1696,8 @@ public partial class App : Application
 				// 系统返回键：UWP 用 SystemNavigationManager，不再有 BackKeyPress
 				SystemNavigationManager.GetForCurrentView().BackRequested += delegate(object s2, BackRequestedEventArgs e2)
 				{
-					Page cur = CurrentPage;
-					Nav cur2 = (cur == null) ? null : ((cur as Nav));
-					if (cur2 != null && Nav.CanGoBack)
+					// Nav 是静态类，没有实例可转型；直接问它的导航栈
+					if (Nav.CanGoBack())
 					{
 						e2.Handled = true;
 						Nav.Back();
