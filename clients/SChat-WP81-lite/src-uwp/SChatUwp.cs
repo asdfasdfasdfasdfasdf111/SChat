@@ -941,8 +941,15 @@ public static class Api
 		return h;
 	}
 
+	/// 日志总开关：正式版置 false —— 不写文件、不推局域网、不截图。
+	public static bool Verbose = true;
+
 	public static void Diag(string msg)
 	{
+		if (!Verbose)
+		{
+			return;
+		}
 		try
 		{
 			try
@@ -2221,20 +2228,6 @@ public partial class App : Application
 				Log("content set OK");
 				Boot("content set OK -> 启动完成");
 
-				// 调试用：每 5 秒自截一张到 LocalFolder
-				DispatcherTimer val = new DispatcherTimer();
-				val.Interval = TimeSpan.FromSeconds(5.0);
-				val.Tick += delegate(object tickS, object tickE)
-				{
-					try
-					{
-						CaptureScreen("screen.png");
-					}
-					catch
-					{
-					}
-				};
-				val.Start();
 			}
 			catch (Exception ex2)
 			{
@@ -4620,18 +4613,29 @@ public static class Ui
 		((FrameworkElement)val3).Height = 58.0;
 		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
 		StackPanel val5 = val3;
-		TextBlock val6 = new TextBlock();
-		val6.Text = "←";
-		val6.FontSize = 30.0;
-		val6.Foreground = Theme.Text;
-		((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
-		((FrameworkElement)val6).Margin = new Thickness(12.0, 0.0, 14.0, 0.0);
-		TextBlock val7 = val6;
-		((UIElement)val7).PointerReleased += (PointerEventHandler)delegate
+		// 返回键：原来是一个 30 号字的「←」文本，可点区域小、也不是系统图标。
+		// 改成固定 52x52 的按钮 + Segoe MDL2 原生返回字形（）。
+		Button backBtn = new Button();
+		((Control)backBtn).Background = Theme.Transparent;
+		((Control)backBtn).BorderThickness = new Thickness(0.0);
+		((Control)backBtn).Padding = new Thickness(0.0);
+		((FrameworkElement)backBtn).Width = 52.0;
+		((FrameworkElement)backBtn).Height = 52.0;
+		((FrameworkElement)backBtn).Margin = new Thickness(4.0, 0.0, 10.0, 0.0);
+		((FrameworkElement)backBtn).VerticalAlignment = VerticalAlignment.Center;
+		((Control)backBtn).HorizontalContentAlignment = HorizontalAlignment.Center;
+		((Control)backBtn).VerticalContentAlignment = VerticalAlignment.Center;
+		FontIcon backIco = new FontIcon();
+		backIco.Glyph = "\uE72B";
+		backIco.FontSize = 22.0;
+		((IconElement)backIco).Foreground = Theme.Text;
+		((ContentControl)backBtn).Content = backIco;
+		backBtn.Click += delegate
 		{
 			Nav.Back();
 		};
-		((Panel)val5).Children.Add((UIElement)(object)val7);
+		((Panel)val5).Children.Add((UIElement)(object)backBtn);
+		TextBlock val6 = null;
 		UIElementCollection children = ((Panel)val5).Children;
 		val6 = new TextBlock();
 		val6.Text = overline;
