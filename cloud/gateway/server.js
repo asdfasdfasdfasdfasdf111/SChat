@@ -37,6 +37,10 @@ const XAP_PATH = '/dl/SChat.xap'
 // 而老客户端更新必须能下到包。把文件放到 gateway 同级的 public/ 下即可，无需 token。
 const LOCAL_APK = process.env.SCHAT_APK_FILE || path.join(__dirname, 'public', 'SChat.apk')
 const LOCAL_XAP = process.env.SCHAT_XAP_FILE || path.join(__dirname, 'public', 'SChat.xap')
+// UWP（appx）端：与 XAP 完全对称，size/sha256 一律对真实文件现算，
+// 避免 JSON 与文件漂移（这个项目历史上因此踩过三次）。
+const APPX_PATH = '/dl/SChat.appx'
+const LOCAL_APPX = process.env.SCHAT_APPX_FILE || path.join(__dirname, 'public', 'dl', 'SChat.appx')
 const RELEASE_TTL = 5 * 60 * 1000
 const UA = 'SChat-gateway/1.0'
 
@@ -590,9 +594,43 @@ function readWp81() {
   return meta
 }
 
+// UWP（appx）版本信息：从 public/SChat-UWP.json 读 code/name，
+// size 与 sha256 对 public/dl/SChat.appx 现算。文件不在就 code=0，
+// 客户端据此判断"这一版没发 appx"，不会误提示更新。
+const UWP_META = path.join(__dirname, 'public', 'SChat-UWP.json')
+const uwpCache = { stamp: '', meta: null }
+
+function readUwp() {
+  let st
+  try { st = fs.statSync(LOCAL_APPX) } catch { return null }
+  if (!st.isFile() || st.size <= 0) return null
+
+  const stamp = `${st.size}:${st.mtimeMs}`
+  if (uwpCache.meta && uwpCache.stamp === stamp) return uwpCache.meta
+
+  let code = 0
+  let name = ''
+  try {
+    const j = JSON.parse(fs.readFileSync(UWP_META, 'utf8'))
+    if (j && typeof j === 'object') {
+      code = Number(j.code) || 0
+      name = String(j.name || '')
+    }
+  } catch { /* 没有 JSON 就只给 size/sha，code=0 */ }
+
+  let sha = ''
+  try { sha = crypto.createHash('sha256').update(fs.readFileSync(LOCAL_APPX)).digest('hex') } catch { }
+
+  const meta = { code, name, url: APPX_PATH, size: st.size, sha256: sha }
+  uwpCache.meta = meta
+  uwpCache.stamp = stamp
+  return meta
+}
+
 /** 对外的六个键，顺序固定；内部字段一律不外泄。 */
 const publicRelease = (d) => {
   const x = readWp81()
+  const u = readUwp()
   return {
     versionCode: d.versionCode,
     versionName: d.versionName,
@@ -606,6 +644,12 @@ const publicRelease = (d) => {
     wp81Url: x ? x.url : '',
     wp81Size: x ? x.size : 0,
     wp81Sha256: x ? x.sha256 : '',
+    // UWP 客户端认这几项；code=0 或 url 空表示这一版没发 appx
+    uwpCode: u ? u.code : 0,
+    uwpName: u ? u.name : '',
+    uwpUrl: u ? u.url : '',
+    uwpSize: u ? u.size : 0,
+    uwpSha256: u ? u.sha256 : '',
   }
 }
 
