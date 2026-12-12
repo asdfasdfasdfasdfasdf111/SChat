@@ -1,0 +1,10010 @@
+// ============================================================================
+// SChat —— UWP (Windows 10 Mobile) 移植版
+// UI 构建逻辑与控件结构完全保留（TextBlock/StackPanel/Grid/Border/Button/
+// TextBox/ScrollViewer/Thickness/CornerRadius 等在 UWP 同名同义），
+// 仅替换命名空间与 14 个平台专有类型。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.ApplicationModel;
+using Windows.Data.Xml.Dom;
+using Windows.ApplicationModel.Activation;
+using Windows.ApplicationModel.Core;
+using Windows.Foundation;
+using Windows.Graphics.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.System;
+using Windows.UI;
+using Windows.UI.Core;
+using Windows.UI.Notifications;
+using Windows.UI.Popups;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Markup;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Shapes;
+using Windows.UI.Xaml.Media.Imaging;
+using Windows.UI.Xaml.Navigation;
+
+namespace SChat
+{
+
+
+
+// ============================================================================
+// 平台任务适配层
+// ----------------------------------------------------------------------------
+// WP8.1 的 WebBrowserTask / ShellToast / PhotoChooserTask / VibrateController
+// 在 UWP 里分别对应 Launcher / ToastNotification / FileOpenPicker / VibrationDevice。
+// ============================================================================
+public static class UwpCompat
+{
+	/// 同一时刻 UWP 只允许一个 ContentDialog，重复 ShowAsync 会抛。
+	private static bool _dialogBusy;
+
+	/// 替代 UwpCompat.Alert(title, msg); —— 只有确定键。
+	public static void Alert(string title, string msg)
+	{
+		ShowDialog(title, msg, "确定", null, null, null);
+	}
+
+	/// 替代 UwpCompat.Alert("", ...OKCancel); 且只在「确定」时做事的场景。
+	public static void Confirm(string title, string msg, Action onOk)
+	{
+		ShowDialog(title, msg, "确定", "取消", onOk, null);
+	}
+
+	/// 需要区分确定/取消两条分支时用。
+	public static void Choice(string title, string msg, Action onOk, Action onCancel)
+	{
+		ShowDialog(title, msg, "确定", "取消", onOk, onCancel);
+	}
+
+	private static async void ShowDialog(string title, string msg, string okText,
+		string cancelText, Action onOk, Action onCancel)
+	{
+		if (_dialogBusy)
+		{
+			Api.Diag("dialog busy, dropped: " + title);
+			return;
+		}
+		_dialogBusy = true;
+		try
+		{
+			ContentDialog dlg = new ContentDialog();
+			dlg.Title = (title == null) ? "" : title;
+			dlg.Content = (msg == null) ? "" : msg;
+			dlg.PrimaryButtonText = okText;
+			if (cancelText != null)
+			{
+				dlg.SecondaryButtonText = cancelText;
+			}
+			else
+			{
+				dlg.SecondaryButtonText = "";
+			}
+			ContentDialogResult r = await dlg.ShowAsync();
+			if (r == ContentDialogResult.Primary)
+			{
+				if (onOk != null)
+				{
+					onOk();
+				}
+			}
+			else if (onCancel != null)
+			{
+				onCancel();
+			}
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("dialog failed: " + ex.Message);
+		}
+		finally
+		{
+			_dialogBusy = false;
+		}
+	}
+
+	/// 缓存 UI 线程的 DispatcherQueue。UWP 没有 DependencyObject.Dispatcher，
+	/// 全靠在 App 启动时抓一次当前（UI）线程的队列。
+	public static DispatcherQueue UiQueue;
+
+	/// 替代 ((DependencyObject)x).Dispatcher.BeginInvoke(...)
+	public static void UiPost(Action a)
+	{
+		if (a == null)
+		{
+			return;
+		}
+		if (UiQueue == null)
+		{
+			UiQueue = DispatcherQueue.GetForCurrentThread();
+		}
+		if (UiQueue == null)
+		{
+			// 没有 UI 队列（极早期或非 UI 上下文），直接跑
+			a();
+			return;
+		}
+		UiQueue.TryEnqueue(() => a());
+	}
+
+	/// 替代 Dispatcher.CheckAccess()
+	public static bool UiAccess()
+	{
+		if (UiQueue == null)
+		{
+			UiQueue = DispatcherQueue.GetForCurrentThread();
+		}
+		return UiQueue == null || UiQueue.HasThreadAccess;
+	}
+
+	/// 打开外部链接（替代 WebBrowserTask）
+	public static void OpenUrl(string url)
+	{
+		try
+		{
+			Launcher.LaunchUriAsync(new Uri(url, UriKind.Absolute));
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("OpenUrl failed: " + ex.Message);
+		}
+	}
+
+	/// 系统级 toast（替代 ShellToast）。UWP 的 toast 前后台都会显示，
+	/// 不像 WP8.1 的 ShellToast 在前台会被系统抑制。
+	public static void ShowToast(string title, string content)
+	{
+		try
+		{
+			XmlDocument doc = ToastNotificationManager.GetTemplateContent(ToastTemplateType.ToastText02);
+			XmlNodeList texts = doc.GetElementsByTagName("text");
+			if (texts.Length > 0)
+			{
+				texts[0].InnerText = title;
+			}
+			if (texts.Length > 1)
+			{
+				texts[1].InnerText = content;
+			}
+			ToastNotification notif = new ToastNotification(doc);
+			ToastNotificationManager.CreateToastNotifier().Show(notif);
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("ShowToast failed: " + ex.Message);
+		}
+	}
+
+	/// 震动（替代 VibrateController）
+	public static void Vibrate(int ms)
+	{
+		try
+		{
+			Windows.Phone.Devices.Notification.VibrationDevice v =
+				Windows.Phone.Devices.Notification.VibrationDevice.GetDefault();
+			v.Vibrate(TimeSpan.FromMilliseconds(ms));
+		}
+		catch
+		{
+			// 桌面/无马达设备会抛，忽略
+		}
+	}
+}
+
+// ============================================================================
+// 存储适配层
+// ----------------------------------------------------------------------------
+// WP8.1 用 IsolatedStorageSettings / IsolatedStorageFile；UWP 用 ApplicationData。
+// 这里做一个同名同形的包装，让业务代码几乎不用改：
+//   AppSettings.ApplicationSettings[k]        -> AppSettings.ApplicationSettings[k]
+//   ...TryGetValue<T>(k, out v) / .Contains / .Remove / .Save()
+//   new IsolatedStorageFileStream(name, mode, isf)        -> AppFs.Open(name, mode)
+// ============================================================================
+public static class AppSettings
+{
+	/// C# 不允许静态类声明索引器，所以做成「实例 + 静态只读单例」，
+	/// 调用写法仍是 AppSettings.ApplicationSettings[key]，与原来的 WP8.1 代码一致。
+	public sealed class SettingsStore
+	{
+		private static Windows.Storage.ApplicationDataContainer C
+		{
+			get { return Windows.Storage.ApplicationData.Current.LocalSettings; }
+		}
+
+		public object this[string key]
+		{
+			get
+			{
+				Windows.Foundation.Collections.IPropertySet v = C.Values;
+				return v.ContainsKey(key) ? v[key] : null;
+			}
+			set
+			{
+				C.Values[key] = value;
+			}
+		}
+
+		public bool Contains(string key)
+		{
+			return C.Values.ContainsKey(key);
+		}
+
+		public void Remove(string key)
+		{
+			if (C.Values.ContainsKey(key))
+			{
+				C.Values.Remove(key);
+			}
+		}
+
+		/// UWP 的 LocalSettings 是即时落盘的，Save() 只是保持接口一致。
+		public void Save()
+		{
+		}
+
+		public bool TryGetValue<T>(string key, out T value)
+		{
+			value = default(T);
+			Windows.Foundation.Collections.IPropertySet vals = C.Values;
+			if (!vals.ContainsKey(key))
+			{
+				return false;
+			}
+			object o = vals[key];
+			if (o == null)
+			{
+				return false;
+			}
+			if (o is T)
+			{
+				value = (T)o;
+				return true;
+			}
+			try
+			{
+				value = (T)Convert.ChangeType(o, typeof(T));
+				return true;
+			}
+			catch
+			{
+				return false;
+			}
+		}
+	}
+
+	public static readonly SettingsStore ApplicationSettings = new SettingsStore();
+}
+
+/// 文件 IO：直接用 LocalFolder 的真实路径配 System.IO（同步），
+/// 避免把 Log()/CaptureScreen() 这类同步函数改成 async。
+public static class AppFs
+{
+	public static string Dir
+	{
+		get { return Windows.Storage.ApplicationData.Current.LocalFolder.Path; }
+	}
+
+	public static FileStream Open(string name, FileMode mode)
+	{
+		string full = System.IO.Path.Combine(Dir, name);
+		if (mode == FileMode.Append)
+		{
+			return new FileStream(full, FileMode.Append, FileAccess.Write);
+		}
+		return new FileStream(full, mode, FileAccess.ReadWrite);
+	}
+
+	public static bool Exists(string name)
+	{
+		return File.Exists(System.IO.Path.Combine(Dir, name));
+	}
+}
+
+public static class Aes128
+{
+	private static readonly byte[] S = new byte[256]
+	{
+		99, 124, 119, 123, 242, 107, 111, 197, 48, 1,
+		103, 43, 254, 215, 171, 118, 202, 130, 201, 125,
+		250, 89, 71, 240, 173, 212, 162, 175, 156, 164,
+		114, 192, 183, 253, 147, 38, 54, 63, 247, 204,
+		52, 165, 229, 241, 113, 216, 49, 21, 4, 199,
+		35, 195, 24, 150, 5, 154, 7, 18, 128, 226,
+		235, 39, 178, 117, 9, 131, 44, 26, 27, 110,
+		90, 160, 82, 59, 214, 179, 41, 227, 47, 132,
+		83, 209, 0, 237, 32, 252, 177, 91, 106, 203,
+		190, 57, 74, 76, 88, 207, 208, 239, 170, 251,
+		67, 77, 51, 133, 69, 249, 2, 127, 80, 60,
+		159, 168, 81, 163, 64, 143, 146, 157, 56, 245,
+		188, 182, 218, 33, 16, 255, 243, 210, 205, 12,
+		19, 236, 95, 151, 68, 23, 196, 167, 126, 61,
+		100, 93, 25, 115, 96, 129, 79, 220, 34, 42,
+		144, 136, 70, 238, 184, 20, 222, 94, 11, 219,
+		224, 50, 58, 10, 73, 6, 36, 92, 194, 211,
+		172, 98, 145, 149, 228, 121, 231, 200, 55, 109,
+		141, 213, 78, 169, 108, 86, 244, 234, 101, 122,
+		174, 8, 186, 120, 37, 46, 28, 166, 180, 198,
+		232, 221, 116, 31, 75, 189, 139, 138, 112, 62,
+		181, 102, 72, 3, 246, 14, 97, 53, 87, 185,
+		134, 193, 29, 158, 225, 248, 152, 17, 105, 217,
+		142, 148, 155, 30, 135, 233, 206, 85, 40, 223,
+		140, 161, 137, 13, 191, 230, 66, 104, 65, 153,
+		45, 15, 176, 84, 187, 22
+	};
+
+	private static readonly byte[] Si = new byte[256]
+	{
+		82, 9, 106, 213, 48, 54, 165, 56, 191, 64,
+		163, 158, 129, 243, 215, 251, 124, 227, 57, 130,
+		155, 47, 255, 135, 52, 142, 67, 68, 196, 222,
+		233, 203, 84, 123, 148, 50, 166, 194, 35, 61,
+		238, 76, 149, 11, 66, 250, 195, 78, 8, 46,
+		161, 102, 40, 217, 36, 178, 118, 91, 162, 73,
+		109, 139, 209, 37, 114, 248, 246, 100, 134, 104,
+		152, 22, 212, 164, 92, 204, 93, 101, 182, 146,
+		108, 112, 72, 80, 253, 237, 185, 218, 94, 21,
+		70, 87, 167, 141, 157, 132, 144, 216, 171, 0,
+		140, 188, 211, 10, 247, 228, 88, 5, 184, 179,
+		69, 6, 208, 44, 30, 143, 202, 63, 15, 2,
+		193, 175, 189, 3, 1, 19, 138, 107, 58, 145,
+		17, 65, 79, 103, 220, 234, 151, 242, 207, 206,
+		240, 180, 230, 115, 150, 172, 116, 34, 231, 173,
+		53, 133, 226, 249, 55, 232, 28, 117, 223, 110,
+		71, 241, 26, 113, 29, 41, 197, 137, 111, 183,
+		98, 14, 170, 24, 190, 27, 252, 86, 62, 75,
+		198, 210, 121, 32, 154, 219, 192, 254, 120, 205,
+		90, 244, 31, 221, 168, 51, 136, 7, 199, 49,
+		177, 18, 16, 89, 39, 128, 236, 95, 96, 81,
+		127, 169, 25, 181, 74, 13, 45, 229, 122, 159,
+		147, 201, 156, 239, 160, 224, 59, 77, 174, 42,
+		245, 176, 200, 235, 187, 60, 131, 83, 153, 97,
+		23, 43, 4, 126, 186, 119, 214, 38, 225, 105,
+		20, 99, 85, 33, 12, 125
+	};
+
+	private static readonly byte[] Rcon = new byte[11]
+	{
+		0, 1, 2, 4, 8, 16, 32, 64, 128, 27,
+		54
+	};
+
+	private static byte Mul(byte a, byte b)
+	{
+		int num = 0;
+		int num2 = a;
+		int num3 = b;
+		for (int i = 0; i < 8; i++)
+		{
+			if (((uint)num3 & (true ? 1u : 0u)) != 0)
+			{
+				num ^= num2;
+			}
+			bool flag = (num2 & 0x80) != 0;
+			num2 = (byte)((num2 << 1) & 0xFF);
+			if (flag)
+			{
+				num2 ^= 0x1B;
+			}
+			num3 >>= 1;
+		}
+		return (byte)num;
+	}
+
+	public static byte[] ExpandKey(byte[] key)
+	{
+		byte[] array = new byte[176];
+		Array.Copy(key, 0, array, 0, 16);
+		int num = 16;
+		int num2 = 1;
+		byte[] array2 = new byte[4];
+		while (num < 176)
+		{
+			for (int i = 0; i < 4; i++)
+			{
+				array2[i] = array[num - 4 + i];
+			}
+			if (num % 16 == 0)
+			{
+				byte b = array2[0];
+				array2[0] = (byte)(S[array2[1]] ^ Rcon[num2++]);
+				array2[1] = S[array2[2]];
+				array2[2] = S[array2[3]];
+				array2[3] = S[b];
+			}
+			for (int j = 0; j < 4; j++)
+			{
+				array[num] = (byte)(array[num - 16] ^ array2[j]);
+				num++;
+			}
+		}
+		return array;
+	}
+
+	public static byte[] DecryptBlock(byte[] input, byte[] w)
+	{
+		byte[] array = (byte[])input.Clone();
+		AddRoundKey(array, w, 10);
+		for (int num = 9; num >= 1; num--)
+		{
+			InvShiftRows(array);
+			InvSubBytes(array);
+			AddRoundKey(array, w, num);
+			InvMixColumns(array);
+		}
+		InvShiftRows(array);
+		InvSubBytes(array);
+		AddRoundKey(array, w, 0);
+		return array;
+	}
+
+	private static void AddRoundKey(byte[] s, byte[] w, int round)
+	{
+		for (int i = 0; i < 4; i++)
+		{
+			for (int j = 0; j < 4; j++)
+			{
+				s[j + 4 * i] ^= w[round * 16 + j + 4 * i];
+			}
+		}
+	}
+
+	private static void InvShiftRows(byte[] s)
+	{
+		for (int i = 1; i < 4; i++)
+		{
+			byte[] array = new byte[4];
+			for (int j = 0; j < 4; j++)
+			{
+				array[j] = s[i + 4 * j];
+			}
+			for (int k = 0; k < 4; k++)
+			{
+				s[i + 4 * ((k + i) % 4)] = array[k];
+			}
+		}
+	}
+
+	private static void InvSubBytes(byte[] s)
+	{
+		for (int i = 0; i < 16; i++)
+		{
+			s[i] = Si[s[i]];
+		}
+	}
+
+	private static void InvMixColumns(byte[] s)
+	{
+		for (int i = 0; i < 4; i++)
+		{
+			int num = 4 * i;
+			byte a = s[num];
+			byte a2 = s[num + 1];
+			byte a3 = s[num + 2];
+			byte a4 = s[num + 3];
+			s[num] = (byte)(Mul(a, 14) ^ Mul(a2, 11) ^ Mul(a3, 13) ^ Mul(a4, 9));
+			s[num + 1] = (byte)(Mul(a, 9) ^ Mul(a2, 14) ^ Mul(a3, 11) ^ Mul(a4, 13));
+			s[num + 2] = (byte)(Mul(a, 13) ^ Mul(a2, 9) ^ Mul(a3, 14) ^ Mul(a4, 11));
+			s[num + 3] = (byte)(Mul(a, 11) ^ Mul(a2, 13) ^ Mul(a3, 9) ^ Mul(a4, 14));
+		}
+	}
+
+	public static byte[] DecryptCbc(byte[] key, byte[] iv, byte[] cipher)
+	{
+		byte[] w = ExpandKey(key);
+		byte[] array = new byte[cipher.Length];
+		byte[] array2 = (byte[])iv.Clone();
+		for (int i = 0; i < cipher.Length; i += 16)
+		{
+			byte[] array3 = new byte[16];
+			Array.Copy(cipher, i, array3, 0, 16);
+			byte[] array4 = DecryptBlock(array3, w);
+			for (int j = 0; j < 16; j++)
+			{
+				array[i + j] = (byte)(array4[j] ^ array2[j]);
+			}
+			array2 = array3;
+		}
+		return array;
+	}
+}
+public static class Json
+{
+	public static Dictionary<string, object> ParseObject(string s)
+	{
+		int i = 0;
+		return (Dictionary<string, object>)ParseValue(s, ref i);
+	}
+
+	public static List<object> ParseArray(string s)
+	{
+		int i = 0;
+		return (List<object>)ParseValue(s, ref i);
+	}
+
+	private static object ParseValue(string s, ref int i)
+	{
+		SkipWs(s, ref i);
+		if (i >= s.Length)
+		{
+			return null;
+		}
+		switch (s[i])
+		{
+		case '{':
+			return ParseObj(s, ref i);
+		case '[':
+			return ParseArr(s, ref i);
+		case '"':
+			return ParseStr(s, ref i);
+		case 't':
+			i += 4;
+			return true;
+		case 'f':
+			i += 5;
+			return false;
+		case 'n':
+			i += 4;
+			return null;
+		default:
+			return ParseNum(s, ref i);
+		}
+	}
+
+	private static void SkipWs(string s, ref int i)
+	{
+		while (i < s.Length && char.IsWhiteSpace(s[i]))
+		{
+			i++;
+		}
+	}
+
+	private static Dictionary<string, object> ParseObj(string s, ref int i)
+	{
+		Dictionary<string, object> dictionary = new Dictionary<string, object>();
+		i++;
+		SkipWs(s, ref i);
+		if (i < s.Length && s[i] == '}')
+		{
+			i++;
+			return dictionary;
+		}
+		while (i < s.Length)
+		{
+			SkipWs(s, ref i);
+			string key = ParseStr(s, ref i);
+			SkipWs(s, ref i);
+			if (i < s.Length && s[i] == ':')
+			{
+				i++;
+			}
+			dictionary[key] = ParseValue(s, ref i);
+			SkipWs(s, ref i);
+			if (i < s.Length && s[i] == ',')
+			{
+				i++;
+				continue;
+			}
+			if (i < s.Length && s[i] == '}')
+			{
+				i++;
+			}
+			break;
+		}
+		return dictionary;
+	}
+
+	private static List<object> ParseArr(string s, ref int i)
+	{
+		List<object> list = new List<object>();
+		i++;
+		SkipWs(s, ref i);
+		if (i < s.Length && s[i] == ']')
+		{
+			i++;
+			return list;
+		}
+		while (i < s.Length)
+		{
+			list.Add(ParseValue(s, ref i));
+			SkipWs(s, ref i);
+			if (i < s.Length && s[i] == ',')
+			{
+				i++;
+				continue;
+			}
+			if (i < s.Length && s[i] == ']')
+			{
+				i++;
+			}
+			break;
+		}
+		return list;
+	}
+
+	private static string ParseStr(string s, ref int i)
+	{
+		if (i < s.Length && s[i] == '"')
+		{
+			i++;
+			StringBuilder stringBuilder = new StringBuilder();
+			while (i < s.Length && s[i] != '"')
+			{
+				if (s[i] == '\\' && i + 1 < s.Length)
+				{
+					i++;
+					char c = s[i];
+					switch (c)
+					{
+					case 'n':
+						stringBuilder.Append('\n');
+						break;
+					case 't':
+						stringBuilder.Append('\t');
+						break;
+					case 'r':
+						stringBuilder.Append('\r');
+						break;
+					case 'b':
+						stringBuilder.Append('\b');
+						break;
+					case 'f':
+						stringBuilder.Append('\f');
+						break;
+					case 'u':
+						if (i + 4 < s.Length)
+						{
+							int num = Convert.ToInt32(s.Substring(i + 1, 4), 16);
+							stringBuilder.Append((char)num);
+							i += 4;
+						}
+						break;
+					default:
+						stringBuilder.Append(c);
+						break;
+					}
+					i++;
+				}
+				else
+				{
+					stringBuilder.Append(s[i++]);
+				}
+			}
+			i++;
+			return stringBuilder.ToString();
+		}
+		int num2 = i;
+		while (i < s.Length && s[i] != ',' && s[i] != '}' && s[i] != ']')
+		{
+			i++;
+		}
+		return s.Substring(num2, i - num2).Trim();
+	}
+
+	private static object ParseNum(string s, ref int i)
+	{
+		int num = i;
+		while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0)
+		{
+			i++;
+		}
+		string s2 = s.Substring(num, i - num);
+		if (double.TryParse(s2, out var result))
+		{
+			return result;
+		}
+		return 0.0;
+	}
+
+	public static string Esc(string v)
+	{
+		if (v == null)
+		{
+			return "";
+		}
+		StringBuilder stringBuilder = new StringBuilder();
+		foreach (char c in v)
+		{
+			switch (c)
+			{
+			case '\n':
+				stringBuilder.Append("\\n");
+				continue;
+			case '\r':
+				stringBuilder.Append("\\r");
+				continue;
+			case '\t':
+				stringBuilder.Append("\\t");
+				continue;
+			}
+			if (c != '"')
+			{
+				if (c == '\\')
+				{
+					stringBuilder.Append("\\\\");
+				}
+				else if (c < ' ')
+				{
+					int num = c;
+					stringBuilder.Append("\\u" + num.ToString("x4"));
+				}
+				else
+				{
+					stringBuilder.Append(c);
+				}
+			}
+			else
+			{
+				stringBuilder.Append("\\\"");
+			}
+		}
+		return stringBuilder.ToString();
+	}
+
+	public static string Str(Dictionary<string, object> d, string k)
+	{
+		object value;
+		return (d == null || !d.TryGetValue(k, out value) || value == null) ? "" : value.ToString();
+	}
+
+	public static int Int(Dictionary<string, object> d, string k)
+	{
+		if (d == null || !d.TryGetValue(k, out var value) || value == null)
+		{
+			return 0;
+		}
+		double result;
+		return double.TryParse(value.ToString(), out result) ? ((int)result) : 0;
+	}
+
+	public static long Long(Dictionary<string, object> d, string k)
+	{
+		if (d == null || !d.TryGetValue(k, out var value) || value == null)
+		{
+			return 0L;
+		}
+		double result;
+		return (!double.TryParse(value.ToString(), out result)) ? 0 : ((long)result);
+	}
+
+	public static bool Bool(Dictionary<string, object> d, string k)
+	{
+		if (d == null || !d.TryGetValue(k, out var value) || value == null)
+		{
+			return false;
+		}
+		if (value is bool)
+		{
+			return (bool)value;
+		}
+		string text = value.ToString();
+		return text == "true" || text == "1";
+	}
+
+	public static List<object> Arr(Dictionary<string, object> d, string k)
+	{
+		object value;
+		return (d == null || !d.TryGetValue(k, out value) || !(value is List<object>)) ? new List<object>() : ((List<object>)value);
+	}
+}
+public static class Api
+{
+	public const string BASE = "https://schat.app.workbuddy.host";
+
+	public const string TOUCH = "https://schat.app.workbuddy.host/touch.php";
+
+	public const string AUTH = "https://schat.app.workbuddy.host/backend/auth.php";
+
+	public const string SHARECODE = "XCKN4N4XCB";
+
+	private static readonly Dictionary<string, string> _cookies = new Dictionary<string, string>();
+
+	private static readonly object _lock = new object();
+
+	private const string PREF_COOKIE = "schat_cookies";
+
+	public static string SessionToken = "";
+
+	private const string PREF_TOKEN = "schat_token";
+
+	public static HUser Me;
+
+	public static readonly Dictionary<int, string> Remarks = new Dictionary<int, string>();
+
+	private static string Q(string action)
+	{
+		return "?action=" + action + "&sharecode=XCKN4N4XCB";
+	}
+
+	/// 把底层英文异常翻译成用户能看懂的中文提示。
+	/// 之前直接把 ex.Message 显示在红字里（"The remote server returned an error:
+	/// NotFound." 这种），用户完全不知道发生了什么。
+	public static string FriendlyNetError(Exception ex)
+	{
+		string m = (ex == null) ? "" : (ex.Message ?? "");
+		string low = m.ToLowerInvariant();
+		if (low.Contains("timeout") || low.Contains("timed out") || low.Contains("超时"))
+		{
+			return "网络超时，请检查网络后重试";
+		}
+		if (low.Contains("notfound") || low.Contains("not found") || low.Contains("404"))
+		{
+			return "服务器找不到该接口（可能服务未更新）";
+		}
+		if (low.Contains("name resolution") || low.Contains("dns") || low.Contains("host"))
+		{
+			return "无法解析服务器地址，请检查网络";
+		}
+		if (low.Contains("connect") || low.Contains("network") || low.Contains("unreachable"))
+		{
+			return "连不上服务器，请检查网络";
+		}
+		if (low.Contains("401") || low.Contains("403") || low.Contains("unauthorized"))
+		{
+			return "登录已过期，请重新登录";
+		}
+		if (low.Contains("500") || low.Contains("502") || low.Contains("503"))
+		{
+			return "服务器暂时不可用，请稍后重试";
+		}
+		// 兜底：保留原始信息，但标明是网络错误
+		return "网络错误：" + (m.Length > 80 ? m.Substring(0, 80) : m);
+	}
+
+	public static void Diag(string msg)
+	{
+		try
+		{
+			using (FileStream stream = AppFs.Open("crash.txt", FileMode.Append))
+			using (StreamWriter streamWriter = new StreamWriter(stream))
+			{
+				streamWriter.WriteLine(DateTime.Now.ToString("HH:mm:ss") + "  " + msg);
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	public static void SaveToken()
+	{
+		try
+		{
+			AppSettings.ApplicationSettings["schat_token"] = SessionToken;
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+	}
+
+	private static void LoadToken()
+	{
+		try
+		{
+			string text = default(string);
+			if (AppSettings.ApplicationSettings.TryGetValue<string>("schat_token", out text))
+			{
+				SessionToken = text ?? "";
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	public static void LoadRemarks()
+	{
+		Action("remarks", delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> dictionary = Json.ParseObject(body);
+				if (!dictionary.TryGetValue("remarks", out var value) || !(value is Dictionary<string, object> dictionary2))
+				{
+					return;
+				}
+				lock (Remarks)
+				{
+					Remarks.Clear();
+					foreach (KeyValuePair<string, object> item in dictionary2)
+					{
+						if (int.TryParse(item.Key, out var result) && item.Value != null)
+						{
+							Remarks[result] = Convert.ToString(item.Value);
+						}
+					}
+				}
+			}
+			catch
+			{
+			}
+		}, null);
+	}
+
+	private static void StorePair(string name, string value)
+	{
+		if (string.IsNullOrEmpty(name))
+		{
+			return;
+		}
+		lock (_lock)
+		{
+			_cookies[name] = value ?? "";
+		}
+	}
+
+	private static void StoreCookieHeader(string header)
+	{
+		if (string.IsNullOrEmpty(header))
+		{
+			return;
+		}
+		string[] array = header.Split(new char[1] { ',' });
+		foreach (string text in array)
+		{
+			string text2 = text.Split(new char[1] { ';' })[0].Trim();
+			int num = text2.IndexOf('=');
+			if (num > 0)
+			{
+				StorePair(text2.Substring(0, num).Trim(), text2.Substring(num + 1).Trim());
+			}
+		}
+	}
+
+	private static string CookieHeader()
+	{
+		lock (_lock)
+		{
+			StringBuilder stringBuilder = new StringBuilder();
+			foreach (KeyValuePair<string, string> cookie in _cookies)
+			{
+				if (stringBuilder.Length > 0)
+				{
+					stringBuilder.Append("; ");
+				}
+				stringBuilder.Append(cookie.Key).Append('=').Append(cookie.Value);
+			}
+			return stringBuilder.ToString();
+		}
+	}
+
+	public static void PersistCookies()
+	{
+		try
+		{
+			StringBuilder stringBuilder = new StringBuilder();
+			lock (_lock)
+			{
+				foreach (KeyValuePair<string, string> cookie in _cookies)
+				{
+					stringBuilder.Append(cookie.Key).Append('=').Append(cookie.Value)
+						.Append('\n');
+				}
+			}
+			AppSettings.ApplicationSettings["schat_cookies"] = stringBuilder.ToString();
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+	}
+
+	/// 自动登录（token 恢复）之后必须调一次。
+	/// RestoreCookies 只恢复了 token，没有恢复 Api.Me；
+	/// 而 Msg.Mine() 依赖 Api.Me.id，为 null 时恒 false，
+	/// 结果就是自己的消息也被画在左边灰色（表现成「收发反了」）。
+	/// 把消息里的 file_path 变成可直接加载的绝对地址。
+	/// 实测 /dl/blob/N 不带 sharecode 返回 403（3174 字节拦截页），
+	/// 带上 ?sharecode= 才是 200 + image/jpeg。
+	public static string BlobUrl(string path)
+	{
+		if (string.IsNullOrEmpty(path))
+		{
+			return "";
+		}
+		string url = path;
+		if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+		    !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			if (!url.StartsWith("/"))
+			{
+				url = "/" + url;
+			}
+			url = BASE + url;
+		}
+		if (url.IndexOf("sharecode=", StringComparison.OrdinalIgnoreCase) < 0)
+		{
+			url = url + ((url.IndexOf('?') >= 0) ? "&" : "?") + "sharecode=" + SHARECODE;
+		}
+		return url;
+	}
+
+	public static void LoadMe()
+	{
+		Action("me", delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				HUser hUser = UserFrom(d);
+				if (hUser != null && hUser.id > 0)
+				{
+					Me = hUser;
+					Diag("me loaded id=" + hUser.id + " name=" + hUser.username);
+				}
+				else
+				{
+					Diag("me load empty: " + (body ?? ""));
+				}
+			}
+			catch (Exception ex)
+			{
+				Diag("LoadMe failed: " + ex.Message);
+			}
+		}, delegate(string err)
+		{
+			Diag("LoadMe error: " + err);
+		});
+	}
+
+	public static bool RestoreCookies()
+	{
+		LoadToken();
+		Diag("restore token len=" + ((SessionToken != null) ? SessionToken.Length : 0));
+		if (string.IsNullOrEmpty(SessionToken))
+		{
+			// 隔离存储是空的（通常是卸载重装后被清空），
+			// 从照片库保险箱里取回上次的 token，并回写隔离存储。
+			string vaultToken = TokenVault.Load();
+			if (!string.IsNullOrEmpty(vaultToken))
+			{
+				SessionToken = vaultToken;
+				SaveToken();
+				Diag("token restored from vault len=" + vaultToken.Length);
+			}
+		}
+		if (!string.IsNullOrEmpty(SessionToken))
+		{
+			return true;
+		}
+		try
+		{
+			string text = default(string);
+			if (!AppSettings.ApplicationSettings.TryGetValue<string>("schat_cookies", out text) || string.IsNullOrEmpty(text))
+			{
+				return false;
+			}
+			lock (_lock)
+			{
+				_cookies.Clear();
+				string[] array = text.Split(new char[1] { '\n' });
+				foreach (string text2 in array)
+				{
+					int num = text2.IndexOf('=');
+					if (num > 0)
+					{
+						_cookies[text2.Substring(0, num)] = text2.Substring(num + 1);
+					}
+				}
+				return _cookies.Count > 0;
+			}
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	public static void ClearCookies()
+	{
+		lock (_lock)
+		{
+			_cookies.Clear();
+		}
+		try
+		{
+			AppSettings.ApplicationSettings.Remove("schat_cookies");
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+	}
+
+	private static string Grab(string html, string marker)
+	{
+		int num = html.IndexOf(marker, StringComparison.Ordinal);
+		if (num < 0)
+		{
+			return null;
+		}
+		num = html.IndexOf('"', num);
+		if (num < 0)
+		{
+			return null;
+		}
+		int num2 = html.IndexOf('"', num + 1);
+		return (num2 >= 0) ? html.Substring(num + 1, num2 - num - 1) : null;
+	}
+
+	private static byte[] Hex(string s)
+	{
+		byte[] array = new byte[s.Length / 2];
+		for (int i = 0; i < array.Length; i++)
+		{
+			array[i] = (byte)((Convert.ToInt32(s[i * 2].ToString(), 16) << 4) + Convert.ToInt32(s[i * 2 + 1].ToString(), 16));
+		}
+		return array;
+	}
+
+	private static bool SolveChallenge(string html)
+	{
+		try
+		{
+			string text = Grab(html, "var a=toNumbers");
+			string text2 = Grab(html, "b=toNumbers");
+			string text3 = Grab(html, "c=toNumbers");
+			if (text == null || text2 == null || text3 == null)
+			{
+				return false;
+			}
+			byte[] array = Aes128.DecryptCbc(Hex(text), Hex(text2), Hex(text3));
+			StringBuilder stringBuilder = new StringBuilder();
+			byte[] array2 = array;
+			foreach (byte b in array2)
+			{
+				stringBuilder.Append(b.ToString("x2"));
+			}
+			lock (_lock)
+			{
+				_cookies["__test"] = stringBuilder.ToString();
+			}
+			return true;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	private static readonly HttpClient _http = new HttpClient();
+
+	private static void Http(string method, string url, string json, Action<string> ok, Action<string> fail)
+	{
+		HttpAsync(method, url, json, ok, fail, 0);
+	}
+
+	/// UWP 版 HTTP：
+	/// WP8.1 用的 HttpWebRequest + BeginGetRequestStream/BeginGetResponse 在 UWP 上
+	/// 已经半残（CookieContainer 直接抛 NotImplementedException），
+	/// 所以整体改用 HttpClient，回调签名保持不变，上层一行都不用动。
+	private static async void HttpAsync(string method, string url, string json,
+		Action<string> ok, Action<string> fail, int attempt)
+	{
+		try
+		{
+			Diag("HTTP " + method + " " + url);
+			HttpMethod m = (method == "POST") ? HttpMethod.Post : HttpMethod.Get;
+			HttpRequestMessage req = new HttpRequestMessage(m, new Uri(url, UriKind.Absolute));
+			req.Headers.TryAddWithoutValidation("X-Client", "schat");
+			req.Headers.TryAddWithoutValidation("User-Agent", "SChat/1.0 (UWP)");
+			if (!string.IsNullOrEmpty(SessionToken))
+			{
+				req.Headers.TryAddWithoutValidation("X-SChat-Token", SessionToken);
+			}
+			string ck = CookieHeader();
+			if (!string.IsNullOrEmpty(ck))
+			{
+				req.Headers.TryAddWithoutValidation("Cookie", ck);
+			}
+			if (json != null)
+			{
+				req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+			}
+			HttpResponseMessage resp = await _http.SendAsync(req);
+			// 收 Set-Cookie
+			IEnumerable<string> setCookies;
+			if (resp.Headers.TryGetValues("Set-Cookie", out setCookies))
+			{
+				foreach (string one in setCookies)
+				{
+					StoreCookieHeader(one);
+				}
+			}
+			string text = await resp.Content.ReadAsStringAsync();
+			Diag("RESP " + ((text.Length <= 300) ? text : text.Substring(0, 300)));
+			if (text.Contains("slowAES.decrypt") && attempt < 2 && SolveChallenge(text))
+			{
+				string url2 = url.Contains("i=1") ? url
+					: (url + (url.Contains("?") ? "&" : "?") + "i=1");
+				HttpAsync(method, url2, json, ok, fail, attempt + 1);
+				return;
+			}
+			if (ok != null)
+			{
+				ok(text);
+			}
+		}
+		catch (Exception ex)
+		{
+			Diag("HTTP EX " + ex.GetType().Name + ": " + ex.Message);
+			// 冷启动超时 / 瞬时断连很常见，自动重试一次
+			if (attempt < 1)
+			{
+				Diag("retry after: " + ex.Message);
+				await Task.Delay(300);
+				HttpAsync(method, url, json, ok, fail, attempt + 1);
+				return;
+			}
+			if (fail != null)
+			{
+				fail(FriendlyNetError(ex));
+			}
+		}
+	}
+
+	public static void Action(string name, Action<string> ok, Action<string> fail)
+	{
+		Http("GET", "https://schat.app.workbuddy.host/touch.php" + Q(name), null, ok, fail);
+	}
+
+	public static void Recalls(int convId, Action<List<long>> ok, Action<string> fail)
+	{
+		if (convId <= 0)
+		{
+			if (ok != null)
+			{
+				ok(new List<long>());
+			}
+			return;
+		}
+		Action("recalls&conv=" + convId, delegate(string body)
+		{
+			List<long> list = new List<long>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item in Json.Arr(d, "recalled"))
+				{
+					if (long.TryParse(Convert.ToString(item), out var result))
+					{
+						list.Add(result);
+					}
+				}
+			}
+			catch
+			{
+			}
+			if (ok != null)
+			{
+				ok(list);
+			}
+		}, fail);
+	}
+
+	public static void Sync(long since, Action<List<Msg>> ok, Action<string> fail)
+	{
+		Action("sync&since=" + since, delegate(string body)
+		{
+			List<Msg> list = new List<Msg>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				List<object> list2 = Json.Arr(d, "messages");
+				if (list2.Count == 0)
+				{
+					list2 = Json.Arr(d, "msgs");
+				}
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(Msg.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			if (ok != null)
+			{
+				ok(list);
+			}
+		}, fail);
+	}
+
+	public static void UploadAttachment(byte[] data, string fileName, Action<string, long> ok, Action<string> fail)
+	{
+		string boundary = "----SChat" + DateTime.UtcNow.Ticks;
+		string text = ((!string.IsNullOrEmpty(fileName)) ? fileName.Replace("\"", "").Replace("/", "_") : "file");
+		string s = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + text + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+		string s2 = "\r\n--" + boundary + "--\r\n";
+		byte[] bytes = Encoding.UTF8.GetBytes(s);
+		byte[] bytes2 = Encoding.UTF8.GetBytes(s2);
+		byte[] body = new byte[bytes.Length + data.Length + bytes2.Length];
+		System.Buffer.BlockCopy(bytes, 0, body, 0, bytes.Length);
+		System.Buffer.BlockCopy(data, 0, body, bytes.Length, data.Length);
+		System.Buffer.BlockCopy(bytes2, 0, body, bytes.Length + data.Length, bytes2.Length);
+
+		UploadAttachmentAsync(body, boundary, ok, fail);
+	}
+
+	/// UWP 版上传：HttpWebRequest -> HttpClient（ByteArrayContent 直接带 multipart 字节）。
+	private static async void UploadAttachmentAsync(byte[] body, string boundary,
+		Action<string, long> ok, Action<string> fail)
+	{
+		try
+		{
+			HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Post,
+				new Uri("https://schat.app.workbuddy.host/backend/api.php?r=upload-attachment&sharecode=XCKN4N4XCB", UriKind.Absolute));
+			req.Headers.TryAddWithoutValidation("X-Client", "schat");
+			req.Headers.TryAddWithoutValidation("User-Agent", "SChat/1.0 (UWP)");
+			if (!string.IsNullOrEmpty(SessionToken))
+			{
+				req.Headers.TryAddWithoutValidation("X-SChat-Token", SessionToken);
+			}
+			string ck = CookieHeader();
+			if (!string.IsNullOrEmpty(ck))
+			{
+				req.Headers.TryAddWithoutValidation("Cookie", ck);
+			}
+			ByteArrayContent content = new ByteArrayContent(body);
+			content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
+			req.Content = content;
+			HttpResponseMessage resp = await _http.SendAsync(req);
+			IEnumerable<string> setCookies;
+			if (resp.Headers.TryGetValues("Set-Cookie", out setCookies))
+			{
+				foreach (string one in setCookies)
+				{
+					StoreCookieHeader(one);
+				}
+			}
+			string s3 = await resp.Content.ReadAsStringAsync();
+			string text4 = null;
+			long arg = 0L;
+			try
+			{
+				Dictionary<string, object> d0 = Json.ParseObject(s3);
+				if (Json.Str(d0, "error") == "")
+				{
+					text4 = Json.Str(d0, "path");
+					if (text4 == "")
+					{
+						text4 = Json.Str(d0, "file_path");
+					}
+					arg = Json.Long(d0, "size");
+				}
+			}
+			catch
+			{
+			}
+			if (ok != null)
+			{
+				ok(text4, arg);
+			}
+		}
+		catch (Exception ex)
+		{
+			Diag("UPLOAD EX " + ex.GetType().Name + ": " + ex.Message);
+			if (fail != null)
+			{
+				fail(ex.Message);
+			}
+		}
+	}
+
+	public static void SendMedia(int convId, string kind, string filePath, string fileName, long fileSize, Action<string> ok, Action<string> fail)
+	{
+		ActionPost("send", new Dictionary<string, object>
+		{
+			{ "conv_id", convId },
+			{ "kind", kind },
+			{ "text", "" },
+			{ "file_path", filePath },
+			{ "file_name", fileName },
+			{ "file_size", fileSize },
+			{
+				"client_id",
+				Guid.NewGuid().ToString()
+			}
+		}, ok, fail);
+	}
+
+	public static void ActionPost(string name, Dictionary<string, object> fields, Action<string> ok, Action<string> fail)
+	{
+		StringBuilder stringBuilder = new StringBuilder("{");
+		bool flag = true;
+		foreach (KeyValuePair<string, object> field in fields)
+		{
+			if (!flag)
+			{
+				stringBuilder.Append(',');
+			}
+			flag = false;
+			stringBuilder.Append('"').Append(field.Key).Append("\":");
+			if (field.Value == null)
+			{
+				stringBuilder.Append("null");
+			}
+			else if (field.Value is bool)
+			{
+				stringBuilder.Append((!(bool)field.Value) ? "false" : "true");
+			}
+			else if (field.Value is int || field.Value is long || field.Value is double)
+			{
+				stringBuilder.Append(field.Value);
+			}
+			else
+			{
+				stringBuilder.Append('"').Append(Json.Esc(field.Value.ToString())).Append('"');
+			}
+		}
+		stringBuilder.Append('}');
+		Http("POST", "https://schat.app.workbuddy.host/touch.php" + Q(name), stringBuilder.ToString(), ok, fail);
+	}
+
+	public static void AuthPost(string name, Dictionary<string, object> fields, Action<string> ok, Action<string> fail)
+	{
+		StringBuilder stringBuilder = new StringBuilder("{");
+		bool flag = true;
+		foreach (KeyValuePair<string, object> field in fields)
+		{
+			if (!flag)
+			{
+				stringBuilder.Append(',');
+			}
+			flag = false;
+			stringBuilder.Append('"').Append(field.Key).Append("\":");
+			if (field.Value == null)
+			{
+				stringBuilder.Append("null");
+			}
+			else if (field.Value is bool)
+			{
+				stringBuilder.Append((!(bool)field.Value) ? "false" : "true");
+			}
+			else if (field.Value is int || field.Value is long || field.Value is double)
+			{
+				stringBuilder.Append(field.Value);
+			}
+			else
+			{
+				stringBuilder.Append('"').Append(Json.Esc(field.Value.ToString())).Append('"');
+			}
+		}
+		stringBuilder.Append('}');
+		Http("POST", "https://schat.app.workbuddy.host/backend/auth.php" + Q(name), stringBuilder.ToString(), ok, fail);
+	}
+
+	public static void Logout()
+	{
+		try
+		{
+			lock (_lock)
+			{
+				_cookies.Clear();
+			}
+			if (AppSettings.ApplicationSettings.Contains("schat_cookies"))
+			{
+				AppSettings.ApplicationSettings.Remove("schat_cookies");
+			}
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+		Me = null;
+		SessionToken = "";
+		try
+		{
+			AppSettings.ApplicationSettings.Remove("schat_token");
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+	}
+
+	public static void Login(string user, string pass, Action<HUser> ok, Action<string> fail)
+	{
+		AuthPost("login", new Dictionary<string, object>
+		{
+			{ "login", user },
+			{ "password", pass }
+		}, delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				if (Json.Str(d, "error") != "")
+				{
+					if (fail != null)
+					{
+						fail(Json.Str(d, "error"));
+					}
+				}
+				else
+				{
+					HUser hUser = UserFrom(d);
+					string text = Json.Str(d, "token");
+					if (!string.IsNullOrEmpty(text))
+					{
+						SessionToken = text;
+						SaveToken();
+						// 同时写一份到照片库：隔离存储会随卸载清空，
+						// 照片库不会，这样卸载重装后仍能自动登录。
+						TokenVault.Save(text);
+						Diag("token saved " + text.Substring(0, Math.Min(8, text.Length)));
+					}
+					if (hUser != null)
+					{
+						Me = hUser;
+						PersistCookies();
+						if (ok != null)
+						{
+							ok(hUser);
+						}
+					}
+					else if (fail != null)
+					{
+						fail("返回里没人");
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				if (fail != null)
+				{
+					fail(ex.Message);
+				}
+			}
+		}, fail);
+	}
+
+	private static HUser UserFrom(Dictionary<string, object> d)
+	{
+		Dictionary<string, object> dictionary = null;
+		// 登录返回 {"user":{...}}，me 接口返回 {"me":{...}}，两种都要认。
+		if (d.TryGetValue("user", out var value) && value is Dictionary<string, object>)
+		{
+			dictionary = (Dictionary<string, object>)value;
+		}
+		else if (d.TryGetValue("me", out var value2) && value2 is Dictionary<string, object>)
+		{
+			dictionary = (Dictionary<string, object>)value2;
+		}
+		else if (d.ContainsKey("id"))
+		{
+			dictionary = d;
+		}
+		if (dictionary == null)
+		{
+			return null;
+		}
+		HUser hUser = new HUser();
+		hUser.id = Json.Int(dictionary, "id");
+		hUser.username = Json.Str(dictionary, "username");
+		hUser.avatar = Json.Str(dictionary, "avatar");
+		hUser.bio = Json.Str(dictionary, "bio");
+		return hUser;
+	}
+
+	public static void Boot(long since, Action<Dictionary<string, object>> ok, Action<string> fail)
+	{
+		Action("boot&since=" + since, delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> obj = Json.ParseObject(body);
+				if (ok != null)
+				{
+					ok(obj);
+				}
+			}
+			catch (Exception ex)
+			{
+				if (fail != null)
+				{
+					fail(ex.Message);
+				}
+			}
+		}, fail);
+	}
+}
+public class HUser
+{
+	public int id;
+
+	public string username = "";
+
+	public string avatar = "";
+
+	public string bio = "";
+}
+public class App : Application
+	{
+		private Page _start;
+
+		public static Page CurrentPage;
+
+		public Frame RootFrame { get; private set; }
+
+		public App()
+		{
+			// UWP 的 App 构造函数跑在 Window.Current 还不存在的时候，
+			// 所以真正的初始化必须搬到 OnLaunched。这里只挂全局异常钩子。
+			Log("=== App ctor enter ===");
+			UnhandledException += delegate(object s2, Windows.UI.Xaml.UnhandledExceptionEventArgs e2)
+			{
+				Exception ex = e2.Exception;
+				Log("UNHANDLED: " + ((ex != null) ? ex.ToString() : "null"));
+				e2.Handled = true;
+			};
+			Log("=== App ctor leave ===");
+		}
+
+		protected override void OnLaunched(LaunchActivatedEventArgs e)
+		{
+			Log("=== OnLaunched enter ===");
+			try
+			{
+				// 抓一次 UI 线程队列，供全应用 Post 回主线程
+				UwpCompat.UiQueue = DispatcherQueue.GetForCurrentThread();
+
+				RootFrame = new Frame();
+				RootFrame.Background = Theme.Bg;
+				Log("RootFrame created");
+
+				Window.Current.Content = RootFrame;
+				Log("Window.Content set");
+
+				ApplyGlobalStyles();
+
+				// 系统返回键：UWP 用 SystemNavigationManager，不再有 BackKeyPress
+				SystemNavigationManager.GetForCurrentView().BackRequested += delegate(object s2, BackRequestedEventArgs e2)
+				{
+					Page cur = CurrentPage;
+					Nav cur2 = (cur == null) ? null : ((cur as Nav));
+					if (cur2 != null && Nav.CanGoBack)
+					{
+						e2.Handled = true;
+						Nav.Back();
+					}
+				};
+
+				Log("try restore cookies");
+				bool flag = false;
+				try
+				{
+					flag = Api.RestoreCookies();
+				}
+				catch (Exception ex)
+				{
+					Log("RestoreCookies threw: " + ex);
+				}
+				Log("restored=" + flag);
+				if (flag)
+				{
+					Log("building ChatListPage");
+					_start = (Page)(object)new ChatListPage();
+					// 自动登录路径必须补拉 me，否则 Api.Me 为 null，
+					// 聊天页所有消息都会判定成「不是我发的」（全在左边灰色）。
+					Api.LoadMe();
+				}
+				else
+				{
+					Log("building LoginPage");
+					_start = (Page)(object)new LoginPage();
+				}
+				Log("page built: " + ((object)_start).GetType().Name);
+				RootFrame.Content = _start;
+				CurrentPage = _start;
+				Log("content set OK");
+
+				Window.Current.Activate();
+				Log("Window activated");
+
+				// 调试用：每 5 秒自截一张到 LocalFolder
+				DispatcherQueueTimer val = DispatcherQueue.GetForCurrentThread().CreateTimer();
+				val.Interval = TimeSpan.FromSeconds(5.0);
+				val.Tick += delegate
+				{
+					try
+					{
+						CaptureScreen("screen.png");
+					}
+					catch
+					{
+					}
+				};
+				val.Start();
+			}
+			catch (Exception ex2)
+			{
+				Log("FATAL: " + ex2);
+				try
+				{
+					RootFrame.Content = ErrorPage(ex2);
+				}
+				catch
+				{
+				}
+			}
+		}
+
+	private static void Log(string msg)
+	{
+		try
+		{
+			using (FileStream stream = AppFs.Open("crash.txt", FileMode.Append))
+			using (StreamWriter streamWriter = new StreamWriter(stream))
+			{
+				streamWriter.WriteLine(DateTime.Now.ToString("HH:mm:ss") + "  " + msg);
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	private static void ApplyGlobalStyles()
+	{
+		//IL_000a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0010: Expected O, but got Unknown
+		try
+		{
+			ResourceDictionary val = (ResourceDictionary)XamlReader.Load("<ResourceDictionary\n                xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'\n                xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>\n              <!--\n                WP8.1 默认 TextBox 模板自带白底，改 Background 属性没用，必须换模板。\n                但换模板有两个硬性要求，少一个就没有输入光标：\n                  1) ContentElement 必须是 ContentControl（不是 ScrollViewer）——\n                     系统靠它承载文本视图，光标是它内部的原生 caret；\n                  2) 不要自己画 CursorElement 的 Rectangle —— 系统不会驱动它。\n                之前把 ContentElement 写成 ScrollViewer 并自绘 Rectangle，\n                结果就是文字能显示、却完全没有光标。\n              -->\n              <Style TargetType='TextBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n                <Setter Property='Foreground' Value='#FFFFFFFF' />\n                <Setter Property='SelectionForeground' Value='#FFFFFFFF' />\n                <Setter Property='CaretBrush' Value='#FFFFFFFF' />\n                <Setter Property='Template'>\n                  <Setter.Value>\n                    <ControlTemplate TargetType='TextBox'>\n                      <Grid Background='Transparent'>\n                        <Border x:Name='EnabledBorder' Background='Transparent'\n                                BorderThickness='0' Padding='{TemplateBinding Padding}'>\n                          <ContentControl x:Name='ContentElement' IsTabStop='False'\n                                          HorizontalContentAlignment='Stretch'\n                                          VerticalContentAlignment='Center'\n                                          Foreground='{TemplateBinding Foreground}'\n                                          Background='Transparent' />\n                        </Border>\n                      </Grid>\n                    </ControlTemplate>\n                  </Setter.Value>\n                </Setter>\n              </Style>\n              <Style TargetType='PasswordBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n                <Setter Property='Foreground' Value='#FFFFFFFF' />\n                <Setter Property='CaretBrush' Value='#FFFFFFFF' />\n                <Setter Property='Template'>\n                  <Setter.Value>\n                    <ControlTemplate TargetType='PasswordBox'>\n                      <Grid Background='Transparent'>\n                        <Border x:Name='EnabledBorder' Background='Transparent'\n                                BorderThickness='0' Padding='{TemplateBinding Padding}'>\n                          <ContentControl x:Name='ContentElement' IsTabStop='False'\n                                          HorizontalContentAlignment='Stretch'\n                                          VerticalContentAlignment='Center'\n                                          Foreground='{TemplateBinding Foreground}'\n                                          Background='Transparent' />\n                        </Border>\n                      </Grid>\n                    </ControlTemplate>\n                  </Setter.Value>\n                </Setter>\n              </Style>\n              <Style TargetType='Button'>\n                <Setter Property='BorderThickness' Value='0' />\n              </Style>\n              <Style TargetType='ListBox'>\n                <Setter Property='Background' Value='Transparent' />\n                <Setter Property='BorderThickness' Value='0' />\n              </Style>\n            </ResourceDictionary>");
+			Application.Current.Resources.MergedDictionaries.Add(val);
+			Log("global styles applied");
+		}
+		catch (Exception ex)
+		{
+			Log("ApplyGlobalStyles failed: " + ex.Message);
+		}
+	}
+
+	public static void CaptureScreen(string name)
+	{
+		// UWP 没有 Silverlight 的 new WriteableBitmap(UIElement) 和 SaveJpeg 扩展，
+		// 改用 RenderTargetBitmap 渲染 + BitmapEncoder 编码。整体是异步的，
+		// 这里 fire-and-forget：截图只是调试辅助，失败不影响业务。
+		CaptureScreenAsync(name);
+	}
+
+	private static async void CaptureScreenAsync(string name)
+	{
+		try
+		{
+			UIElement root = null;
+			Window w = Window.Current;
+			if (w != null && w.Content is UIElement)
+			{
+				root = (UIElement)w.Content;
+			}
+			if (root == null)
+			{
+				Log("capture: Content null");
+				return;
+			}
+			RenderTargetBitmap rtb = new RenderTargetBitmap();
+			await rtb.RenderAsync(root);
+			IBuffer buf = await rtb.GetPixelsAsync();
+			byte[] px = buf.ToArray();
+			StorageFile file = await ApplicationData.Current.LocalFolder.CreateFileAsync(
+				name, CreationCollisionOption.ReplaceExisting);
+			using (IRandomAccessStream raf = await file.OpenAsync(FileAccessMode.ReadWrite))
+			{
+				BitmapEncoder enc = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, raf);
+				enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+					(uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96.0, 96.0, px);
+				await enc.FlushAsync();
+			}
+			Log("capture ok " + rtb.PixelWidth + "x" + rtb.PixelHeight + " -> " + name);
+		}
+		catch (Exception ex)
+		{
+			Log("capture failed: " + ex.Message);
+		}
+	}
+
+	private static Page ErrorPage(Exception ex)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0006: Unknown result type (might be due to invalid IL or missing references)
+		//IL_000c: Expected O, but got Unknown
+		//IL_002c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_005c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0062: Expected O, but got Unknown
+		Page val = new Page();
+		TextBlock val2 = new TextBlock();
+		val2.TextWrapping = (TextWrapping)2;
+		val2.FontSize = 14.0;
+		((FrameworkElement)val2).Margin = new Thickness(12.0);
+		val2.Text = "SChat 启动失败\n\n" + ex.GetType().FullName + "\n" + ex.Message;
+		ScrollViewer val3 = new ScrollViewer();
+		((ContentControl)val3).Content = val2;
+		((UserControl)val).Content = (UIElement)(object)val3;
+		return val;
+	}
+}
+public static class GenTheme
+{
+	public static readonly Brush Bg = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)0, (byte)0, (byte)0));
+
+	public static readonly Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
+
+	public static readonly Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
+
+	public static readonly Brush Accent = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
+
+	public static readonly Brush Text = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+
+	public static readonly Brush TextDim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
+
+	public static readonly Brush Danger = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, (byte)69, (byte)58));
+
+	public static readonly Brush Success = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)50, (byte)215, (byte)75));
+}
+public class GenLoginPage : Page
+{
+	public event Action Submit;
+
+	public event Action Register;
+
+	public event Action Forgot;
+
+	public GenLoginPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		//IL_0088: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008f: Expected O, but got Unknown
+		//IL_0100: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0107: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("SChat", "登录", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("用户名或邮箱", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		MField mField2 = new MField("密码", secret: true);
+		((Panel)body).Children.Add((UIElement)(object)mField2.Root);
+		UIElementCollection children2 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children2.Add((UIElement)(object)val);
+		TextBlock val2 = Ui.Label("", 17.0, Theme.Danger);
+		((Panel)body).Children.Add((UIElement)(object)val2);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("登录", delegate
+		{
+			if (this.Submit != null)
+			{
+				this.Submit();
+			}
+		}));
+		StackPanel val3 = new StackPanel();
+		val3.Orientation = (Orientation)1;
+		StackPanel val4 = val3;
+		((Panel)val4).Children.Add((UIElement)(object)Ui.Label("还没有账号？", 19.0, Theme.Dim));
+		((Panel)val4).Children.Add((UIElement)(object)Ui.Ghost("注册", delegate
+		{
+			if (this.Register != null)
+			{
+				this.Register();
+			}
+		}, 44.0));
+		((Panel)val4).Children.Add((UIElement)(object)Ui.Ghost("忘记密码", delegate
+		{
+			if (this.Forgot != null)
+			{
+				this.Forgot();
+			}
+		}, 44.0));
+		((Panel)body).Children.Add((UIElement)(object)val4);
+	}
+}
+public class GenRegisterPage : Page
+{
+	public event Action SendCode;
+
+	public event Action Submit;
+
+	public event Action Login;
+
+	public GenRegisterPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		//IL_0088: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008f: Expected O, but got Unknown
+		//IL_00cb: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d2: Expected O, but got Unknown
+		//IL_0138: Unknown result type (might be due to invalid IL or missing references)
+		//IL_013f: Expected O, but got Unknown
+		//IL_01b0: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01b7: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("SChat", "注册", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("用户名", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		MField mField2 = new MField("邮箱", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField2.Root);
+		UIElementCollection children2 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children2.Add((UIElement)(object)val);
+		MField mField3 = new MField("验证码", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField3.Root);
+		UIElementCollection children3 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children3.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("发送验证码", delegate
+		{
+			if (this.SendCode != null)
+			{
+				this.SendCode();
+			}
+		}));
+		MField mField4 = new MField("密码", secret: true);
+		((Panel)body).Children.Add((UIElement)(object)mField4.Root);
+		UIElementCollection children4 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children4.Add((UIElement)(object)val);
+		TextBlock val2 = Ui.Label("", 17.0, Theme.Danger);
+		((Panel)body).Children.Add((UIElement)(object)val2);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("注册", delegate
+		{
+			if (this.Submit != null)
+			{
+				this.Submit();
+			}
+		}));
+		StackPanel val3 = new StackPanel();
+		val3.Orientation = (Orientation)1;
+		StackPanel val4 = val3;
+		((Panel)val4).Children.Add((UIElement)(object)Ui.Label("已有账号？", 19.0, Theme.Dim));
+		((Panel)val4).Children.Add((UIElement)(object)Ui.Ghost("登录", delegate
+		{
+			if (this.Login != null)
+			{
+				this.Login();
+			}
+		}, 44.0));
+		((Panel)body).Children.Add((UIElement)(object)val4);
+	}
+}
+public class GenForgotPage : Page
+{
+	public event Action SendCode;
+
+	public event Action Submit;
+
+	public GenForgotPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		//IL_0088: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008f: Expected O, but got Unknown
+		//IL_00f5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00fc: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("SChat", "找回密码", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("邮箱", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		MField mField2 = new MField("验证码", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField2.Root);
+		UIElementCollection children2 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children2.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("发送验证码", delegate
+		{
+			if (this.SendCode != null)
+			{
+				this.SendCode();
+			}
+		}));
+		MField mField3 = new MField("新密码", secret: true);
+		((Panel)body).Children.Add((UIElement)(object)mField3.Root);
+		UIElementCollection children3 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children3.Add((UIElement)(object)val);
+		TextBlock val2 = Ui.Label("", 17.0, Theme.Danger);
+		((Panel)body).Children.Add((UIElement)(object)val2);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("重设密码", delegate
+		{
+			if (this.Submit != null)
+			{
+				this.Submit();
+			}
+		}));
+	}
+}
+public class GenChatListPage : Page
+{
+	public GenChatListPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("SChat", "会话", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("最近 / 公共频道 / 联系人", 45.0, Theme.Text));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：chat_list）", 17.0, Theme.Dim));
+	}
+}
+public class GenChatPage : Page
+{
+	public GenChatPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("", "聊天", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：chat）", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("输入消息", 17.0, Theme.Dim));
+	}
+}
+public class GenContactsPage : Page
+{
+	public GenContactsPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("联系人", "通讯录", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("最近 / 公共频道 / 联系人", 45.0, Theme.Text));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：contacts）", 17.0, Theme.Dim));
+	}
+}
+public class GenNewChatPage : Page
+{
+	public event Action Search;
+
+	public GenNewChatPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("联系人", "新的朋友", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("用户名或邮箱", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("搜索", delegate
+		{
+			if (this.Search != null)
+			{
+				this.Search();
+			}
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：new_chat）", 17.0, Theme.Dim));
+	}
+}
+public class GenCreateGroupPage : Page
+{
+	public event Action Create;
+
+	public GenCreateGroupPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("群聊", "发起群聊", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("群名称", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：members）", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("创建", delegate
+		{
+			if (this.Create != null)
+			{
+				this.Create();
+			}
+		}));
+		TextBlock val2 = Ui.Label("", 17.0, Theme.Danger);
+		((Panel)body).Children.Add((UIElement)(object)val2);
+	}
+}
+public class GenRequestsPage : Page
+{
+	public GenRequestsPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("联系人", "好友申请", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：requests）", 17.0, Theme.Dim));
+	}
+}
+public class GenSearchPage : Page
+{
+	public event Action Search;
+
+	public GenSearchPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("搜索", "搜索", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("搜索消息或联系人", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("搜索", delegate
+		{
+			if (this.Search != null)
+			{
+				this.Search();
+			}
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：results）", 17.0, Theme.Dim));
+	}
+}
+public class GenForumPage : Page
+{
+	public event Action Compose;
+
+	public GenForumPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("公共频道", "公共频道", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("发动态", delegate
+		{
+			if (this.Compose != null)
+			{
+				this.Compose();
+			}
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：posts）", 17.0, Theme.Dim));
+	}
+}
+public class GenPostPage : Page
+{
+	public event Action Comment;
+
+	public GenPostPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("动态", "动态详情", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：post）", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("写评论", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("发送", delegate
+		{
+			if (this.Comment != null)
+			{
+				this.Comment();
+			}
+		}));
+	}
+}
+public class GenMePage : Page
+{
+	public event Action Save;
+
+	public event Action Logout;
+
+	public GenMePage()
+	{
+		//IL_0064: Unknown result type (might be due to invalid IL or missing references)
+		//IL_006b: Expected O, but got Unknown
+		//IL_00a7: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ae: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("个人资料", "我", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Avatar("S", 96.0));
+		MField mField = new MField("用户名", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		MField mField2 = new MField("签名", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField2.Root);
+		UIElementCollection children2 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children2.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.SectionTitle(body, "头像颜色"));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（头像颜色）", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("保存", delegate
+		{
+			if (this.Save != null)
+			{
+				this.Save();
+			}
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("退出登录", delegate
+		{
+			if (this.Logout != null)
+			{
+				this.Logout();
+			}
+		}));
+	}
+}
+public class GenGroupInfoPage : Page
+{
+	public event Action Save;
+
+	public event Action Leave;
+
+	public GenGroupInfoPage()
+	{
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004c: Expected O, but got Unknown
+		//IL_0088: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008f: Expected O, but got Unknown
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("群聊", "群信息", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		MField mField = new MField("群名称", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField.Root);
+		UIElementCollection children = ((Panel)body).Children;
+		Border val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children.Add((UIElement)(object)val);
+		MField mField2 = new MField("群公告", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)mField2.Root);
+		UIElementCollection children2 = ((Panel)body).Children;
+		val = new Border();
+		((FrameworkElement)val).Height = 12.0;
+		children2.Add((UIElement)(object)val);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（列表：members）", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("保存", delegate
+		{
+			if (this.Save != null)
+			{
+				this.Save();
+			}
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("退出群聊", delegate
+		{
+			if (this.Leave != null)
+			{
+				this.Leave();
+			}
+		}));
+	}
+}
+public class GenSettingsPage : Page
+{
+	public event Action CheckUpdate;
+
+	public GenSettingsPage()
+	{
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("设置", "设置", out scroll, out body);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("个性化 / 通知 / 黑名单 / 关于", 45.0, Theme.Text));
+		((Panel)body).Children.Add((UIElement)(object)Ui.SectionTitle(body, "主题色"));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("（头像颜色）", 17.0, Theme.Dim));
+		((Panel)body).Children.Add((UIElement)(object)Ui.SectionTitle(body, "通知"));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("新消息提醒", 20.0, Theme.Text));
+		((Panel)body).Children.Add((UIElement)(object)Ui.SectionTitle(body, "关于"));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("检查更新", delegate
+		{
+			if (this.CheckUpdate != null)
+			{
+				this.CheckUpdate();
+			}
+		}));
+	}
+}
+public static class Metro
+{
+	public class TextBoxField
+	{
+		public readonly Border Root;
+
+		public readonly TextBox Text;
+
+		public readonly PasswordBox Pass;
+
+		private readonly TextBlock _ph;
+
+		public string Value
+		{
+			get
+			{
+				return (Pass != null) ? Pass.Password : ((Text != null) ? Text.Text : "");
+			}
+			set
+			{
+				if (Pass != null)
+				{
+					Pass.Password = value ?? "";
+				}
+				else if (Text != null)
+				{
+					Text.Text = value ?? "";
+				}
+			}
+		}
+
+		public TextBoxField(string placeholder, bool password = false)
+		{
+			//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+			//IL_000d: Expected O, but got Unknown
+			//IL_0022: Unknown result type (might be due to invalid IL or missing references)
+			//IL_005c: Unknown result type (might be due to invalid IL or missing references)
+			//IL_008b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_009b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00a1: Expected O, but got Unknown
+			//IL_012a: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0130: Expected O, but got Unknown
+			//IL_0154: Unknown result type (might be due to invalid IL or missing references)
+			//IL_018b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0195: Expected O, but got Unknown
+			//IL_00a8: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00ae: Expected O, but got Unknown
+			//IL_00d2: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0109: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0113: Expected O, but got Unknown
+			//IL_01a7: Unknown result type (might be due to invalid IL or missing references)
+			//IL_01ae: Expected O, but got Unknown
+			Border val = new Border();
+			val.BorderBrush = Dim;
+			val.BorderThickness = new Thickness(2.0);
+			val.Background = Bg;
+			val.Padding = new Thickness(19.0, 16.0, 19.0, 16.0);
+			((FrameworkElement)val).Margin = new Thickness(0.0, 0.0, 0.0, 16.0);
+			Root = val;
+			Grid val2 = new Grid();
+			if (password)
+			{
+				PasswordBox val3 = new PasswordBox();
+				((Control)val3).FontSize = 25.0;
+				((Control)val3).Background = Transparent;
+				((Control)val3).BorderThickness = new Thickness(0.0);
+				((Control)val3).Foreground = Fg;
+				((FrameworkElement)val3).Height = 44.0;
+				Pass = val3;
+				Pass.PasswordChanged += (RoutedEventHandler)delegate
+				{
+					Sync();
+				};
+				((Panel)val2).Children.Add((UIElement)(object)Pass);
+			}
+			else
+			{
+				TextBox val4 = new TextBox();
+				((Control)val4).FontSize = 25.0;
+				((Control)val4).Background = Transparent;
+				((Control)val4).BorderThickness = new Thickness(0.0);
+				((Control)val4).Foreground = Fg;
+				((FrameworkElement)val4).Height = 44.0;
+				Text = val4;
+				Text.TextChanged += (TextChangedEventHandler)delegate
+				{
+					Sync();
+				};
+				((Panel)val2).Children.Add((UIElement)(object)Text);
+			}
+			TextBlock val5 = new TextBlock();
+			val5.Text = placeholder;
+			val5.FontSize = 25.0;
+			val5.Foreground = Dim;
+			((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+			((UIElement)val5).IsHitTestVisible = false;
+			_ph = val5;
+			((Panel)val2).Children.Add((UIElement)(object)_ph);
+			Root.Child = (UIElement)(object)val2;
+			Sync();
+		}
+
+		private void Sync()
+		{
+			// 与前两处同源错误：有内容时应当隐藏占位符
+			((UIElement)_ph).Visibility = string.IsNullOrEmpty(Value) ? Visibility.Visible : Visibility.Collapsed;
+		}
+	}
+
+	public class AppBarSpec
+	{
+		public string IconUri;
+
+		public string Text;
+
+		public Action OnClick;
+
+		public AppBarSpec(string iconUri, string text, Action onClick)
+		{
+			IconUri = iconUri;
+			Text = text;
+			OnClick = onClick;
+		}
+	}
+
+	public static readonly Brush Bg = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)0, (byte)0, (byte)0));
+
+	public static readonly Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
+
+	public static readonly Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
+
+	public static readonly Brush Accent = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
+
+	public static readonly Brush Fg = (Brush)new SolidColorBrush(Colors.White);
+
+	public static readonly Brush Dim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
+
+	public static readonly Brush Danger = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, (byte)69, (byte)58));
+
+	public static readonly Brush Success = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)50, (byte)215, (byte)75));
+
+	public static readonly Brush Transparent = (Brush)new SolidColorBrush(Colors.Transparent);
+
+	public const double TitleXl = 69.0;
+
+	public const double Title = 48.0;
+
+	public const double Headline = 34.0;
+
+	public const double Body = 25.0;
+
+	public const double Caption = 20.0;
+
+	public const double Micro = 17.0;
+
+	public const double Tiny = 16.0;
+
+	public const double PageMargin = 32.0;
+
+	public const double Gap = 16.0;
+
+	public const double ButtonHeight = 72.0;
+
+	public const double FieldPaddingV = 19.0;
+
+	public const double FieldPaddingH = 16.0;
+
+	private static readonly Color[] Palette = (Color[])(object)new Color[12]
+	{
+		Color.FromArgb(byte.MaxValue, (byte)0, (byte)171, (byte)169),
+		Color.FromArgb(byte.MaxValue, (byte)96, (byte)169, (byte)23),
+		Color.FromArgb(byte.MaxValue, (byte)170, (byte)0, byte.MaxValue),
+		Color.FromArgb(byte.MaxValue, (byte)250, (byte)104, (byte)0),
+		Color.FromArgb(byte.MaxValue, (byte)0, (byte)138, (byte)0),
+		Color.FromArgb(byte.MaxValue, (byte)216, (byte)0, (byte)115),
+		Color.FromArgb(byte.MaxValue, (byte)0, (byte)80, (byte)239),
+		Color.FromArgb(byte.MaxValue, (byte)106, (byte)0, byte.MaxValue),
+		Color.FromArgb(byte.MaxValue, (byte)229, (byte)20, (byte)0),
+		Color.FromArgb(byte.MaxValue, (byte)240, (byte)163, (byte)10),
+		Color.FromArgb(byte.MaxValue, (byte)244, (byte)114, (byte)208),
+		Color.FromArgb(byte.MaxValue, (byte)100, (byte)118, (byte)135)
+	};
+
+	public static int JavaHash(string s)
+	{
+		int num = 0;
+		if (s == null)
+		{
+			return 0;
+		}
+		for (int i = 0; i < s.Length; i++)
+		{
+			num = 31 * num + s[i];
+		}
+		return num;
+	}
+
+	public static Brush ColorFor(string key)
+	{
+		//IL_0030: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0035: Unknown result type (might be due to invalid IL or missing references)
+		//IL_003b: Expected O, but got Unknown
+		if (string.IsNullOrEmpty(key))
+		{
+			key = "?";
+		}
+		return (Brush)new SolidColorBrush(Palette[(JavaHash(key) & 0x7FFFFFFF) % Palette.Length]);
+	}
+
+	public static Page Page(string title, string subtitle, UIElement content)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0019: Expected O, but got Unknown
+		//IL_003e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_005b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0062: Expected O, but got Unknown
+		//IL_008d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0097: Expected O, but got Unknown
+		//IL_00bd: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00df: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e6: Expected O, but got Unknown
+		//IL_0138: Unknown result type (might be due to invalid IL or missing references)
+		//IL_015c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0163: Expected O, but got Unknown
+		Page val = new Page();
+		((Control)val).Background = Bg;
+		Page val2 = val;
+		StackPanel val3 = new StackPanel();
+		((FrameworkElement)val3).Margin = new Thickness(12.0, 14.0, 12.0, 0.0);
+		StackPanel val4 = val3;
+		if (!string.IsNullOrEmpty(title))
+		{
+			UIElementCollection children = ((Panel)val4).Children;
+			TextBlock val5 = new TextBlock();
+			val5.Text = title;
+			val5.FontSize = 69.0;
+			val5.Foreground = Fg;
+			val5.FontFamily = new FontFamily("Segoe UI Light");
+			((FrameworkElement)val5).Margin = new Thickness(0.0, 0.0, 0.0, 2.0);
+			children.Add((UIElement)(object)val5);
+		}
+		if (!string.IsNullOrEmpty(subtitle))
+		{
+			UIElementCollection children2 = ((Panel)val4).Children;
+			TextBlock val5 = new TextBlock();
+			val5.Text = subtitle;
+			val5.FontSize = 20.0;
+			val5.Foreground = Dim;
+			val5.TextWrapping = (TextWrapping)2;
+			((FrameworkElement)val5).Margin = new Thickness(0.0, 0.0, 0.0, 22.0);
+			children2.Add((UIElement)(object)val5);
+		}
+		if (content != null)
+		{
+			((Panel)val4).Children.Add(content);
+		}
+		ScrollViewer val6 = new ScrollViewer();
+		((ContentControl)val6).Content = val4;
+		val6.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		((UserControl)val2).Content = (UIElement)(object)val6;
+		return val2;
+	}
+
+	public static Button Button(string text, Action onClick, bool enabled = true)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0068: Unknown result type (might be due to invalid IL or missing references)
+		//IL_009c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a6: Expected O, but got Unknown
+		Button val = new Button();
+		((ContentControl)val).Content = text;
+		((FrameworkElement)val).Height = 72.0;
+		((Control)val).FontSize = 25.0;
+		((Control)val).Background = ((!enabled) ? Card : Accent);
+		((Control)val).Foreground = Fg;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
+		((Control)val).HorizontalContentAlignment = (HorizontalAlignment)1;
+		((Control)val).IsEnabled = enabled;
+		Button val2 = val;
+		if (onClick != null)
+		{
+			((ButtonBase)val2).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val2;
+	}
+
+	public static TextBoxField TextBox_(string placeholder, bool password = false)
+	{
+		return new TextBoxField(placeholder, password);
+	}
+
+	public static CheckBox Toggle(string label, bool isOn, Action<bool> onChange)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0065: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008e: Expected O, but got Unknown
+		//IL_0096: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a0: Expected O, but got Unknown
+		CheckBox val = new CheckBox();
+		((ContentControl)val).Content = label;
+		((ToggleButton)val).IsChecked = isOn;
+		((Control)val).FontSize = 20.0;
+		((Control)val).Foreground = Fg;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 0.0, 0.0, 8.0);
+		CheckBox val2 = val;
+		if (onChange != null)
+		{
+			((ToggleButton)val2).Checked += (RoutedEventHandler)delegate
+			{
+				onChange(obj: true);
+			};
+			((ToggleButton)val2).Unchecked += (RoutedEventHandler)delegate
+			{
+				onChange(obj: false);
+			};
+		}
+		return val2;
+	}
+
+	public static Button ListRow(string title, string subtitle, Action onClick, FrameworkElement trailing = null, FrameworkElement leading = null)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0038: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0050: Expected O, but got Unknown
+		//IL_0051: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0067: Unknown result type (might be due to invalid IL or missing references)
+		//IL_006d: Expected O, but got Unknown
+		//IL_0078: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0094: Expected O, but got Unknown
+		//IL_0095: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ca: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d1: Expected O, but got Unknown
+		//IL_0106: Unknown result type (might be due to invalid IL or missing references)
+		//IL_011b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0122: Expected O, but got Unknown
+		//IL_0183: Unknown result type (might be due to invalid IL or missing references)
+		//IL_018a: Expected O, but got Unknown
+		//IL_0202: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0209: Expected O, but got Unknown
+		//IL_0228: Unknown result type (might be due to invalid IL or missing references)
+		//IL_023d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_026f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0279: Expected O, but got Unknown
+		Grid val = new Grid();
+		((FrameworkElement)val).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+		Grid val2 = val;
+		ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+		ColumnDefinition val3 = new ColumnDefinition();
+		val3.Width = GridLength.Auto;
+		columnDefinitions.Add(val3);
+		ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+		val3 = new ColumnDefinition();
+		val3.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions2.Add(val3);
+		ColumnDefinitionCollection columnDefinitions3 = val2.ColumnDefinitions;
+		val3 = new ColumnDefinition();
+		val3.Width = GridLength.Auto;
+		columnDefinitions3.Add(val3);
+		int num = 0;
+		if (leading != null)
+		{
+			Grid.SetColumn(leading, num++);
+			((Panel)val2).Children.Add((UIElement)(object)leading);
+		}
+		StackPanel val4 = new StackPanel();
+		((FrameworkElement)val4).VerticalAlignment = (VerticalAlignment)1;
+		((FrameworkElement)val4).Margin = new Thickness((double)((leading != null) ? 16 : 0), 0.0, 0.0, 0.0);
+		StackPanel val5 = val4;
+		UIElementCollection children = ((Panel)val5).Children;
+		TextBlock val6 = new TextBlock();
+		val6.Text = title ?? "";
+		val6.FontSize = 34.0;
+		val6.Foreground = Fg;
+		val6.TextTrimming = (TextTrimming)2;
+		((FrameworkElement)val6).MaxHeight = 44.0;
+		children.Add((UIElement)(object)val6);
+		if (!string.IsNullOrEmpty(subtitle))
+		{
+			UIElementCollection children2 = ((Panel)val5).Children;
+			val6 = new TextBlock();
+			val6.Text = subtitle;
+			val6.FontSize = 17.0;
+			val6.Foreground = Dim;
+			val6.TextTrimming = (TextTrimming)2;
+			((FrameworkElement)val6).MaxHeight = 26.0;
+			children2.Add((UIElement)(object)val6);
+		}
+		Grid.SetColumn((FrameworkElement)(object)val5, num++);
+		((Panel)val2).Children.Add((UIElement)(object)val5);
+		if (trailing != null)
+		{
+			Grid.SetColumn(trailing, num);
+			((Panel)val2).Children.Add((UIElement)(object)trailing);
+		}
+		Button val7 = new Button();
+		((ContentControl)val7).Content = val2;
+		((Control)val7).Background = Transparent;
+		((Control)val7).BorderThickness = new Thickness(0.0);
+		((Control)val7).Padding = new Thickness(0.0);
+		((Control)val7).HorizontalContentAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val7).HorizontalAlignment = (HorizontalAlignment)3;
+		Button val8 = val7;
+		if (onClick != null)
+		{
+			((ButtonBase)val8).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val8;
+	}
+
+	public static Border Avatar(string initials, double size = 48.0, string colorKey = null, string avatarPath = null)
+	{
+		//IL_0095: Unknown result type (might be due to invalid IL or missing references)
+		//IL_009b: Expected O, but got Unknown
+		//IL_00b3: Unknown result type (might be due to invalid IL or missing references)
+		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Expected O, but got Unknown
+		//IL_0029: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d8: Expected O, but got Unknown
+		//IL_0048: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004e: Expected O, but got Unknown
+		//IL_0116: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0120: Expected O, but got Unknown
+		Border val;
+		TextBlock val2;
+		if (!string.IsNullOrEmpty(avatarPath))
+		{
+			val = new Border();
+			((FrameworkElement)val).Width = size;
+			((FrameworkElement)val).Height = size;
+			val.CornerRadius = new CornerRadius(0.0);
+			val.Background = ColorFor(colorKey ?? initials);
+			Border obj = val;
+			val2 = new TextBlock();
+			val2.Text = initials ?? "";
+			val2.FontSize = size * 0.36;
+			val2.Foreground = Fg;
+			((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
+			((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
+			obj.Child = (UIElement)(object)val2;
+			return val;
+		}
+		val = new Border();
+		((FrameworkElement)val).Width = size;
+		((FrameworkElement)val).Height = size;
+		val.CornerRadius = new CornerRadius(0.0);
+		val.Background = ColorFor(colorKey ?? initials);
+		Border obj2 = val;
+		val2 = new TextBlock();
+		val2.Text = ((!string.IsNullOrEmpty(initials)) ? initials : "?");
+		val2.FontSize = size * 0.36;
+		val2.Foreground = Fg;
+		val2.FontFamily = new FontFamily("Segoe UI Light");
+		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
+		obj2.Child = (UIElement)(object)val2;
+		return val;
+	}
+
+	public static CommandBar AppBar(params AppBarSpec[] buttons)
+	{
+		// UWP 的 CommandBar 用 PrimaryCommands（IList<ICommandBarElement>），
+		// 不是 WP8.1 的 Buttons；图标也从 IconUri 改成 IconElement。
+		CommandBar bar = new CommandBar();
+		bar.IsOpen = false;
+		bar.ClosedDisplayMode = AppBarClosedDisplayMode.Minimal;
+		if (buttons == null)
+		{
+			return bar;
+		}
+		foreach (AppBarSpec spec in buttons)
+		{
+			if (spec == null)
+			{
+				continue;
+			}
+			AppBarButton btn = new AppBarButton();
+			if (!string.IsNullOrEmpty(spec.IconUri))
+			{
+				BitmapIcon icon = new BitmapIcon();
+				icon.UriSource = new Uri(spec.IconUri, UriKind.RelativeOrAbsolute);
+				btn.Icon = icon;
+			}
+			btn.Label = spec.Text;
+			Action cb = spec.OnClick;
+			if (cb != null)
+			{
+				btn.Click += delegate
+				{
+					cb();
+				};
+			}
+			bar.PrimaryCommands.Add(btn);
+		}
+		return bar;
+	}
+
+	public static FrameworkElement BottomInset(double extra = 0.0)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		Border val = new Border();
+		((FrameworkElement)val).Height = 96.0 + extra;
+		return (FrameworkElement)(object)val;
+	}
+
+	public static TextBlock Overline(string text)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0039: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0043: Expected O, but got Unknown
+		//IL_0068: Unknown result type (might be due to invalid IL or missing references)
+		TextBlock val = new TextBlock();
+		val.Text = text ?? "";
+		val.FontSize = 16.0;
+		val.Foreground = Fg;
+		val.FontFamily = new FontFamily("Segoe UI Semilight");
+		((FrameworkElement)val).Margin = new Thickness(0.0, 0.0, 0.0, 6.0);
+		return val;
+	}
+
+	public static Border UnreadBadge(int count, bool muted = false)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_002e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0054: Unknown result type (might be due to invalid IL or missing references)
+		//IL_005a: Expected O, but got Unknown
+		Border val = new Border();
+		((FrameworkElement)val).Width = 28.0;
+		((FrameworkElement)val).Height = 28.0;
+		val.CornerRadius = new CornerRadius(0.0);
+		val.Background = ((!muted) ? Accent : Dim);
+		TextBlock val2 = new TextBlock();
+		val2.Text = ((count <= 9) ? count.ToString() : "9+");
+		val2.FontSize = 15.0;
+		val2.Foreground = ((!muted) ? Fg : Bg);
+		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
+		val.Child = (UIElement)(object)val2;
+		return val;
+	}
+
+	public static ProgressBar ProgressRing()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		ProgressBar val = new ProgressBar();
+		val.IsIndeterminate = true;
+		((FrameworkElement)val).Height = 4.0;
+		((Control)val).Foreground = Accent;
+		((Control)val).Background = Card;
+		return val;
+	}
+
+	public static Border Hairline()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0027: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0036: Expected O, but got Unknown
+		//IL_0040: Unknown result type (might be due to invalid IL or missing references)
+		Border val = new Border();
+		((FrameworkElement)val).Height = 1.0;
+		val.Background = (Brush)new SolidColorBrush(Color.FromArgb((byte)40, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+		((FrameworkElement)val).Margin = new Thickness(0.0);
+		return val;
+	}
+}
+public class ChatItem
+{
+	public int conv_id;
+
+	public string kind = "single";
+
+	public string title = "";
+
+	public string last_text = "";
+
+	public string last_kind = "text";
+
+	public string last_at = "";
+
+	public int unread;
+
+	public int peer_id;
+
+	public bool pinned;
+
+	public bool muted;
+
+	public string Initial()
+	{
+		if (string.IsNullOrEmpty(title))
+		{
+			return "?";
+		}
+		string text = title.Trim();
+		return (text.Length != 0) ? text.Substring(0, 1).ToUpperInvariant() : "?";
+	}
+
+	public static ChatItem FromJson(Dictionary<string, object> d)
+	{
+		ChatItem chatItem = new ChatItem();
+		chatItem.conv_id = PickInt(d, "conv_id", "id");
+		chatItem.kind = PickStr(d, "kind", "type");
+		if (chatItem.kind == "")
+		{
+			chatItem.kind = "single";
+		}
+		// 后端对单聊返回 title=""，真正的对方名字在 peer_name 里；
+		// 群聊才有 title。只读 title 会导致单聊行和聊天页标题都空白/显示"会话 N"。
+		chatItem.title = PickStr(d, "title", "name");
+		if (chatItem.title == "")
+		{
+			string peerName = PickStr(d, "peer_name");
+			chatItem.title = (peerName != "") ? peerName : ("会话 " + chatItem.conv_id);
+		}
+		chatItem.last_text = PickStr(d, "last_text", "last", "preview");
+		chatItem.last_kind = PickStr(d, "last_kind");
+		if (chatItem.last_kind == "")
+		{
+			chatItem.last_kind = "text";
+		}
+		chatItem.last_at = PickStr(d, "last_at", "last_time", "updated_at");
+		chatItem.unread = PickInt(d, "unread", "unread_count");
+		chatItem.peer_id = PickInt(d, "peer_id", "user_id");
+		chatItem.pinned = PickBool(d, "pinned", "is_pinned");
+		chatItem.muted = PickBool(d, "muted", "is_muted");
+		return chatItem;
+	}
+
+	internal static string PickStr(Dictionary<string, object> d, params string[] keys)
+	{
+		foreach (string k in keys)
+		{
+			string text = Json.Str(d, k);
+			if (text != "")
+			{
+				return text;
+			}
+		}
+		return "";
+	}
+
+	internal static int PickInt(Dictionary<string, object> d, params string[] keys)
+	{
+		foreach (string k in keys)
+		{
+			int num = Json.Int(d, k);
+			if (num != 0)
+			{
+				return num;
+			}
+		}
+		return 0;
+	}
+
+	internal static bool PickBool(Dictionary<string, object> d, params string[] keys)
+	{
+		foreach (string text in keys)
+		{
+			if (d.ContainsKey(text) && Json.Bool(d, text))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+public class Msg
+{
+	public int msg_id;
+
+	public int conv_id;
+
+	public int from_id;
+
+	public string from_name = "";
+
+	public string kind = "text";
+
+	public string text = "";
+
+	public string file_name = "";
+
+	/// 图片/文件的 blob 地址（服务端 upload-attachment 返回的 /dl/blob/N）。
+	/// 之前 Msg 完全没这个字段，所以图片消息只剩「图片」两个字。
+	public string file_path = "";
+
+	public long file_size;
+
+	public string created_at = "";
+
+	public bool Mine()
+	{
+		return Api.Me != null && from_id == Api.Me.id;
+	}
+
+	public string DisplayText()
+	{
+		switch (kind)
+		{
+		case "text":
+			return text;
+		case "photo":
+			return "[图片]";
+		case "image":
+			return "[图片]";
+		case "file":
+			return "\ud83d\udcce " + ((!(file_name != "")) ? "文件" : file_name);
+		case "voice":
+			return "\ud83c\udfa4 语音";
+		case "audio":
+			return "\ud83c\udfa4 语音";
+		case "system":
+			return text;
+		default:
+			return (!(text != "")) ? ("[" + kind + "]") : text;
+		}
+	}
+
+	public static Msg FromJson(Dictionary<string, object> d)
+	{
+		Msg msg = new Msg();
+		msg.msg_id = ChatItem.PickInt(d, "msg_id", "id");
+		msg.conv_id = ChatItem.PickInt(d, "conv_id");
+		msg.from_id = ChatItem.PickInt(d, "from_id", "user_id", "sender_id");
+		msg.from_name = ChatItem.PickStr(d, "from_name", "sender", "username", "nickname");
+		msg.kind = ChatItem.PickStr(d, "kind", "type");
+		if (msg.kind == "")
+		{
+			msg.kind = "text";
+		}
+		msg.text = ChatItem.PickStr(d, "text", "content", "body");
+		msg.file_name = ChatItem.PickStr(d, "file_name", "filename");
+		msg.file_path = ChatItem.PickStr(d, "file_path", "path", "url");
+		msg.file_size = Json.Long(d, "file_size");
+		msg.created_at = ChatItem.PickStr(d, "created_at", "time", "at");
+		return msg;
+	}
+}
+public class Friend
+{
+	public int user_id;
+
+	public string username = "";
+
+	public string nickname = "";
+
+	public string bio = "";
+
+	public string remark = "";
+
+	public string DisplayName()
+	{
+		if (remark != "")
+		{
+			return remark;
+		}
+		if (nickname != "")
+		{
+			return nickname;
+		}
+		if (Api.Remarks.ContainsKey(user_id) && !string.IsNullOrEmpty(Api.Remarks[user_id]))
+		{
+			return Api.Remarks[user_id];
+		}
+		return (!(username != "")) ? ("用户" + user_id) : username;
+	}
+
+	public string Initial()
+	{
+		string text = DisplayName().Trim();
+		return (text.Length != 0) ? text.Substring(0, 1).ToUpperInvariant() : "?";
+	}
+
+	public static Friend FromJson(Dictionary<string, object> d)
+	{
+		Friend friend = new Friend();
+		friend.user_id = ChatItem.PickInt(d, "user_id", "id", "friend_id");
+		friend.username = ChatItem.PickStr(d, "username", "name");
+		friend.nickname = ChatItem.PickStr(d, "nickname", "display_name");
+		friend.bio = ChatItem.PickStr(d, "bio", "signature");
+		friend.remark = ChatItem.PickStr(d, "remark", "alias");
+		return friend;
+	}
+}
+public class FriendRequest
+{
+	public int id;
+
+	public int from_id;
+
+	public string from_name = "";
+
+	public string note = "";
+
+	public static FriendRequest FromJson(Dictionary<string, object> d)
+	{
+		FriendRequest friendRequest = new FriendRequest();
+		friendRequest.id = ChatItem.PickInt(d, "id", "request_id", "req_id");
+		friendRequest.from_id = ChatItem.PickInt(d, "from_id", "user_id");
+		friendRequest.from_name = ChatItem.PickStr(d, "from_name", "username", "nickname", "name");
+		friendRequest.note = ChatItem.PickStr(d, "note", "message", "hello");
+		return friendRequest;
+	}
+}
+public class HotItem
+{
+	public int id;
+
+	public string title = "";
+
+	public string subtitle = "";
+
+	public int heat;
+
+	public static HotItem FromJson(Dictionary<string, object> d)
+	{
+		HotItem hotItem = new HotItem();
+		hotItem.id = ChatItem.PickInt(d, "id", "post_id", "channel_id");
+		hotItem.title = ChatItem.PickStr(d, "title", "name");
+		hotItem.subtitle = ChatItem.PickStr(d, "subtitle", "desc", "description");
+		hotItem.heat = ChatItem.PickInt(d, "heat", "hot", "count", "members");
+		return hotItem;
+	}
+}
+public class Post
+{
+	public int post_id;
+
+	public int user_id;
+
+	public string author = "";
+
+	public string text = "";
+
+	public string created_at = "";
+
+	public int likes;
+
+	public int comments;
+
+	public bool liked;
+
+	public static Post FromJson(Dictionary<string, object> d)
+	{
+		Post post = new Post();
+		post.post_id = ChatItem.PickInt(d, "post_id", "id");
+		post.user_id = ChatItem.PickInt(d, "user_id", "author_id");
+		post.author = ChatItem.PickStr(d, "author", "username", "nickname", "name");
+		post.text = ChatItem.PickStr(d, "text", "content", "body");
+		post.created_at = ChatItem.PickStr(d, "created_at", "time", "at");
+		post.likes = ChatItem.PickInt(d, "likes", "like_count");
+		post.comments = ChatItem.PickInt(d, "comments", "comment_count");
+		post.liked = ChatItem.PickBool(d, "liked", "is_liked");
+		return post;
+	}
+}
+public static class Notify
+{
+	private const string P_NOTIFY = "notify_enabled";
+
+	private const string P_SOUND = "notify_sound";
+
+	private const string P_CURSOR = "notify_cursor";
+
+	private static DispatcherQueueTimer _timer;
+
+	private static int _intervalSec = 20;
+
+	private static int _idleTicks;
+
+	private static bool _running;
+
+	private static bool _busy;
+
+	public static int OpenConv = 0;
+
+	public static Panel BannerHost;
+
+	public static bool Enabled
+	{
+		get
+		{
+			try
+			{
+				bool flag = default(bool);
+				return !AppSettings.ApplicationSettings.TryGetValue<bool>("notify_enabled", out flag) || flag;
+			}
+			catch
+			{
+				return true;
+			}
+		}
+		set
+		{
+			Set("notify_enabled", value);
+		}
+	}
+
+	public static bool Sound
+	{
+		get
+		{
+			try
+			{
+				bool flag = default(bool);
+				return !AppSettings.ApplicationSettings.TryGetValue<bool>("notify_sound", out flag) || flag;
+			}
+			catch
+			{
+				return true;
+			}
+		}
+		set
+		{
+			Set("notify_sound", value);
+		}
+	}
+
+	private static long Cursor
+	{
+		get
+		{
+			try
+			{
+				long num = default(long);
+				return (!AppSettings.ApplicationSettings.TryGetValue<long>("notify_cursor", out num)) ? 0 : num;
+			}
+			catch
+			{
+				return 0L;
+			}
+		}
+		set
+		{
+			Set("notify_cursor", value);
+		}
+	}
+
+	private static void Set(string key, object v)
+	{
+		try
+		{
+			AppSettings.ApplicationSettings[key] = v;
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+	}
+
+	public static void Start()
+	{
+		if (!_running)
+		{
+			_running = true;
+			_intervalSec = 20;
+			_idleTicks = 0;
+			_timer.Interval = TimeSpan.FromSeconds(_intervalSec);
+			_timer.Tick += delegate
+			{
+				Tick();
+			};
+			_timer.Start();
+			Tick();
+		}
+	}
+
+	public static void Stop()
+	{
+		_running = false;
+		_timer.Stop();
+	}
+
+	private static void Tick()
+	{
+		if (_busy || !Enabled)
+		{
+			return;
+		}
+		_busy = true;
+		// 首次同步时 Cursor 还是 0，服务端会把全部历史消息都返回，
+		// 于是每一条都被当成「新消息」弹通知（实测一启动就弹 29 条）。
+		// 首次只推进游标、不弹通知。
+		bool firstSync = (Cursor == 0);
+		Api.Action("poll&since=" + Cursor, delegate(string body)
+		{
+			_busy = false;
+			List<Msg> list = new List<Msg>();
+			long num = Cursor;
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item in Json.Arr(d, "messages"))
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						Msg msg = Msg.FromJson(d2);
+						if (msg.msg_id > num)
+						{
+							num = msg.msg_id;
+						}
+						if (msg.msg_id > Cursor && !msg.Mine() && msg.kind != "system")
+						{
+							list.Add(msg);
+						}
+					}
+				}
+			}
+			catch
+			{
+			}
+			if (num > Cursor)
+			{
+				Cursor = num;
+			}
+			if (list.Count > 0)
+			{
+				_idleTicks = 0;
+				SetInterval(20);
+				if (!firstSync)
+				{
+					Raise(list);
+				}
+			}
+			else
+			{
+				_idleTicks++;
+				if (_idleTicks == 3)
+				{
+					SetInterval(60);
+				}
+				else if (_idleTicks == 8)
+				{
+					SetInterval(120);
+				}
+				else if (_idleTicks >= 15)
+				{
+					SetInterval(210);
+				}
+			}
+		}, delegate
+		{
+			_busy = false;
+			SetInterval(300);
+		});
+	}
+
+	private static void SetInterval(int sec)
+	{
+		if (sec == _intervalSec)
+		{
+			return;
+		}
+		_intervalSec = sec;
+		DispatcherQueueTimer t = _timer;
+		if (t == null)
+		{
+			return;
+		}
+		if (UwpCompat.UiAccess())
+		{
+			t.Interval = TimeSpan.FromSeconds(sec);
+			return;
+		}
+		UwpCompat.UiPost(delegate
+		{
+			try
+			{
+				t.Interval = TimeSpan.FromSeconds(sec);
+			}
+			catch
+			{
+			}
+		});
+	}
+
+	private static void Raise(List<Msg> fresh)
+	{
+		List<Msg> list = new List<Msg>();
+		foreach (Msg item in fresh)
+		{
+			if (item.conv_id != OpenConv)
+			{
+				list.Add(item);
+			}
+		}
+		if (list.Count == 0)
+		{
+			return;
+		}
+		string from_name = list[0].from_name;
+		string text = ((list.Count != 1) ? (((!string.IsNullOrEmpty(from_name)) ? (from_name + " 等 ") : "") + list.Count + " 条新消息") : (((!string.IsNullOrEmpty(from_name)) ? (from_name + "：") : "新消息") + list[0].DisplayText()));
+		if (text.Length > 60)
+		{
+			text = text.Substring(0, 60) + "…";
+		}
+		// 只用 WP8.1 原生的 ShellToast（系统从顶部滑下，样式与系统一致）。
+		// 之前另外还调了一个自绘的 ShowBanner(Border 拼的横幅)，既不是原生控件，
+		// 又和 ShellToast 重复弹两次。
+		ShowToast(text);
+		if (!Sound)
+		{
+			return;
+		}
+		try
+		{
+			UwpCompat.Vibrate((int)Math.Round(220.0));
+		}
+		catch
+		{
+		}
+	}
+
+	private static void ShowToast(string text)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		try
+		{
+			UwpCompat.ShowToast("SChat", text);
+		}
+		catch
+		{
+		}
+	}
+
+	private static void ShowBanner(string text, Msg first)
+	{
+		// 轮询回调在后台线程，创建 Border/TextBlock 这类 DependencyObject 必须回 UI 线程，
+		// 否则抛 UnauthorizedAccessException: Invalid cross-thread access。
+		if (!UwpCompat.UiAccess())
+		{
+			UwpCompat.UiPost(delegate { ShowBanner(text, first); });
+			return;
+		}
+		//IL_001e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0024: Expected O, but got Unknown
+		//IL_0054: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0083: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0097: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a8: Expected O, but got Unknown
+		//IL_0117: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0121: Expected O, but got Unknown
+		//IL_0148: Unknown result type (might be due to invalid IL or missing references)
+		//IL_014e: Expected O, but got Unknown
+		Panel host = BannerHost;
+		if (host != null)
+		{
+			Border val = new Border();
+			val.Background = Theme.Accent;
+			val.CornerRadius = new CornerRadius(0.0, 0.0, 12.0, 12.0);
+			val.Padding = new Thickness(14.0, 10.0, 14.0, 12.0);
+			((FrameworkElement)val).Margin = new Thickness(0.0);
+			TextBlock val2 = new TextBlock();
+			val2.Text = text;
+			val2.FontSize = 14.0;
+			val2.Foreground = Theme.Text;
+			val2.TextWrapping = (TextWrapping)2;
+			val2.TextTrimming = (TextTrimming)2;
+			((FrameworkElement)val2).MaxHeight = 54.0;
+			val.Child = (UIElement)(object)val2;
+			Border bar = val;
+			int convId = first.conv_id;
+			string title = first.from_name;
+			((UIElement)bar).PointerReleased += (PointerEventHandler)delegate
+			{
+				host.Children.Remove((UIElement)(object)bar);
+				ChatPage.CurrentConv = convId;
+				ChatPage.CurrentTitle = ((!string.IsNullOrEmpty(title)) ? title : ("会话 " + convId));
+				Nav.To((Page)(object)new ChatPage());
+			};
+			host.Children.Clear();
+			host.Children.Add((UIElement)(object)bar);
+			DispatcherQueueTimer val3 = DispatcherQueue.GetForCurrentThread().CreateTimer();
+			val3.Interval = TimeSpan.FromSeconds(2.6);
+			DispatcherQueueTimer life = val3;
+			life.Tick += delegate
+			{
+				life.Stop();
+				host.Children.Remove((UIElement)(object)bar);
+			};
+			life.Start();
+		}
+	}
+}
+public static class Theme
+{
+	public static readonly Brush Bg = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)0, (byte)0, (byte)0));
+
+	public static readonly Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
+
+	public static readonly Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
+
+	public static readonly Brush Accent = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
+
+	public static readonly Brush Text = (Brush)new SolidColorBrush(Colors.White);
+
+	public static readonly Brush Dim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
+
+	public static readonly Brush Danger = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, (byte)69, (byte)58));
+
+	public static readonly Brush Success = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)50, (byte)215, (byte)75));
+
+	public static readonly Brush Transparent = (Brush)new SolidColorBrush(Colors.Transparent);
+
+	public const double TitleXl = 64.0;
+
+	public const double Title = 48.0;
+
+	public const double Headline = 34.0;
+
+	public const double Body = 20.0;
+
+	public const double Caption = 13.0;
+
+	public const double Micro = 12.0;
+}
+public static class Nav
+{
+	/// 自己的导航栈。
+	/// 之前 To() 只是把 RootFrame.Content 换掉，完全没接入系统的导航历史，
+	/// 后果是：按系统返回键时框架找不到上一页，直接把应用退出到桌面
+	/// （聊天页里按返回回不到聊天列表）。
+	private static readonly System.Collections.Generic.Stack<Page> _history =
+		new System.Collections.Generic.Stack<Page>();
+
+	/// 当前是否还有可返回的页面
+	public static bool CanGoBack()
+	{
+		return _history.Count > 0;
+	}
+
+	/// 清空历史（登录成功、退出登录时用，避免返回键退到登录页）
+	public static void Reset()
+	{
+		_history.Clear();
+	}
+
+	public static void To(Page page)
+	{
+		if (page == null)
+		{
+			return;
+		}
+		if (App.CurrentPage != null && !object.ReferenceEquals(App.CurrentPage, page))
+		{
+			_history.Push(App.CurrentPage);
+		}
+		Show(page);
+	}
+
+	private static void Show(Page page)
+	{
+		UIElement rootVisual = Window.Current.Content;
+		Frame val = (Frame)(object)((rootVisual is Frame) ? rootVisual : null);
+		if (val != null)
+		{
+			((ContentControl)val).Content = page;
+		}
+		App.CurrentPage = page;
+
+		// 返回键不在这里挂：UWP 没有 BackKeyPress，统一在 App.OnLaunched 里
+		// 通过 SystemNavigationManager.BackRequested 处理（见那边注释）。
+	}
+
+	public static void Back()
+	{
+		if (_history.Count > 0)
+		{
+			Show(_history.Pop());
+		}
+		else
+		{
+			// 没有历史了，回主界面（而不是把应用退掉）
+			Show((Page)(object)new ChatListPage());
+		}
+	}
+}
+public static class Ui
+{
+	private static readonly Color[] Palette = (Color[])(object)new Color[12]
+	{
+		Color.FromArgb(byte.MaxValue, (byte)0, (byte)171, (byte)169),
+		Color.FromArgb(byte.MaxValue, (byte)96, (byte)169, (byte)23),
+		Color.FromArgb(byte.MaxValue, (byte)170, (byte)0, byte.MaxValue),
+		Color.FromArgb(byte.MaxValue, (byte)250, (byte)104, (byte)0),
+		Color.FromArgb(byte.MaxValue, (byte)0, (byte)138, (byte)0),
+		Color.FromArgb(byte.MaxValue, (byte)216, (byte)0, (byte)115),
+		Color.FromArgb(byte.MaxValue, (byte)0, (byte)80, (byte)239),
+		Color.FromArgb(byte.MaxValue, (byte)106, (byte)0, byte.MaxValue),
+		Color.FromArgb(byte.MaxValue, (byte)229, (byte)20, (byte)0),
+		Color.FromArgb(byte.MaxValue, (byte)240, (byte)163, (byte)10),
+		Color.FromArgb(byte.MaxValue, (byte)244, (byte)114, (byte)208),
+		Color.FromArgb(byte.MaxValue, (byte)100, (byte)118, (byte)135)
+	};
+
+	/// 清空列表内容但保留指定控件。
+	/// 各 Section 的 status TextBlock 在构造时就挂进了 body，直接 Clear 会把它一起摘掉，
+	/// 之后 _xxxStatus.Text = "加载中…" 就写到脱离界面的控件上 ——
+	/// 表现为「加载提示不动」「报错看不见」。
+	public static void ClearKeep(StackPanel body, params FrameworkElement[] keep)
+	{
+		if (body == null)
+		{
+			return;
+		}
+		for (int i = ((Panel)body).Children.Count - 1; i >= 0; i--)
+		{
+			UIElement child = ((Panel)body).Children[i];
+			bool kept = false;
+			for (int k = 0; k < keep.Length; k++)
+			{
+				if (ReferenceEquals(keep[k], child))
+				{
+					kept = true;
+					break;
+				}
+			}
+			if (!kept)
+			{
+				((Panel)body).Children.RemoveAt(i);
+			}
+		}
+	}
+
+	public static void Swap(StackPanel host, Action<StackPanel> build, params FrameworkElement[] keep)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		if (host == null || build == null)
+		{
+			return;
+		}
+		StackPanel val = new StackPanel();
+		try
+		{
+			build(val);
+		}
+		catch (Exception ex)
+		{
+			try
+			{
+				Api.Diag("Swap build failed: " + ex.GetType().Name + " @ " + (ex.StackTrace ?? ""));
+				return;
+			}
+			catch
+			{
+				return;
+			}
+		}
+		// 关键：不能直接把 val.Children[i] 挂到 host —— 它们此时还属于 val，
+		// 再 Add 会抛 "Element is already the child of another element"。
+		// 必须先把它们从 val 上摘下来（收集后 Clear），再挂到 host。
+		List<UIElement> items = new List<UIElement>();
+		for (int i = 0; i < ((Panel)val).Children.Count; i++)
+		{
+			items.Add(((Panel)val).Children[i]);
+		}
+		((Panel)val).Children.Clear();
+		ClearKeep(host, keep);
+		for (int j = 0; j < items.Count; j++)
+		{
+			((Panel)host).Children.Add(items[j]);
+		}
+	}
+
+	public static void Detach(FrameworkElement e)
+	{
+		if (e == null)
+		{
+			return;
+		}
+		DependencyObject parent = e.Parent;
+		Panel val = (Panel)(object)((parent is Panel) ? parent : null);
+		if (val != null)
+		{
+			val.Children.Remove((UIElement)(object)e);
+			return;
+		}
+		DependencyObject parent2 = e.Parent;
+		ContentControl val2 = (ContentControl)(object)((parent2 is ContentControl) ? parent2 : null);
+		if (val2 != null && object.ReferenceEquals(val2.Content, e))
+		{
+			val2.Content = null;
+			return;
+		}
+		DependencyObject parent3 = e.Parent;
+		Border val3 = (Border)(object)((parent3 is Border) ? parent3 : null);
+		if (val3 != null && object.ReferenceEquals(val3.Child, e))
+		{
+			val3.Child = null;
+		}
+	}
+
+	public static TextBlock Label(string t, double size, Brush b, double top = 0.0)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0038: Unknown result type (might be due to invalid IL or missing references)
+		TextBlock val = new TextBlock();
+		val.Text = t;
+		val.FontSize = size;
+		val.Foreground = b;
+		((FrameworkElement)val).Margin = new Thickness(0.0, top, 0.0, 0.0);
+		val.TextWrapping = (TextWrapping)2;
+		return val;
+	}
+
+	public static TextBlock Micro(string t, Brush b)
+	{
+		TextBlock val = Label(t, 12.0, b);
+		val.TextTrimming = (TextTrimming)2;
+		return val;
+	}
+
+	private static int JavaHash(string s)
+	{
+		int num = 0;
+		for (int i = 0; i < s.Length; i++)
+		{
+			num = 31 * num + s[i];
+		}
+		return num;
+	}
+
+	public static Border Avatar(string initial, double size = 48.0, Brush bg = null)
+	{
+		//IL_0017: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001d: Expected O, but got Unknown
+		//IL_0035: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0076: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007c: Expected O, but got Unknown
+		//IL_0066: Unknown result type (might be due to invalid IL or missing references)
+		//IL_006b: Unknown result type (might be due to invalid IL or missing references)
+		string text = ((!string.IsNullOrEmpty(initial)) ? initial : "?");
+		Border val = new Border();
+		((FrameworkElement)val).Width = size;
+		((FrameworkElement)val).Height = size;
+		val.CornerRadius = new CornerRadius(0.0);
+		val.Background = (Brush)(((object)bg) ?? ((object)new SolidColorBrush(Palette[(JavaHash(text) & 0x7FFFFFFF) % Palette.Length])));
+		TextBlock val2 = new TextBlock();
+		val2.Text = text;
+		val2.FontSize = size * 0.36;
+		val2.Foreground = Theme.Text;
+		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
+		val.Child = (UIElement)(object)val2;
+		return val;
+	}
+
+	public static Button Row(UIElement content, Action onClick)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_002f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0043: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0080: Unknown result type (might be due to invalid IL or missing references)
+		//IL_009f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a9: Expected O, but got Unknown
+		Button val = new Button();
+		((ContentControl)val).Content = content;
+		((Control)val).Background = Theme.Transparent;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((Control)val).Padding = new Thickness(0.0);
+		((Control)val).HorizontalContentAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 0.0, 0.0, 1.0);
+		Button val2 = val;
+		if (onClick != null)
+		{
+			((ButtonBase)val2).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val2;
+	}
+
+	public static Border Card(Brush bg = null, double radius = 14.0)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_001b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0079: Unknown result type (might be due to invalid IL or missing references)
+		Border val = new Border();
+		val.Background = bg ?? Theme.Card;
+		val.CornerRadius = new CornerRadius(radius);
+		val.Padding = new Thickness(14.0, 12.0, 14.0, 12.0);
+		((FrameworkElement)val).Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
+		return val;
+	}
+
+	public static TextBox Input(string placeholder, bool password = false)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0049: Unknown result type (might be due to invalid IL or missing references)
+		TextBox val = new TextBox();
+		((FrameworkElement)val).Height = 64.0;
+		((Control)val).FontSize = 20.0;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+		return val;
+	}
+
+	public static PasswordBox Secret()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0049: Unknown result type (might be due to invalid IL or missing references)
+		PasswordBox val = new PasswordBox();
+		((FrameworkElement)val).Height = 64.0;
+		((Control)val).FontSize = 20.0;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+		return val;
+	}
+
+	public static Button Primary(string text, Action onClick, double height = 68.0)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00af: Expected O, but got Unknown
+		Button val = new Button();
+		((ContentControl)val).Content = text;
+		((FrameworkElement)val).Height = height;
+		((Control)val).FontSize = 20.0;
+		((Control)val).Background = Theme.Accent;
+		((Control)val).Foreground = Theme.Text;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val).Margin = new Thickness(0.0, 14.0, 0.0, 0.0);
+		((Control)val).HorizontalContentAlignment = (HorizontalAlignment)1;
+		Button val2 = val;
+		if (onClick != null)
+		{
+			((ButtonBase)val2).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val2;
+	}
+
+	public static Button Ghost(string text, Action onClick, double height = 56.0)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_009e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a8: Expected O, but got Unknown
+		Button val = new Button();
+		((ContentControl)val).Content = text;
+		// 关键：WP8.1 的 Button 默认 MinWidth=109、Padding=(6,6,6,6)。
+		// 只设 Width=56 会被 MinWidth 撑到 109 —— 聊天页顶栏的「←」返回键
+		// 就是这样被挤到列中间、看起来「没有渲染」，其实点得到。
+		((FrameworkElement)val).MinWidth = 0.0;
+		((Control)val).Padding = new Thickness(0.0);
+		((FrameworkElement)val).Height = height;
+		((Control)val).FontSize = 15.0;
+		((Control)val).Background = Theme.Transparent;
+		((Control)val).Foreground = Theme.Accent;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+		Button val2 = val;
+		if (onClick != null)
+		{
+			((ButtonBase)val2).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val2;
+	}
+
+	public static Grid Scaffold(string overline, string title, out ScrollViewer scroll, out StackPanel body, FrameworkElement bottom = null)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_000c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0012: Expected O, but got Unknown
+		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0029: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002f: Expected O, but got Unknown
+		//IL_003a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0050: Expected O, but got Unknown
+		//IL_0075: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0081: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0087: Expected O, but got Unknown
+		//IL_00a7: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ae: Expected O, but got Unknown
+		//IL_0104: Unknown result type (might be due to invalid IL or missing references)
+		//IL_014b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0152: Expected O, but got Unknown
+		//IL_0198: Unknown result type (might be due to invalid IL or missing references)
+		//IL_019f: Expected O, but got Unknown
+		//IL_01e9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0216: Unknown result type (might be due to invalid IL or missing references)
+		//IL_021c: Expected O, but got Unknown
+		//IL_0241: Unknown result type (might be due to invalid IL or missing references)
+		//IL_024e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0255: Expected O, but got Unknown
+		//IL_0122: Unknown result type (might be due to invalid IL or missing references)
+		//IL_012c: Expected O, but got Unknown
+		Grid val = new Grid();
+		RowDefinitionCollection rowDefinitions = val.RowDefinitions;
+		RowDefinition val2 = new RowDefinition();
+		val2.Height = GridLength.Auto;
+		rowDefinitions.Add(val2);
+		RowDefinitionCollection rowDefinitions2 = val.RowDefinitions;
+		val2 = new RowDefinition();
+		val2.Height = new GridLength(1.0, (GridUnitType)2);
+		rowDefinitions2.Add(val2);
+		StackPanel val3 = new StackPanel();
+		((FrameworkElement)val3).Margin = new Thickness(12.0, 32.0, 12.0, 0.0);
+		StackPanel val4 = val3;
+		val3 = new StackPanel();
+		val3.Orientation = (Orientation)1;
+		((FrameworkElement)val3).Height = 58.0;
+		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
+		StackPanel val5 = val3;
+		TextBlock val6 = new TextBlock();
+		val6.Text = "←";
+		val6.FontSize = 30.0;
+		val6.Foreground = Theme.Text;
+		((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
+		((FrameworkElement)val6).Margin = new Thickness(12.0, 0.0, 14.0, 0.0);
+		TextBlock val7 = val6;
+		((UIElement)val7).PointerReleased += (PointerEventHandler)delegate
+		{
+			Nav.Back();
+		};
+		((Panel)val5).Children.Add((UIElement)(object)val7);
+		UIElementCollection children = ((Panel)val5).Children;
+		val6 = new TextBlock();
+		val6.Text = overline;
+		val6.FontSize = 17.0;
+		val6.Foreground = Theme.Text;
+		((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
+		children.Add((UIElement)(object)val6);
+		((Panel)val4).Children.Add((UIElement)(object)val5);
+		UIElementCollection children2 = ((Panel)val4).Children;
+		val6 = new TextBlock();
+		val6.Text = title;
+		val6.FontSize = 69.0;
+		val6.Foreground = Theme.Text;
+		((FrameworkElement)val6).Margin = new Thickness(22.0, 0.0, 0.0, 20.0);
+		val6.TextWrapping = (TextWrapping)2;
+		children2.Add((UIElement)(object)val6);
+		Grid.SetRow((FrameworkElement)(object)val4, 0);
+		((Panel)val).Children.Add((UIElement)(object)val4);
+		val3 = new StackPanel();
+		((FrameworkElement)val3).Margin = new Thickness(18.0, 0.0, 18.0, 12.0);
+		body = val3;
+		ScrollViewer val8 = new ScrollViewer();
+		((ContentControl)val8).Content = body;
+		val8.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		((Control)val8).Background = Theme.Bg;
+		scroll = val8;
+		Grid.SetRow((FrameworkElement)(object)scroll, 1);
+		((Panel)val).Children.Add((UIElement)(object)scroll);
+		if (bottom != null)
+		{
+			Grid.SetRow(bottom, 2);
+			((Panel)val).Children.Add((UIElement)(object)bottom);
+		}
+		return val;
+	}
+
+	public static void ShowMenu(string[] items, Action<int> onSelect, int disabledIndex = -1)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_001c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0021: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002b: Expected O, but got Unknown
+		//IL_002d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0034: Expected O, but got Unknown
+		//IL_0066: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0083: Expected O, but got Unknown
+		//IL_00ca: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d1: Expected O, but got Unknown
+		//IL_01a1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01ab: Expected O, but got Unknown
+		//IL_012f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0156: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0160: Expected O, but got Unknown
+		Grid val = new Grid();
+		((Panel)val).Background = (Brush)new SolidColorBrush(Color.FromArgb((byte)160, (byte)0, (byte)0, (byte)0));
+		Grid val2 = val;
+		StackPanel val3 = new StackPanel();
+		((Panel)val3).Background = Theme.Card;
+		((FrameworkElement)val3).Margin = new Thickness(64.0, 0.0, 64.0, 0.0);
+		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
+		StackPanel val4 = val3;
+		Popup val5 = new Popup();
+		val5.Child = (UIElement)(object)val2;
+		Popup popup = val5;
+		((Panel)val2).Children.Add((UIElement)(object)val4);
+		for (int i = 0; i < items.Length; i++)
+		{
+			int idx = i;
+			bool flag = idx == disabledIndex;
+			TextBlock val6 = new TextBlock();
+			val6.Text = items[i];
+			val6.FontSize = 25.0;
+			val6.Foreground = ((!flag) ? Theme.Text : Theme.Dim);
+			((FrameworkElement)val6).Margin = new Thickness(24.0, 18.0, 24.0, 18.0);
+			val6.TextWrapping = (TextWrapping)2;
+			TextBlock val7 = val6;
+			if (!flag)
+			{
+				((UIElement)val7).PointerReleased += (PointerEventHandler)delegate
+				{
+					popup.IsOpen = false;
+					if (onSelect != null)
+					{
+						onSelect(idx);
+					}
+				};
+			}
+			((Panel)val4).Children.Add((UIElement)(object)val7);
+			if (i < items.Length - 1)
+			{
+				((Panel)val4).Children.Add((UIElement)(object)Hairline());
+			}
+		}
+		((UIElement)val2).PointerReleased += (PointerEventHandler)delegate
+		{
+			popup.IsOpen = false;
+		};
+		popup.IsOpen = true;
+	}
+
+	public static Button HoldRow(UIElement content, Action onTap, Action onHold)
+	{
+		//IL_0015: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001b: Expected O, but got Unknown
+		//IL_0037: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0071: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0077: Expected O, but got Unknown
+		//IL_00ba: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00bf: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c9: Expected O, but got Unknown
+		//IL_0151: Unknown result type (might be due to invalid IL or missing references)
+		//IL_015b: Expected O, but got Unknown
+		Button val = new Button();
+		((ContentControl)val).Content = content;
+		((Control)val).Background = Theme.Transparent;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((Control)val).Padding = new Thickness(0.0);
+		((Control)val).HorizontalContentAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
+		Button b = val;
+		bool held = false;
+		DispatcherQueueTimer val2 = DispatcherQueue.GetForCurrentThread().CreateTimer();
+		val2.Interval = TimeSpan.FromMilliseconds(550.0);
+		DispatcherQueueTimer timer = val2;
+		timer.Tick += delegate
+		{
+			timer.Stop();
+			held = true;
+			if (onHold != null)
+			{
+				onHold();
+			}
+		};
+		SolidColorBrush pressTint = new SolidColorBrush(Color.FromArgb((byte)18, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+		Action down = delegate
+		{
+			((Control)b).Background = (Brush)(object)pressTint;
+		};
+		Action up = delegate
+		{
+			((Control)b).Background = Theme.Transparent;
+		};
+		((UIElement)b).AddHandler(UIElement.ManipulationStartedEvent, (Delegate)(EventHandler<ManipulationStartedRoutedEventArgs>)delegate
+		{
+			held = false;
+			down();
+			timer.Start();
+		}, true);
+		((UIElement)b).AddHandler(UIElement.ManipulationCompletedEvent, (Delegate)(EventHandler<ManipulationCompletedRoutedEventArgs>)delegate
+		{
+			up();
+			timer.Stop();
+		}, true);
+		((UIElement)b).AddHandler(UIElement.ManipulationDeltaEvent, (Delegate)(EventHandler<ManipulationDeltaRoutedEventArgs>)delegate
+		{
+			up();
+			timer.Stop();
+		}, true);
+		((ButtonBase)b).Click += (RoutedEventHandler)delegate
+		{
+			up();
+			timer.Stop();
+			if (held)
+			{
+				held = false;
+			}
+			else if (onTap != null)
+			{
+				onTap();
+			}
+		};
+		return b;
+	}
+
+	public static void PopIn(UIElement el)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_002d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0033: Expected O, but got Unknown
+		//IL_0033: Unknown result type (might be due to invalid IL or missing references)
+		//IL_003a: Expected O, but got Unknown
+		//IL_0074: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0094: Unknown result type (might be due to invalid IL or missing references)
+		//IL_009e: Expected O, but got Unknown
+		//IL_009e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a5: Expected O, but got Unknown
+		//IL_00df: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0102: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010c: Expected O, but got Unknown
+		TranslateTransform val = new TranslateTransform();
+		val.Y = 13.0;
+		TranslateTransform val3 = (TranslateTransform)(object)(el.RenderTransform = (Transform)(object)val);
+		el.Opacity = 0.0;
+		Storyboard val4 = new Storyboard();
+		DoubleAnimation val5 = new DoubleAnimation();
+		val5.From = 0.0;
+		val5.To = 1.0;
+		((Timeline)val5).Duration = new Duration(TimeSpan.FromMilliseconds(220.0));
+		DoubleAnimation val6 = val5;
+		Storyboard.SetTarget((Timeline)(object)val6, (DependencyObject)(object)el);
+		Storyboard.SetTargetProperty((Timeline)(object)val6, "Opacity");
+		val5 = new DoubleAnimation();
+		val5.From = 13.0;
+		val5.To = 0.0;
+		((Timeline)val5).Duration = new Duration(TimeSpan.FromMilliseconds(220.0));
+		DoubleAnimation val7 = val5;
+		Storyboard.SetTarget((Timeline)(object)val7, (DependencyObject)(object)val3);
+		Storyboard.SetTargetProperty((Timeline)(object)val7, "Y");
+		val4.Children.Add((Timeline)(object)val6);
+		val4.Children.Add((Timeline)(object)val7);
+		val4.Begin();
+	}
+
+	public static Border Hairline()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0027: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0036: Expected O, but got Unknown
+		Border val = new Border();
+		((FrameworkElement)val).Height = 1.0;
+		val.Background = (Brush)new SolidColorBrush(Color.FromArgb((byte)31, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
+		return val;
+	}
+
+	public static UIElement SkeletonRow()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_002b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_003d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0043: Expected O, but got Unknown
+		//IL_004d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0063: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0069: Expected O, but got Unknown
+		//IL_0074: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008b: Expected O, but got Unknown
+		//IL_00cd: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d4: Expected O, but got Unknown
+		//IL_00fa: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0116: Expected O, but got Unknown
+		//IL_0158: Unknown result type (might be due to invalid IL or missing references)
+		//IL_015f: Expected O, but got Unknown
+		//IL_01b9: Unknown result type (might be due to invalid IL or missing references)
+		Grid val = new Grid();
+		((FrameworkElement)val).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
+		Grid val2 = val;
+		ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+		ColumnDefinition val3 = new ColumnDefinition();
+		val3.Width = new GridLength(61.0);
+		columnDefinitions.Add(val3);
+		ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+		val3 = new ColumnDefinition();
+		val3.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions2.Add(val3);
+		Border val4 = new Border();
+		((FrameworkElement)val4).Width = 61.0;
+		((FrameworkElement)val4).Height = 61.0;
+		val4.Background = Theme.Card;
+		Border val5 = val4;
+		Grid.SetColumn((FrameworkElement)(object)val5, 0);
+		((Panel)val2).Children.Add((UIElement)(object)val5);
+		StackPanel val6 = new StackPanel();
+		((FrameworkElement)val6).Margin = new Thickness(17.0, 8.0, 0.0, 0.0);
+		StackPanel val7 = val6;
+		UIElementCollection children = ((Panel)val7).Children;
+		val4 = new Border();
+		((FrameworkElement)val4).Height = 20.0;
+		((FrameworkElement)val4).Width = 180.0;
+		val4.Background = Theme.Card;
+		((FrameworkElement)val4).HorizontalAlignment = (HorizontalAlignment)0;
+		children.Add((UIElement)(object)val4);
+		UIElementCollection children2 = ((Panel)val7).Children;
+		val4 = new Border();
+		((FrameworkElement)val4).Height = 14.0;
+		((FrameworkElement)val4).Width = 240.0;
+		val4.Background = Theme.Card;
+		((FrameworkElement)val4).HorizontalAlignment = (HorizontalAlignment)0;
+		((FrameworkElement)val4).Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
+		children2.Add((UIElement)(object)val4);
+		Grid.SetColumn((FrameworkElement)(object)val7, 1);
+		((Panel)val2).Children.Add((UIElement)(object)val7);
+		return (UIElement)(object)val2;
+	}
+
+	public static TextBlock Status(StackPanel body)
+	{
+		TextBlock val = Label("", 12.0, Theme.Dim, 8.0);
+		((Panel)body).Children.Add((UIElement)(object)val);
+		return val;
+	}
+
+	public static TextBlock SectionTitle(StackPanel body, string text)
+	{
+		((Panel)body).Children.Add((UIElement)(object)Hairline());
+		TextBlock val = Label(text, 13.0, Theme.Dim, 14.0);
+		((Panel)body).Children.Add((UIElement)(object)val);
+		return val;
+	}
+}
+public class MField
+{
+	public readonly Grid Root = new Grid();
+
+	public TextBox Text;
+
+	public PasswordBox Pass;
+
+	private readonly Border _border;
+
+	private readonly TextBlock _ph;
+
+	public string Value => (Pass != null) ? Pass.Password : ((Text == null) ? "" : Text.Text);
+
+	public MField(string placeholder, bool secret)
+	{
+		//IL_0001: Unknown result type (might be due to invalid IL or missing references)
+		//IL_000b: Expected O, but got Unknown
+		//IL_0012: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0018: Expected O, but got Unknown
+		//IL_002d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0067: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0077: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007d: Expected O, but got Unknown
+		//IL_0106: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010c: Expected O, but got Unknown
+		//IL_0130: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0167: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0171: Expected O, but got Unknown
+		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008a: Expected O, but got Unknown
+		//IL_00ae: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ef: Expected O, but got Unknown
+		//IL_0183: Unknown result type (might be due to invalid IL or missing references)
+		//IL_018a: Expected O, but got Unknown
+		//IL_0222: Unknown result type (might be due to invalid IL or missing references)
+		Border val = new Border();
+		val.BorderBrush = Theme.Dim;
+		val.BorderThickness = new Thickness(2.0);
+		val.Background = Theme.Bg;
+		val.Padding = new Thickness(19.0, 14.0, 19.0, 14.0);
+		_border = val;
+		Grid val2 = new Grid();
+		if (secret)
+		{
+			PasswordBox val3 = new PasswordBox();
+			((Control)val3).FontSize = 25.0;
+			((Control)val3).Background = Theme.Transparent;
+			((Control)val3).BorderThickness = new Thickness(0.0);
+			((Control)val3).Foreground = Theme.Text;
+			((FrameworkElement)val3).Height = 44.0;
+			Pass = val3;
+			Pass.PasswordChanged += (RoutedEventHandler)delegate
+			{
+				Sync();
+			};
+			((Panel)val2).Children.Add((UIElement)(object)Pass);
+		}
+		else
+		{
+			TextBox val4 = new TextBox();
+			((Control)val4).FontSize = 25.0;
+			((Control)val4).Background = Theme.Transparent;
+			((Control)val4).BorderThickness = new Thickness(0.0);
+			((Control)val4).Foreground = Theme.Text;
+			((FrameworkElement)val4).Height = 44.0;
+			Text = val4;
+			Text.TextChanged += (TextChangedEventHandler)delegate
+			{
+				Sync();
+			};
+			((Panel)val2).Children.Add((UIElement)(object)Text);
+		}
+		TextBlock val5 = new TextBlock();
+		val5.Text = placeholder;
+		val5.FontSize = 25.0;
+		val5.Foreground = Theme.Dim;
+		((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+		((UIElement)val5).IsHitTestVisible = false;
+		_ph = val5;
+		((Panel)val2).Children.Add((UIElement)(object)_ph);
+		_border.Child = (UIElement)(object)val2;
+		((Panel)Root).Children.Add((UIElement)(object)_border);
+		((FrameworkElement)Root).Margin = new Thickness(0.0, 0.0, 0.0, 16.0);
+	}
+
+	private void Sync()
+	{
+		// flag = 输入为空。占位符应该在「空」的时候显示、有内容时隐藏。
+		// 原代码写成了 (!flag)，正好反过来：一输入文字占位符反而冒出来盖在上面。
+		bool flag = ((Pass == null) ? string.IsNullOrEmpty(Text.Text) : (Pass.Password.Length == 0));
+		((UIElement)_ph).Visibility = flag ? Visibility.Visible : Visibility.Collapsed;
+	}
+
+	public void Clear()
+	{
+		if (Pass != null)
+		{
+			Pass.Password = "";
+		}
+		else if (Text != null)
+		{
+			Text.Text = "";
+		}
+		Sync();
+	}
+}
+public class LoginPage : Page
+{
+	private readonly StackPanel _root;
+
+	private readonly TextBlock _status;
+
+	public LoginPage()
+	{
+		//IL_0001: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0007: Expected O, but got Unknown
+		//IL_002c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0058: Unknown result type (might be due to invalid IL or missing references)
+		//IL_005e: Expected O, but got Unknown
+		//IL_008a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0090: Expected O, but got Unknown
+		//IL_00cf: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00fc: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0102: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(12.0, 62.0, 12.0, 0.0);
+		_root = val;
+		((Control)this).Background = Theme.Bg;
+		UIElementCollection children = ((Panel)_root).Children;
+		TextBlock val2 = new TextBlock();
+		val2.Text = "SChat";
+		val2.FontSize = 17.0;
+		val2.Foreground = Theme.Text;
+		children.Add((UIElement)(object)val2);
+		val2 = new TextBlock();
+		val2.FontSize = 17.0;
+		val2.Foreground = Theme.Danger;
+		((FrameworkElement)val2).Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
+		val2.TextWrapping = (TextWrapping)2;
+		_status = val2;
+		((Panel)_root).Children.Add((UIElement)(object)_status);
+		ScrollViewer val3 = new ScrollViewer();
+		((ContentControl)val3).Content = _root;
+		val3.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		ScrollViewer content = val3;
+		((UserControl)this).Content = (UIElement)(object)content;
+		ShowLogin();
+	}
+
+	private void Clear()
+	{
+		while (((Panel)_root).Children.Count > 2)
+		{
+			((Panel)_root).Children.RemoveAt(2);
+		}
+	}
+
+	private void Head(string title, string subtitle)
+	{
+		//IL_000c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0012: Expected O, but got Unknown
+		//IL_0058: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0074: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007a: Expected O, but got Unknown
+		//IL_00c0: Unknown result type (might be due to invalid IL or missing references)
+		UIElementCollection children = ((Panel)_root).Children;
+		TextBlock val = new TextBlock();
+		val.Text = title;
+		val.FontSize = 69.0;
+		val.Foreground = Theme.Text;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 2.0, 0.0, 6.0);
+		children.Insert(1, (UIElement)(object)val);
+		UIElementCollection children2 = ((Panel)_root).Children;
+		val = new TextBlock();
+		val.Text = subtitle;
+		val.FontSize = 20.0;
+		val.Foreground = Theme.Dim;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 0.0, 0.0, 34.0);
+		val.TextWrapping = (TextWrapping)2;
+		children2.Insert(2, (UIElement)(object)val);
+	}
+
+	private void DropHead()
+	{
+		while (((Panel)_root).Children.Count > 2)
+		{
+			((Panel)_root).Children.RemoveAt(2);
+		}
+	}
+
+	private Button BigButton(string text, Action onClick)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0058: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ad: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b7: Expected O, but got Unknown
+		Button val = new Button();
+		((ContentControl)val).Content = text;
+		((FrameworkElement)val).Height = 72.0;
+		((Control)val).FontSize = 25.0;
+		((Control)val).Background = Theme.Accent;
+		((Control)val).Foreground = Theme.Text;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((Control)val).HorizontalContentAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 32.0, 0.0, 0.0);
+		Button val2 = val;
+		if (onClick != null)
+		{
+			((ButtonBase)val2).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val2;
+	}
+
+	private UIElement InlineLinks(params string[][] items)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0032: Unknown result type (might be due to invalid IL or missing references)
+		//IL_009d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a4: Expected O, but got Unknown
+		//IL_00e3: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ea: Expected O, but got Unknown
+		//IL_010a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_011f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0146: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0150: Expected O, but got Unknown
+		//IL_0156: Unknown result type (might be due to invalid IL or missing references)
+		//IL_015d: Expected O, but got Unknown
+		//IL_005f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0066: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		val.Orientation = (Orientation)1;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+		StackPanel val2 = val;
+		for (int i = 0; i < items.Length; i++)
+		{
+			TextBlock val3;
+			if (i > 0)
+			{
+				UIElementCollection children = ((Panel)val2).Children;
+				val3 = new TextBlock();
+				val3.Text = " · ";
+				val3.FontSize = 20.0;
+				val3.Foreground = Theme.Dim;
+				((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
+				children.Add((UIElement)(object)val3);
+			}
+			val3 = new TextBlock();
+			val3.Text = items[i][1];
+			val3.FontSize = 20.0;
+			val3.Foreground = Theme.Accent;
+			((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
+			TextBlock content = val3;
+			string action = items[i][0];
+			Button val4 = new Button();
+			((ContentControl)val4).Content = content;
+			((Control)val4).Background = Theme.Transparent;
+			((Control)val4).BorderThickness = new Thickness(0.0);
+			((Control)val4).Padding = new Thickness(0.0);
+			((FrameworkElement)val4).MinWidth = 0.0;
+			Button val5 = val4;
+			((ButtonBase)val5).Click += (RoutedEventHandler)delegate
+			{
+				if (action == "register")
+				{
+					ShowRegister();
+				}
+				else if (action == "forgot")
+				{
+					ShowForgot();
+				}
+				else
+				{
+					ShowLogin();
+				}
+			};
+			UIElementCollection children2 = ((Panel)val2).Children;
+			val3 = new TextBlock();
+			val3.Text = items[i][1] + "";
+			val3.FontSize = 20.0;
+			val3.Foreground = Theme.Accent;
+			children2.Add((UIElement)(object)val3);
+			((Panel)val2).Children.Remove((UIElement)(object)val5);
+		}
+		return (UIElement)(object)val2;
+	}
+
+	private TextBlock Link(string text, Action onClick)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004f: Expected O, but got Unknown
+		TextBlock val = new TextBlock();
+		val.Text = text;
+		val.FontSize = 20.0;
+		val.Foreground = Theme.Accent;
+		((FrameworkElement)val).VerticalAlignment = (VerticalAlignment)1;
+		TextBlock val2 = val;
+		((UIElement)val2).PointerReleased += (PointerEventHandler)delegate
+		{
+			onClick();
+		};
+		return val2;
+	}
+
+	private void ShowLoginWithNotice(string notice)
+	{
+		ShowLogin();
+		_status.Foreground = Theme.Success;
+		_status.Text = notice;
+	}
+
+	private void ShowLogin()
+	{
+		//IL_00b2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b8: Expected O, but got Unknown
+		//IL_00e4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00fc: Expected O, but got Unknown
+		//IL_014f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0155: Expected O, but got Unknown
+		Clear();
+		_status.Text = "";
+		Head("登录", "用 H+ 论坛的账号登录。");
+		MField acc = new MField("用户名或邮箱", secret: false);
+		MField pwd = new MField("密码", secret: true);
+		((Panel)_root).Children.Add((UIElement)(object)acc.Root);
+		((Panel)_root).Children.Add((UIElement)(object)pwd.Root);
+		((Panel)_root).Children.Add((UIElement)(object)BigButton("登录", delegate
+		{
+			string text = acc.Value.Trim();
+			string value = pwd.Value;
+			if (text.Length == 0 || value.Length == 0)
+			{
+				_status.Text = "账号和密码不能为空";
+			}
+			else
+			{
+				_status.Text = "";
+				_status.Foreground = Theme.Dim;
+				_status.Text = "登录中…";
+				Api.Login(text, value, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Text = "";
+						// 登录成功后清空导航历史：否则按返回会退回登录页
+						Nav.Reset();
+						Nav.To((Page)(object)new ChatListPage());
+					});
+				}, delegate(string err)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Foreground = Theme.Danger;
+						_status.Text = err;
+					});
+				});
+			}
+		}));
+		StackPanel val = new StackPanel();
+		val.Orientation = (Orientation)1;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+		StackPanel val2 = val;
+		UIElementCollection children = ((Panel)val2).Children;
+		TextBlock val3 = new TextBlock();
+		val3.Text = "还没有账号？ ";
+		val3.FontSize = 20.0;
+		val3.Foreground = Theme.Dim;
+		children.Add((UIElement)(object)val3);
+		((Panel)val2).Children.Add((UIElement)(object)Link("注册", ShowRegister));
+		UIElementCollection children2 = ((Panel)val2).Children;
+		val3 = new TextBlock();
+		val3.Text = " · ";
+		val3.FontSize = 20.0;
+		val3.Foreground = Theme.Dim;
+		children2.Add((UIElement)(object)val3);
+		((Panel)val2).Children.Add((UIElement)(object)Link("忘记密码", ShowForgot));
+		((Panel)_root).Children.Add((UIElement)(object)val2);
+	}
+
+	private void ShowRegister()
+	{
+		//IL_00be: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c4: Expected O, but got Unknown
+		//IL_00ca: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d0: Expected O, but got Unknown
+		//IL_00db: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f7: Expected O, but got Unknown
+		//IL_00f8: Unknown result type (might be due to invalid IL or missing references)
+		//IL_012f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0136: Expected O, but got Unknown
+		//IL_018c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01a1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01ab: Expected O, but got Unknown
+		//IL_022c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0233: Expected O, but got Unknown
+		//IL_0261: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0276: Unknown result type (might be due to invalid IL or missing references)
+		//IL_027d: Expected O, but got Unknown
+		Clear();
+		_status.Text = "";
+		Head("注册", "注册一个 H+ 论坛账号。");
+		MField u = new MField("用户名", secret: false);
+		MField e = new MField("邮箱", secret: false);
+		MField c = new MField("6 位验证码", secret: false);
+		MField p = new MField("密码（至少 6 位）", secret: true);
+		MField p2 = new MField("确认密码", secret: true);
+		((Panel)_root).Children.Add((UIElement)(object)u.Root);
+		((Panel)_root).Children.Add((UIElement)(object)e.Root);
+		Grid val = new Grid();
+		ColumnDefinitionCollection columnDefinitions = val.ColumnDefinitions;
+		ColumnDefinition val2 = new ColumnDefinition();
+		val2.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions.Add(val2);
+		ColumnDefinitionCollection columnDefinitions2 = val.ColumnDefinitions;
+		val2 = new ColumnDefinition();
+		val2.Width = GridLength.Auto;
+		columnDefinitions2.Add(val2);
+		Grid.SetColumn((FrameworkElement)(object)c.Root, 0);
+		((Panel)val).Children.Add((UIElement)(object)c.Root);
+		TextBlock val3 = new TextBlock();
+		val3.Text = "发送验证码";
+		val3.FontSize = 20.0;
+		val3.Foreground = Theme.Accent;
+		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
+		((FrameworkElement)val3).Margin = new Thickness(14.0, 0.0, 0.0, 16.0);
+		TextBlock val4 = val3;
+		((UIElement)val4).PointerReleased += (PointerEventHandler)delegate
+		{
+			string text2 = e.Value.Trim();
+			if (text2.Length == 0)
+			{
+				_status.Text = "先填邮箱";
+			}
+			else
+			{
+				_status.Text = "发送中…";
+				Api.AuthPost("sendCode", new Dictionary<string, object> { { "email", text2 } }, delegate(string body)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						Dictionary<string, object> d2 = Json.ParseObject(body);
+						string text3 = Json.Str(d2, "dev_code");
+						string text4 = Json.Str(d2, "error");
+						_status.Foreground = ((!(text4 != "")) ? Theme.Dim : Theme.Danger);
+						_status.Text = ((text4 != "") ? text4 : ((!(text3 != "")) ? "已发送，请查邮箱" : ("验证码（开发模式）：" + text3)));
+					});
+				}, delegate(string err2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Foreground = Theme.Danger;
+						_status.Text = "发送失败：" + err2;
+					});
+				});
+			}
+		};
+		Grid.SetColumn((FrameworkElement)(object)val4, 1);
+		((Panel)val).Children.Add((UIElement)(object)val4);
+		((Panel)_root).Children.Add((UIElement)(object)val);
+		((Panel)_root).Children.Add((UIElement)(object)p.Root);
+		((Panel)_root).Children.Add((UIElement)(object)p2.Root);
+		((Panel)_root).Children.Add((UIElement)(object)BigButton("注册并登录", delegate
+		{
+			if (p.Value != p2.Value)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "两次密码不一致";
+			}
+			else if (u.Value.Trim().Length == 0 || p.Value.Length < 6)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "用户名必填，密码至少 6 位";
+			}
+			else
+			{
+				_status.Text = "注册中…";
+				Api.AuthPost("register", new Dictionary<string, object>
+				{
+					{
+						"username",
+						u.Value.Trim()
+					},
+					{
+						"email",
+						e.Value.Trim()
+					},
+					{ "password", p.Value },
+					{
+						"code",
+						c.Value.Trim()
+					}
+				}, delegate(string body)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						Dictionary<string, object> d = Json.ParseObject(body);
+						string text = Json.Str(d, "error");
+						if (text != "")
+						{
+							_status.Foreground = Theme.Danger;
+							_status.Text = text;
+						}
+						else
+						{
+							ShowLogin();
+						}
+					});
+				}, delegate(string err2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Foreground = Theme.Danger;
+						_status.Text = err2;
+					});
+				});
+			}
+		}));
+		StackPanel val5 = new StackPanel();
+		val5.Orientation = (Orientation)1;
+		((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+		StackPanel val6 = val5;
+		UIElementCollection children = ((Panel)val6).Children;
+		val3 = new TextBlock();
+		val3.Text = "已有账号？ ";
+		val3.FontSize = 20.0;
+		val3.Foreground = Theme.Dim;
+		children.Add((UIElement)(object)val3);
+		((Panel)val6).Children.Add((UIElement)(object)Link("登录", ShowLogin));
+		((Panel)_root).Children.Add((UIElement)(object)val6);
+	}
+
+	private void ShowForgot()
+	{
+		//IL_0092: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0098: Expected O, but got Unknown
+		//IL_009e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a4: Expected O, but got Unknown
+		//IL_00af: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00cb: Expected O, but got Unknown
+		//IL_00cc: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0103: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010a: Expected O, but got Unknown
+		//IL_0160: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0175: Unknown result type (might be due to invalid IL or missing references)
+		//IL_017f: Expected O, but got Unknown
+		//IL_0200: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0207: Expected O, but got Unknown
+		//IL_0235: Unknown result type (might be due to invalid IL or missing references)
+		//IL_024a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0251: Expected O, but got Unknown
+		Clear();
+		_status.Text = "";
+		Head("找回密码", "填注册时用的邮箱，我们会发一个 6 位验证码过去。");
+		MField e = new MField("邮箱", secret: false);
+		MField c = new MField("6 位验证码", secret: false);
+		MField p = new MField("新密码（至少 6 位）", secret: true);
+		MField p2 = new MField("再输一次新密码", secret: true);
+		((Panel)_root).Children.Add((UIElement)(object)e.Root);
+		Grid val = new Grid();
+		ColumnDefinitionCollection columnDefinitions = val.ColumnDefinitions;
+		ColumnDefinition val2 = new ColumnDefinition();
+		val2.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions.Add(val2);
+		ColumnDefinitionCollection columnDefinitions2 = val.ColumnDefinitions;
+		val2 = new ColumnDefinition();
+		val2.Width = GridLength.Auto;
+		columnDefinitions2.Add(val2);
+		Grid.SetColumn((FrameworkElement)(object)c.Root, 0);
+		((Panel)val).Children.Add((UIElement)(object)c.Root);
+		TextBlock val3 = new TextBlock();
+		val3.Text = "发送验证码";
+		val3.FontSize = 20.0;
+		val3.Foreground = Theme.Accent;
+		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
+		((FrameworkElement)val3).Margin = new Thickness(14.0, 0.0, 0.0, 16.0);
+		TextBlock val4 = val3;
+		((UIElement)val4).PointerReleased += (PointerEventHandler)delegate
+		{
+			string text3 = e.Value.Trim();
+			if (text3.Length == 0 || text3.IndexOf('@') < 0)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "请先填写有效邮箱";
+			}
+			else
+			{
+				_status.Text = "发送中…";
+				Api.AuthPost("forgot", new Dictionary<string, object> { { "email", text3 } }, delegate(string body)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						Dictionary<string, object> d2 = Json.ParseObject(body);
+						string text4 = Json.Str(d2, "dev_code");
+						string text5 = Json.Str(d2, "error");
+						_status.Foreground = ((!(text5 != "")) ? Theme.Dim : Theme.Danger);
+						_status.Text = ((text5 != "") ? text5 : ((!(text4 != "")) ? "验证码已发送，10 分钟内有效" : ("开发服务器验证码：" + text4)));
+					});
+				}, delegate(string err2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Foreground = Theme.Danger;
+						_status.Text = "发送失败：" + err2;
+					});
+				});
+			}
+		};
+		Grid.SetColumn((FrameworkElement)(object)val4, 1);
+		((Panel)val).Children.Add((UIElement)(object)val4);
+		((Panel)_root).Children.Add((UIElement)(object)val);
+		((Panel)_root).Children.Add((UIElement)(object)p.Root);
+		((Panel)_root).Children.Add((UIElement)(object)p2.Root);
+		((Panel)_root).Children.Add((UIElement)(object)BigButton("重置密码", delegate
+		{
+			string text = e.Value.Trim();
+			if (text.Length == 0 || text.IndexOf('@') < 0)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "请填写有效邮箱";
+			}
+			else if (c.Value.Trim().Length != 6)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "验证码是 6 位数字";
+			}
+			else if (p.Value.Length < 6)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "新密码至少 6 位";
+			}
+			else if (p.Value != p2.Value)
+			{
+				_status.Foreground = Theme.Danger;
+				_status.Text = "两次输入的新密码不一致";
+			}
+			else
+			{
+				_status.Text = "提交中…";
+				Api.AuthPost("reset", new Dictionary<string, object>
+				{
+					{ "email", text },
+					{
+						"code",
+						c.Value.Trim()
+					},
+					{ "password", p.Value }
+				}, delegate(string body)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						Dictionary<string, object> d = Json.ParseObject(body);
+						string text2 = Json.Str(d, "error");
+						if (text2 != "")
+						{
+							_status.Foreground = Theme.Danger;
+							_status.Text = text2;
+						}
+						else
+						{
+							_status.Foreground = Theme.Success;
+							_status.Text = "密码已重置，用新密码登录就行。";
+							ShowLoginWithNotice("密码已重置，用新密码登录就行。");
+						}
+					});
+				}, delegate(string err2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Foreground = Theme.Danger;
+						_status.Text = err2;
+					});
+				});
+			}
+		}));
+		StackPanel val5 = new StackPanel();
+		val5.Orientation = (Orientation)1;
+		((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+		StackPanel val6 = val5;
+		UIElementCollection children = ((Panel)val6).Children;
+		val3 = new TextBlock();
+		val3.Text = "想起密码了？ ";
+		val3.FontSize = 20.0;
+		val3.Foreground = Theme.Dim;
+		children.Add((UIElement)(object)val3);
+		((Panel)val6).Children.Add((UIElement)(object)Link("登录", ShowLogin));
+		((Panel)_root).Children.Add((UIElement)(object)val6);
+	}
+}
+public class ChatListPage : Page
+{
+	private readonly Pivot _pivot = new Pivot();
+
+	/// 会话列表缓存：进页面先用它立刻渲染一帧，避免每次都白屏等网络。
+	/// 网络回来后再覆盖。这样「最近」不会再隔几秒才出现。
+	private static List<ChatItem> _chatsCache;
+
+	private readonly StackPanel _chatsBody = new StackPanel();
+
+	private readonly StackPanel _hotBody = new StackPanel();
+
+	private readonly StackPanel _peopleBody = new StackPanel();
+
+	private readonly StackPanel _feedBody = new StackPanel();
+
+	private readonly StackPanel _meBody = new StackPanel();
+
+	private readonly TextBlock _chatsStatus;
+
+	private readonly TextBlock _hotStatus;
+
+	private readonly TextBlock _peopleStatus;
+
+	private readonly TextBlock _feedStatus;
+
+	private readonly TextBlock _meStatus;
+
+	private readonly StackPanel _bannerHost;
+
+	private bool _loaded;
+
+	private readonly TextBlock _recentLeft;
+
+	private readonly TextBlock _recentRight;
+
+	public ChatListPage()
+	{
+		//IL_0001: Unknown result type (might be due to invalid IL or missing references)
+		//IL_000b: Expected O, but got Unknown
+		//IL_000c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0016: Expected O, but got Unknown
+		//IL_0017: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0021: Expected O, but got Unknown
+		//IL_0022: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002c: Expected O, but got Unknown
+		//IL_002d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0037: Expected O, but got Unknown
+		//IL_0038: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0042: Expected O, but got Unknown
+		//IL_0043: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0049: Expected O, but got Unknown
+		//IL_006a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0070: Expected O, but got Unknown
+		//IL_00a1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a7: Expected O, but got Unknown
+		//IL_00cc: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00de: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e4: Expected O, but got Unknown
+		//IL_00e5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00fb: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0101: Expected O, but got Unknown
+		//IL_010c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0122: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0128: Expected O, but got Unknown
+		//IL_0129: Unknown result type (might be due to invalid IL or missing references)
+		//IL_013a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0141: Expected O, but got Unknown
+		//IL_01d9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01e3: Expected O, but got Unknown
+		//IL_027d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0287: Expected O, but got Unknown
+		//IL_02a4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02ab: Expected O, but got Unknown
+		//IL_02bf: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02c6: Expected O, but got Unknown
+		//IL_031b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0322: Expected O, but got Unknown
+		//IL_0377: Unknown result type (might be due to invalid IL or missing references)
+		//IL_037e: Expected O, but got Unknown
+		//IL_03d3: Unknown result type (might be due to invalid IL or missing references)
+		//IL_03da: Expected O, but got Unknown
+		//IL_0435: Unknown result type (might be due to invalid IL or missing references)
+		//IL_043f: Expected O, but got Unknown
+		//IL_044e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0458: Expected O, but got Unknown
+		TextBlock val = new TextBlock();
+		val.FontSize = 17.0;
+		val.Foreground = Theme.Dim;
+		_recentLeft = val;
+		val = new TextBlock();
+		val.FontSize = 17.0;
+		val.Foreground = Theme.Dim;
+		_recentRight = val;
+		((Control)this).Background = Theme.Bg;
+		Grid val2 = new Grid();
+		// 顶部 20 不足以让开系统状态栏（约 32px），Pivot 大标题会被裁掉一截。
+		((FrameworkElement)val2).Margin = new Thickness(0.0, 32.0, 0.0, 0.0);
+		Grid val3 = val2;
+		RowDefinitionCollection rowDefinitions = val3.RowDefinitions;
+		RowDefinition val4 = new RowDefinition();
+		val4.Height = GridLength.Auto;
+		rowDefinitions.Add(val4);
+		RowDefinitionCollection rowDefinitions2 = val3.RowDefinitions;
+		val4 = new RowDefinition();
+		val4.Height = new GridLength(1.0, (GridUnitType)2);
+		rowDefinitions2.Add(val4);
+		RowDefinitionCollection rowDefinitions3 = val3.RowDefinitions;
+		val4 = new RowDefinition();
+		val4.Height = GridLength.Auto;
+		rowDefinitions3.Add(val4);
+		StackPanel val5 = new StackPanel();
+		((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)0;
+		_bannerHost = val5;
+		Grid.SetRow((FrameworkElement)(object)_bannerHost, 0);
+		((Panel)val3).Children.Add((UIElement)(object)_bannerHost);
+		_chatsStatus = Ui.Status(_chatsBody);
+		_hotStatus = Ui.Status(_hotBody);
+		_peopleStatus = Ui.Status(_peopleBody);
+		_feedStatus = Ui.Status(_feedBody);
+		_meStatus = Ui.Status(_meBody);
+		((ItemsControl)_pivot).Items.Add((object)MakeTab("最近", _chatsBody, new ScrollViewer()));
+		((ItemsControl)_pivot).Items.Add((object)MakeTab("公共频道", _hotBody, null));
+		((ItemsControl)_pivot).Items.Add((object)MakeTab("联系人", _peopleBody, null));
+		((ItemsControl)_pivot).Items.Add((object)MakeTab("动态", _feedBody, null));
+		((ItemsControl)_pivot).Items.Add((object)MakeTab("我", _meBody, null));
+		_pivot.SelectionChanged += (SelectionChangedEventHandler)delegate
+		{
+			ReloadCurrent();
+		};
+		Grid.SetRow((FrameworkElement)(object)_pivot, 1);
+		((Panel)val3).Children.Add((UIElement)(object)_pivot);
+		CommandBar val6 = new CommandBar();
+		val6.IsOpen = false;
+		val6.ClosedDisplayMode = AppBarClosedDisplayMode.Minimal;
+		CommandBar val7 = val6;
+		AppBarButton val8 = new AppBarButton();
+			val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-new.png", UriKind.Absolute) };
+			val8.Label = "新消息";
+		AppBarButton val9 = val8;
+		val9.Click += delegate
+		{
+			Nav.To((Page)(object)new NewChatPage());
+		};
+		val7.PrimaryCommands.Add(val9);
+		val8 = new AppBarButton();
+		val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-search.png", UriKind.Absolute) };
+		val8.Label = "搜索";
+		AppBarButton val10 = val8;
+		val10.Click += delegate
+		{
+			Nav.To((Page)(object)new SearchPage());
+		};
+		val7.PrimaryCommands.Add(val10);
+		val8 = new AppBarButton();
+		val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-settings.png", UriKind.Absolute) };
+		val8.Label = "设置";
+		AppBarButton val11 = val8;
+		val11.Click += delegate
+		{
+			Nav.To((Page)(object)new SettingsPage());
+		};
+		val7.PrimaryCommands.Add(val11);
+		val8 = new AppBarButton();
+		val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-me.png", UriKind.Absolute) };
+		val8.Label = "我";
+		AppBarButton val12 = val8;
+		val12.Click += delegate
+		{
+			_pivot.SelectedIndex = 4;
+		};
+		val7.PrimaryCommands.Add(val12);
+		((Page)this).BottomAppBar = val7;
+		((UserControl)this).Content = (UIElement)(object)val3;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			Notify.BannerHost = (Panel)(object)_bannerHost;
+			Notify.OpenConv = 0;
+			Notify.Start();
+			ReloadCurrent();
+			CheckUpdate();
+		};
+		((FrameworkElement)this).Unloaded += (RoutedEventHandler)delegate
+		{
+			Notify.Stop();
+			Notify.BannerHost = null;
+		};
+	}
+
+	private void DoConvAction(string kind, int convId, bool on, string okText)
+	{
+		Api.ActionPost(kind, new Dictionary<string, object>
+		{
+			{ "conv_id", convId },
+			{ "on", on }
+		}, delegate
+		{
+			UwpCompat.UiPost(delegate
+			{
+				ReloadChats();
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_chatsStatus.Text = "操作失败：" + err;
+			});
+		});
+	}
+
+	private static string ShortTime(string s)
+	{
+		if (string.IsNullOrEmpty(s))
+		{
+			return "";
+		}
+		if (s.Length >= 16)
+		{
+			return s.Substring(5, 11);
+		}
+		return s;
+	}
+
+	private static Button AppBarBtn(string glyph, string label, Action onClick)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0029: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002f: Expected O, but got Unknown
+		//IL_0063: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0069: Expected O, but got Unknown
+		//IL_00b6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00cd: Expected O, but got Unknown
+		//IL_00ec: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0101: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0133: Unknown result type (might be due to invalid IL or missing references)
+		//IL_013d: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val).VerticalAlignment = (VerticalAlignment)1;
+		StackPanel val2 = val;
+		UIElementCollection children = ((Panel)val2).Children;
+		TextBlock val3 = new TextBlock();
+		val3.Text = glyph;
+		val3.FontSize = 26.0;
+		val3.Foreground = Theme.Text;
+		((FrameworkElement)val3).HorizontalAlignment = (HorizontalAlignment)1;
+		children.Add((UIElement)(object)val3);
+		UIElementCollection children2 = ((Panel)val2).Children;
+		val3 = new TextBlock();
+		val3.Text = label;
+		val3.FontSize = 13.0;
+		val3.Foreground = Theme.Dim;
+		((FrameworkElement)val3).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val3).Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
+		children2.Add((UIElement)(object)val3);
+		Button val4 = new Button();
+		((ContentControl)val4).Content = val2;
+		((Control)val4).Background = Theme.Transparent;
+		((Control)val4).BorderThickness = new Thickness(0.0);
+		((Control)val4).Padding = new Thickness(0.0);
+		((FrameworkElement)val4).Height = 64.0;
+		Button val5 = val4;
+		if (onClick != null)
+		{
+			((ButtonBase)val5).Click += (RoutedEventHandler)delegate
+			{
+				onClick();
+			};
+		}
+		return val5;
+	}
+
+	private PivotItem MakeTab(string header, StackPanel body, ScrollViewer _)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_0016: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001c: Expected O, but got Unknown
+		ScrollViewer val = new ScrollViewer();
+		((ContentControl)val).Content = body;
+		val.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		// 「最近」的行以头像开头，贴最左是设计上要的；
+		// 其余四个 tab 是纯文字，贴到屏幕最左边会失去视觉平衡，
+		// 所以额外内缩 8（叠加行自身的 12 = 20），比全局 32 窄、比最近宽。
+		if (header != "最近")
+		{
+			((FrameworkElement)body).Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
+		}
+		// WP8.1 Pivot 的默认模板给内容留了「左 24、右 12」的内边距（不对称），
+		// 叠加行自己的 12 之后左边 36、右边 24，看起来就是「整页被缩小、头像推不到边」。
+		// Pivot 没有 ItemMargin 属性（那是 WPF 的），只能用负 margin 抵掉。
+		((FrameworkElement)val).Margin = new Thickness(-24.0, 0.0, -12.0, 0.0);
+		ScrollViewer content = val;
+		PivotItem val2 = new PivotItem();
+		val2.Header = header;
+		((ContentControl)val2).Content = content;
+		return val2;
+	}
+
+	private void ReloadCurrent()
+	{
+		switch (_pivot.SelectedIndex)
+		{
+		case 0:
+			ReloadChats();
+			break;
+		case 1:
+			ReloadHot();
+			break;
+		case 2:
+			ReloadPeople();
+			break;
+		case 3:
+			ReloadFeed();
+			break;
+		case 4:
+			ReloadMe();
+			break;
+		}
+	}
+
+	/// 渲染会话列表（网络回来、缓存命中都用这一条路径，保证表现一致）
+	private void RenderChats(List<ChatItem> list, string err3)
+	{
+		Ui.Swap(_chatsBody, delegate(StackPanel host)
+		{
+			//IL_0032: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0038: Expected O, but got Unknown
+			//IL_005d: Unknown result type (might be due to invalid IL or missing references)
+			//IL_006f: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0076: Expected O, but got Unknown
+			//IL_0082: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0099: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00a0: Expected O, but got Unknown
+			//IL_00a2: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00b3: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00ba: Expected O, but got Unknown
+			//IL_0113: Unknown result type (might be due to invalid IL or missing references)
+			//IL_011a: Expected O, but got Unknown
+			//IL_01a2: Unknown result type (might be due to invalid IL or missing references)
+			//IL_01a9: Expected O, but got Unknown
+			//IL_020a: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0232: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0239: Expected O, but got Unknown
+			//IL_0287: Unknown result type (might be due to invalid IL or missing references)
+			int num = 0;
+			for (int i = 0; i < list.Count; i++)
+			{
+				num += list[i].unread;
+			}
+			Grid val2 = new Grid();
+			((FrameworkElement)val2).Margin = new Thickness(0.0, 0.0, 0.0, 8.0);
+			Grid val3 = val2;
+			ColumnDefinitionCollection columnDefinitions = val3.ColumnDefinitions;
+			ColumnDefinition val4 = new ColumnDefinition();
+			val4.Width = new GridLength(1.0, (GridUnitType)2);
+			columnDefinitions.Add(val4);
+			ColumnDefinitionCollection columnDefinitions2 = val3.ColumnDefinitions;
+			val4 = new ColumnDefinition();
+			val4.Width = GridLength.Auto;
+			columnDefinitions2.Add(val4);
+			TextBlock val5 = new TextBlock();
+			val5.Text = ((num <= 0) ? "全部已读" : (num + " 条未读"));
+			val5.FontSize = 12.0;
+			val5.Foreground = ((num <= 0) ? Theme.Dim : Theme.Accent);
+			TextBlock val6 = val5;
+			val5 = new TextBlock();
+			val5.Text = list.Count + " 个会话";
+			val5.FontSize = 12.0;
+			val5.Foreground = Theme.Dim;
+			TextBlock val7 = val5;
+			Grid.SetColumn((FrameworkElement)(object)val6, 0);
+			((Panel)val3).Children.Add((UIElement)(object)val6);
+			Grid.SetColumn((FrameworkElement)(object)val7, 1);
+			((Panel)val3).Children.Add((UIElement)(object)val7);
+			((Panel)host).Children.Add((UIElement)(object)val3);
+			// 关键：Json.Str 在没有 error 字段时返回 ""（空串），不是 null。
+			// 写成 err3 != null 恒为真，于是永远走「载入失败」分支并 return，
+			// 会话列表一条都渲染不出来 —— 日志里 err= 空、count=8 就是这个原因。
+			if (!string.IsNullOrEmpty(err3))
+			{
+				UIElementCollection children2 = ((Panel)host).Children;
+				val5 = new TextBlock();
+				val5.Text = "载入失败：" + err3;
+				val5.FontSize = 13.0;
+				val5.Foreground = Theme.Danger;
+				val5.TextWrapping = (TextWrapping)2;
+				((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+				children2.Add((UIElement)(object)val5);
+			}
+			else if (list.Count == 0)
+			{
+				UIElementCollection children3 = ((Panel)host).Children;
+				val5 = new TextBlock();
+				val5.Text = "还没有会话";
+				val5.FontSize = 13.0;
+				val5.Foreground = Theme.Dim;
+				((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+				children3.Add((UIElement)(object)val5);
+			}
+			else
+			{
+				List<ChatItem> list2 = new List<ChatItem>(list);
+				list2.Sort((ChatItem a, ChatItem b) => (b.pinned ? 1 : 0).CompareTo(a.pinned ? 1 : 0));
+				for (int j = 0; j < list2.Count; j++)
+				{
+					((Panel)host).Children.Add(ChatRowUi(list2[j]));
+				}
+			}
+		}, _chatsStatus);
+	}
+
+	private void ReloadChats()
+	{
+		// 先用上次的结果渲染一帧（缓存命中时页面立刻有内容）
+		if (_chatsCache != null && _chatsCache.Count > 0)
+		{
+			RenderChats(_chatsCache, null);
+		}
+		Api.LoadRemarks();
+		Api.Action("chats", delegate(string body)
+		{
+			List<ChatItem> list = new List<ChatItem>();
+			string err3 = null;
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				err3 = Json.Str(d, "error");
+				foreach (object item in Json.Arr(d, "chats"))
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(ChatItem.FromJson(d2));
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				err3 = ex.Message;
+			}
+			// 只在成功且非空时更新缓存，避免把一次失败写进缓存
+			if (string.IsNullOrEmpty(err3) && list.Count > 0)
+			{
+				_chatsCache = list;
+			}
+			UwpCompat.UiPost(delegate
+			{
+				Api.Diag("ReloadChats: err=" + (err3 ?? "(null)") + " count=" + list.Count);
+				RenderChats(list, err3);
+			});
+		}, delegate(string err2)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				Ui.Swap(_chatsBody, delegate(StackPanel host)
+				{
+					//IL_0006: Unknown result type (might be due to invalid IL or missing references)
+					//IL_000c: Expected O, but got Unknown
+					//IL_0068: Unknown result type (might be due to invalid IL or missing references)
+					UIElementCollection children = ((Panel)host).Children;
+					TextBlock val = new TextBlock();
+					val.Text = "载入失败：" + err2;
+					val.FontSize = 13.0;
+					val.Foreground = Theme.Danger;
+					val.TextWrapping = (TextWrapping)2;
+					((FrameworkElement)val).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+					children.Add((UIElement)(object)val);
+				}, _chatsStatus);
+			});
+		});
+	}
+
+	private UIElement ChatRowUi(ChatItem c)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_001d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0029: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002f: Expected O, but got Unknown
+		//IL_0054: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0066: Unknown result type (might be due to invalid IL or missing references)
+		//IL_006d: Expected O, but got Unknown
+		//IL_0078: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0096: Expected O, but got Unknown
+		//IL_00a2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c0: Expected O, but got Unknown
+		//IL_00c2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ff: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0106: Expected O, but got Unknown
+		//IL_012c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0149: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0150: Expected O, but got Unknown
+		//IL_01c9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01d0: Expected O, but got Unknown
+		//IL_0242: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0249: Expected O, but got Unknown
+		//IL_027f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0294: Unknown result type (might be due to invalid IL or missing references)
+		//IL_029b: Expected O, but got Unknown
+		//IL_02e4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02eb: Expected O, but got Unknown
+		//IL_0352: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0366: Unknown result type (might be due to invalid IL or missing references)
+		//IL_036d: Expected O, but got Unknown
+		//IL_03ee: Unknown result type (might be due to invalid IL or missing references)
+		Grid val = new Grid();
+		((FrameworkElement)val).Margin = new Thickness(0.0);
+		Grid val2 = val;
+		val = new Grid();
+		((FrameworkElement)val).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
+		Grid val3 = val;
+		ColumnDefinitionCollection columnDefinitions = val3.ColumnDefinitions;
+		ColumnDefinition val4 = new ColumnDefinition();
+		val4.Width = new GridLength(61.0);
+		columnDefinitions.Add(val4);
+		ColumnDefinitionCollection columnDefinitions2 = val3.ColumnDefinitions;
+		val4 = new ColumnDefinition();
+		val4.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions2.Add(val4);
+		ColumnDefinitionCollection columnDefinitions3 = val3.ColumnDefinitions;
+		val4 = new ColumnDefinition();
+		val4.Width = GridLength.Auto;
+		columnDefinitions3.Add(val4);
+		Border val5 = Ui.Avatar(c.Initial(), 61.0);
+		Grid.SetColumn((FrameworkElement)(object)val5, 0);
+		((Panel)val3).Children.Add((UIElement)(object)val5);
+		StackPanel val6 = new StackPanel();
+		((FrameworkElement)val6).Margin = new Thickness(17.0, 0.0, 0.0, 0.0);
+		((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
+		StackPanel val7 = val6;
+		UIElementCollection children = ((Panel)val7).Children;
+		TextBlock val8 = new TextBlock();
+		val8.Text = ((!string.IsNullOrEmpty(c.title)) ? c.title : ("会话 " + c.conv_id));
+		// 安卓 ConversationRow 标题是 17sp，按 360dp->480 的 ×4/3 换算约 22.7。
+		// 之前写 30 号，11 个汉字的用户名在 342px 宽里必然被截断。
+		val8.FontSize = 23.0;
+		val8.Foreground = Theme.Text;
+		val8.TextTrimming = (TextTrimming)2;
+		((FrameworkElement)val8).MaxHeight = 32.0;
+		children.Add((UIElement)(object)val8);
+		UIElementCollection children2 = ((Panel)val7).Children;
+		val8 = new TextBlock();
+		val8.Text = c.last_text;
+		val8.FontSize = 19.0;
+		val8.Foreground = ((!c.muted) ? Theme.Dim : Theme.Dim);
+		val8.TextTrimming = (TextTrimming)2;
+		((FrameworkElement)val8).MaxHeight = 26.0;
+		children2.Add((UIElement)(object)val8);
+		Grid.SetColumn((FrameworkElement)(object)val7, 1);
+		((Panel)val3).Children.Add((UIElement)(object)val7);
+		val6 = new StackPanel();
+		((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
+		((FrameworkElement)val6).HorizontalAlignment = (HorizontalAlignment)2;
+		((FrameworkElement)val6).Margin = new Thickness(13.0, 0.0, 0.0, 0.0);
+		StackPanel val9 = val6;
+		UIElementCollection children3 = ((Panel)val9).Children;
+		val8 = new TextBlock();
+		val8.Text = ShortTime(c.last_at);
+		val8.FontSize = 16.0;
+		val8.Foreground = Theme.Dim;
+		((FrameworkElement)val8).HorizontalAlignment = (HorizontalAlignment)2;
+		children3.Add((UIElement)(object)val8);
+		if (c.unread > 0)
+		{
+			Border val10 = new Border();
+			val10.Background = ((!c.muted) ? Theme.Accent : Theme.Dim);
+			((FrameworkElement)val10).MinWidth = 26.0;
+			((FrameworkElement)val10).Height = 26.0;
+			((FrameworkElement)val10).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			((FrameworkElement)val10).HorizontalAlignment = (HorizontalAlignment)2;
+			val8 = new TextBlock();
+			val8.Text = ((c.unread <= 99) ? c.unread.ToString() : "99+");
+			val8.FontSize = 15.0;
+			val8.Foreground = Theme.Text;
+			((FrameworkElement)val8).HorizontalAlignment = (HorizontalAlignment)1;
+			((FrameworkElement)val8).VerticalAlignment = (VerticalAlignment)1;
+			((FrameworkElement)val8).Margin = new Thickness(4.0, 0.0, 4.0, 0.0);
+			val10.Child = (UIElement)(object)val8;
+			Border val11 = val10;
+			((Panel)val9).Children.Add((UIElement)(object)val11);
+		}
+		Grid.SetColumn((FrameworkElement)(object)val9, 2);
+		((Panel)val3).Children.Add((UIElement)(object)val9);
+		((Panel)val2).Children.Add((UIElement)(object)val3);
+		int convId = c.conv_id;
+		string title = c.title;
+		bool pinned = c.pinned;
+		bool muted = c.muted;
+		int unread = c.unread;
+		Action onTap = delegate
+		{
+			ChatPage.CurrentConv = convId;
+			ChatPage.CurrentTitle = ((!string.IsNullOrEmpty(title)) ? title : ("会话 " + convId));
+			Nav.To((Page)(object)new ChatPage());
+		};
+		Action onHold = delegate
+		{
+			string[] items = new string[4]
+			{
+				(!pinned) ? "置顶" : "取消置顶",
+				"标为已读",
+				(!muted) ? "静音" : "取消静音",
+				"删除"
+			};
+			int disabledIndex = ((unread == 0) ? 1 : (-1));
+			Ui.ShowMenu(items, delegate(int idx)
+			{
+				//IL_0099: Unknown result type (might be due to invalid IL or missing references)
+				//IL_009f: Invalid comparison between Unknown and I4
+				switch (idx)
+				{
+				case 0:
+					DoConvAction("pin", convId, !pinned, "置顶已更新");
+					break;
+				case 1:
+					DoConvAction("read", convId, true, "已标为已读");
+					break;
+				case 2:
+					DoConvAction("mute", convId, !muted, "静音已更新");
+					break;
+				case 3:
+					UwpCompat.Confirm("删除会话", "删除后聊天记录不再显示，确定？", delegate
+				{
+						Api.ActionPost("deletechat", new Dictionary<string, object> { { "conv_id", convId } }, delegate
+						{
+							UwpCompat.UiPost(delegate
+							{
+								ReloadChats();
+							});
+						}, null);
+					});
+					break;
+				}
+			}, disabledIndex);
+		};
+		return (UIElement)(object)Ui.HoldRow((UIElement)(object)val2, onTap, onHold);
+	}
+
+	private void ReloadHot()
+	{
+		_hotStatus.Text = "正在加载…";
+		Api.Action("hot", delegate(string body)
+		{
+			List<HotItem> list = new List<HotItem>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				List<object> list2 = Json.Arr(d, "hot");
+				if (list2.Count == 0)
+				{
+					list2 = Json.Arr(d, "posts");
+				}
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(HotItem.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_004a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0050: Expected O, but got Unknown
+				//IL_009a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00c4: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00cb: Expected O, but got Unknown
+				//IL_00f1: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0104: Unknown result type (might be due to invalid IL or missing references)
+				//IL_010a: Expected O, but got Unknown
+				//IL_01ae: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01b4: Expected O, but got Unknown
+				//IL_01fb: Unknown result type (might be due to invalid IL or missing references)
+				Ui.ClearKeep(_hotBody, _hotStatus);
+				_hotStatus.Text = "";
+				if (list.Count == 0)
+				{
+					UIElementCollection children = ((Panel)_hotBody).Children;
+					TextBlock val = new TextBlock();
+					val.Text = "还没有热门帖子";
+					val.FontSize = 20.0;
+					val.Foreground = Theme.Dim;
+					((FrameworkElement)val).Margin = new Thickness(12.0, 16.0, 12.0, 0.0);
+					children.Add((UIElement)(object)val);
+					return;
+				}
+				foreach (HotItem item2 in list)
+				{
+					StackPanel val2 = new StackPanel();
+					((FrameworkElement)val2).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
+					StackPanel val3 = val2;
+					UIElementCollection children2 = ((Panel)val3).Children;
+					TextBlock val = new TextBlock();
+					val.Text = ((!(item2.title == "")) ? item2.title : ("话题 " + item2.id));
+					val.FontSize = 25.0;
+					val.Foreground = Theme.Text;
+					val.TextWrapping = (TextWrapping)2;
+					children2.Add((UIElement)(object)val);
+					string text = ((!(item2.subtitle == "")) ? item2.subtitle : "匿名") + "   ·   ★ " + item2.heat;
+					UIElementCollection children3 = ((Panel)val3).Children;
+					val = new TextBlock();
+					val.Text = text;
+					val.FontSize = 16.0;
+					val.Foreground = Theme.Dim;
+					((FrameworkElement)val).Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
+					children3.Add((UIElement)(object)val);
+					HotItem hotItem = item2;
+					((Panel)_hotBody).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val3, delegate
+					{
+						Nav.To((Page)(object)new ForumPage());
+					}));
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_hotStatus.Text = "载入失败：" + err;
+			});
+		});
+	}
+
+	private void ReloadPeople()
+	{
+		_peopleStatus.Text = "正在加载…";
+		Api.Action("friends", delegate(string body)
+		{
+			List<Friend> list = new List<Friend>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				List<object> list2 = Json.Arr(d, "friends");
+				if (list2.Count == 0)
+				{
+					list2 = Json.Arr(d, "users");
+				}
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(Friend.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_002a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0030: Expected O, but got Unknown
+				//IL_0055: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0067: Unknown result type (might be due to invalid IL or missing references)
+				//IL_006d: Expected O, but got Unknown
+				//IL_006e: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+				//IL_008a: Expected O, but got Unknown
+				//IL_0095: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00ab: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00b1: Expected O, but got Unknown
+				//IL_00b2: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00c2: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00c9: Expected O, but got Unknown
+				//IL_00f7: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00fe: Expected O, but got Unknown
+				//IL_0153: Unknown result type (might be due to invalid IL or missing references)
+				//IL_015a: Expected O, but got Unknown
+				//IL_0180: Unknown result type (might be due to invalid IL or missing references)
+				//IL_019d: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01a4: Expected O, but got Unknown
+				//IL_01da: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01e1: Expected O, but got Unknown
+				//IL_0225: Unknown result type (might be due to invalid IL or missing references)
+				//IL_022c: Expected O, but got Unknown
+				//IL_02bd: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02c4: Expected O, but got Unknown
+				//IL_0327: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0358: Unknown result type (might be due to invalid IL or missing references)
+				//IL_035f: Expected O, but got Unknown
+				//IL_03ad: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0483: Unknown result type (might be due to invalid IL or missing references)
+				//IL_048a: Expected O, but got Unknown
+				//IL_04b0: Unknown result type (might be due to invalid IL or missing references)
+				//IL_04f8: Unknown result type (might be due to invalid IL or missing references)
+				//IL_04ff: Expected O, but got Unknown
+				//IL_0574: Unknown result type (might be due to invalid IL or missing references)
+				//IL_03e2: Unknown result type (might be due to invalid IL or missing references)
+				//IL_03e8: Expected O, but got Unknown
+				//IL_040d: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0429: Unknown result type (might be due to invalid IL or missing references)
+				//IL_042f: Expected O, but got Unknown
+				//IL_043a: Unknown result type (might be due to invalid IL or missing references)
+				Ui.ClearKeep(_peopleBody, _peopleStatus);
+				_peopleStatus.Text = "";
+				Grid val = new Grid();
+				((FrameworkElement)val).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
+				Grid val2 = val;
+				ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+				ColumnDefinition val3 = new ColumnDefinition();
+				val3.Width = GridLength.Auto;
+				columnDefinitions.Add(val3);
+				ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+				val3 = new ColumnDefinition();
+				val3.Width = new GridLength(1.0, (GridUnitType)2);
+				columnDefinitions2.Add(val3);
+				ColumnDefinitionCollection columnDefinitions3 = val2.ColumnDefinitions;
+				val3 = new ColumnDefinition();
+				val3.Width = GridLength.Auto;
+				columnDefinitions3.Add(val3);
+				Border val4 = new Border();
+				((FrameworkElement)val4).Width = 52.0;
+				((FrameworkElement)val4).Height = 52.0;
+				val4.Background = Theme.Accent;
+				TextBlock val5 = new TextBlock();
+				val5.Text = "+";
+				val5.FontSize = 32.0;
+				val5.Foreground = Theme.Text;
+				((FrameworkElement)val5).HorizontalAlignment = (HorizontalAlignment)1;
+				((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+				val4.Child = (UIElement)(object)val5;
+				Border val6 = val4;
+				Grid.SetColumn((FrameworkElement)(object)val6, 0);
+				((Panel)val2).Children.Add((UIElement)(object)val6);
+				StackPanel val7 = new StackPanel();
+				((FrameworkElement)val7).Margin = new Thickness(17.0, 0.0, 0.0, 0.0);
+				((FrameworkElement)val7).VerticalAlignment = (VerticalAlignment)1;
+				StackPanel val8 = val7;
+				UIElementCollection children = ((Panel)val8).Children;
+				val5 = new TextBlock();
+				val5.Text = "好友申请";
+				val5.FontSize = 25.0;
+				val5.Foreground = Theme.Text;
+				children.Add((UIElement)(object)val5);
+				UIElementCollection children2 = ((Panel)val8).Children;
+				val5 = new TextBlock();
+				val5.Text = "加好友 / 处理申请";
+				val5.FontSize = 16.0;
+				val5.Foreground = Theme.Dim;
+				children2.Add((UIElement)(object)val5);
+				Grid.SetColumn((FrameworkElement)(object)val8, 1);
+				((Panel)val2).Children.Add((UIElement)(object)val8);
+				val5 = new TextBlock();
+				val5.Text = "›";
+				val5.FontSize = 29.0;
+				val5.Foreground = Theme.Dim;
+				((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+				TextBlock val9 = val5;
+				Grid.SetColumn((FrameworkElement)(object)val9, 2);
+				((Panel)val2).Children.Add((UIElement)(object)val9);
+				((Panel)_peopleBody).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val2, delegate
+				{
+					Nav.To((Page)(object)new NewChatPage());
+				}));
+				UIElementCollection children3 = ((Panel)_peopleBody).Children;
+				val5 = new TextBlock();
+				val5.Text = "好友 · " + list.Count;
+				val5.FontSize = 16.0;
+				val5.Foreground = Theme.Dim;
+				((FrameworkElement)val5).Margin = new Thickness(12.0, 18.0, 12.0, 8.0);
+				children3.Add((UIElement)(object)val5);
+				if (list.Count == 0)
+				{
+					UIElementCollection children4 = ((Panel)_peopleBody).Children;
+					val5 = new TextBlock();
+					val5.Text = "还没有好友";
+					val5.FontSize = 20.0;
+					val5.Foreground = Theme.Dim;
+					((FrameworkElement)val5).Margin = new Thickness(12.0, 8.0, 12.0, 0.0);
+					children4.Add((UIElement)(object)val5);
+				}
+				else
+				{
+					Grid val10 = null;
+					for (int i = 0; i < list.Count; i++)
+					{
+						if (i % 3 == 0)
+						{
+							val = new Grid();
+							((FrameworkElement)val).Margin = new Thickness(24.0, 0.0, 24.0, 0.0);
+							val10 = val;
+							for (int j = 0; j < 3; j++)
+							{
+								ColumnDefinitionCollection columnDefinitions4 = val10.ColumnDefinitions;
+								val3 = new ColumnDefinition();
+								val3.Width = new GridLength(1.0, (GridUnitType)2);
+								columnDefinitions4.Add(val3);
+							}
+							((Panel)_peopleBody).Children.Add((UIElement)(object)val10);
+						}
+						Friend ff = list[i];
+						val7 = new StackPanel();
+						((FrameworkElement)val7).Margin = new Thickness(6.0, 8.0, 6.0, 8.0);
+						StackPanel val11 = val7;
+						Border val12 = Ui.Avatar(ff.Initial(), 86.0);
+						((FrameworkElement)val12).HorizontalAlignment = (HorizontalAlignment)1;
+						((Panel)val11).Children.Add((UIElement)(object)val12);
+						UIElementCollection children5 = ((Panel)val11).Children;
+						val5 = new TextBlock();
+						val5.Text = ff.DisplayName();
+						val5.FontSize = 17.0;
+						val5.Foreground = Theme.Text;
+						((FrameworkElement)val5).HorizontalAlignment = (HorizontalAlignment)1;
+						val5.TextTrimming = (TextTrimming)2;
+						((FrameworkElement)val5).MaxHeight = 24.0;
+						((FrameworkElement)val5).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+						children5.Add((UIElement)(object)val5);
+						Button val13 = Ui.Row((UIElement)(object)val11, delegate
+						{
+							ChatPage.CurrentConv = 0;
+							ChatPage.CurrentPeer = ff.user_id;
+							ChatPage.CurrentTitle = ff.DisplayName();
+							ProfilePage.UserId = ff.user_id;
+							ProfilePage.UserName = ff.DisplayName();
+							Nav.To((Page)(object)new ChatPage());
+						});
+						Grid.SetColumn((FrameworkElement)(object)val13, i % 3);
+						((Panel)val10).Children.Add((UIElement)(object)val13);
+					}
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_peopleStatus.Text = "载入失败：" + err;
+			});
+		});
+	}
+
+	private void ReloadFeed()
+	{
+		_feedStatus.Text = "正在加载…";
+		Api.Action("posts", delegate(string body)
+		{
+			List<Post> list = new List<Post>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item in Json.Arr(d, "posts"))
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(Post.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_002a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0030: Expected O, but got Unknown
+				//IL_0055: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0067: Unknown result type (might be due to invalid IL or missing references)
+				//IL_006d: Expected O, but got Unknown
+				//IL_0078: Unknown result type (might be due to invalid IL or missing references)
+				//IL_008e: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0094: Expected O, but got Unknown
+				//IL_0095: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00ab: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00b1: Expected O, but got Unknown
+				//IL_00e3: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00ea: Expected O, but got Unknown
+				//IL_0139: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0169: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0180: Unknown result type (might be due to invalid IL or missing references)
+				//IL_018a: Expected O, but got Unknown
+				//IL_01d5: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01db: Expected O, but got Unknown
+				//IL_0225: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0260: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0267: Expected O, but got Unknown
+				//IL_028d: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02a2: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02a8: Expected O, but got Unknown
+				//IL_02fc: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0302: Expected O, but got Unknown
+				//IL_0355: Unknown result type (might be due to invalid IL or missing references)
+				//IL_036c: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0372: Expected O, but got Unknown
+				//IL_0407: Unknown result type (might be due to invalid IL or missing references)
+				Ui.ClearKeep(_feedBody, _feedStatus);
+				_feedStatus.Text = "";
+				Grid val = new Grid();
+				((FrameworkElement)val).Margin = new Thickness(12.0, 4.0, 12.0, 8.0);
+				Grid val2 = val;
+				ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+				ColumnDefinition val3 = new ColumnDefinition();
+				val3.Width = new GridLength(1.0, (GridUnitType)2);
+				columnDefinitions.Add(val3);
+				ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+				val3 = new ColumnDefinition();
+				val3.Width = GridLength.Auto;
+				columnDefinitions2.Add(val3);
+				UIElementCollection children = ((Panel)val2).Children;
+				TextBlock val4 = new TextBlock();
+				val4.Text = "朋友的动态";
+				val4.FontSize = 17.0;
+				val4.Foreground = Theme.Text;
+				((FrameworkElement)val4).VerticalAlignment = (VerticalAlignment)1;
+				children.Add((UIElement)(object)val4);
+				Button val5 = new Button();
+				((ContentControl)val5).Content = "发条动态";
+				((FrameworkElement)val5).Height = 52.0;
+				((Control)val5).FontSize = 19.0;
+				((Control)val5).Background = Theme.Accent;
+				((Control)val5).Foreground = Theme.Text;
+				((Control)val5).BorderThickness = new Thickness(0.0);
+				((Control)val5).Padding = new Thickness(20.0, 0.0, 20.0, 0.0);
+				Button val6 = val5;
+				((ButtonBase)val6).Click += (RoutedEventHandler)delegate
+				{
+					ShowCompose();
+				};
+				Grid.SetColumn((FrameworkElement)(object)val6, 1);
+				((Panel)val2).Children.Add((UIElement)(object)val6);
+				((Panel)_feedBody).Children.Add((UIElement)(object)val2);
+				if (list.Count == 0)
+				{
+					UIElementCollection children2 = ((Panel)_feedBody).Children;
+					val4 = new TextBlock();
+					val4.Text = "还没有动态";
+					val4.FontSize = 20.0;
+					val4.Foreground = Theme.Dim;
+					((FrameworkElement)val4).Margin = new Thickness(12.0, 16.0, 12.0, 0.0);
+					children2.Add((UIElement)(object)val4);
+					return;
+				}
+				foreach (Post item2 in list)
+				{
+					StackPanel val7 = new StackPanel();
+					((FrameworkElement)val7).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
+					StackPanel val8 = val7;
+					UIElementCollection children3 = ((Panel)val8).Children;
+					val4 = new TextBlock();
+					val4.Text = ((!(item2.author == "")) ? item2.author : "匿名");
+					val4.FontSize = 17.0;
+					val4.Foreground = Theme.Accent;
+					children3.Add((UIElement)(object)val4);
+					UIElementCollection children4 = ((Panel)val8).Children;
+					val4 = new TextBlock();
+					val4.Text = item2.text;
+					val4.FontSize = 23.0;
+					val4.Foreground = Theme.Text;
+					val4.TextWrapping = (TextWrapping)2;
+					((FrameworkElement)val4).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+					children4.Add((UIElement)(object)val4);
+					UIElementCollection children5 = ((Panel)val8).Children;
+					val4 = new TextBlock();
+					val4.Text = ShortTime(item2.created_at) + "   ·   ★ " + item2.likes + "   ·   " + item2.comments + " 条评论";
+					val4.FontSize = 16.0;
+					val4.Foreground = Theme.Dim;
+					((FrameworkElement)val4).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+					children5.Add((UIElement)(object)val4);
+					Post pp = item2;
+					((Panel)val8).Children.Add((UIElement)(object)Ui.Ghost("赞", delegate
+					{
+						Api.ActionPost("like", new Dictionary<string, object> { { "post_id", pp.post_id } }, delegate
+						{
+							UwpCompat.UiPost(delegate
+							{
+								ReloadFeed();
+							});
+						}, null);
+					}));
+					((Panel)_feedBody).Children.Add((UIElement)(object)val8);
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_feedStatus.Text = "载入失败：" + err;
+			});
+		});
+	}
+
+	private void ShowCompose()
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0019: Expected O, but got Unknown
+		//IL_003e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0057: Expected O, but got Unknown
+		//IL_00a5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b7: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00be: Expected O, but got Unknown
+		//IL_0111: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0140: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0147: Expected O, but got Unknown
+		//IL_0189: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01ab: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01b1: Expected O, but got Unknown
+		//IL_01dd: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01f1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01f8: Expected O, but got Unknown
+		//IL_0247: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0277: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0285: Unknown result type (might be due to invalid IL or missing references)
+		//IL_028c: Expected O, but got Unknown
+		//IL_02db: Unknown result type (might be due to invalid IL or missing references)
+		//IL_030b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_034f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0359: Expected O, but got Unknown
+		//IL_037a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0384: Expected O, but got Unknown
+		//IL_038d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0397: Expected O, but got Unknown
+		Grid val = new Grid();
+		StackPanel val2 = new StackPanel();
+		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
+		StackPanel val3 = val2;
+		UIElementCollection children = ((Panel)val3).Children;
+		TextBlock val4 = new TextBlock();
+		val4.Text = "发条动态";
+		val4.FontSize = 34.0;
+		val4.Foreground = Theme.Text;
+		((FrameworkElement)val4).Margin = new Thickness(0.0, 0.0, 0.0, 12.0);
+		children.Add((UIElement)(object)val4);
+		TextBox val5 = new TextBox();
+		((Control)val5).FontSize = 23.0;
+		val5.AcceptsReturn = true;
+		((FrameworkElement)val5).Height = 160.0;
+		val5.TextWrapping = (TextWrapping)2;
+		((Control)val5).Background = Theme.Card;
+		((Control)val5).Foreground = Theme.Text;
+		((Control)val5).BorderThickness = new Thickness(2.0);
+		((Control)val5).BorderBrush = Theme.Dim;
+		TextBox input = val5;
+		((Panel)val3).Children.Add((UIElement)(object)input);
+		val4 = new TextBlock();
+		val4.FontSize = 16.0;
+		val4.Foreground = Theme.Danger;
+		((FrameworkElement)val4).Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
+		TextBlock err = val4;
+		((Panel)val3).Children.Add((UIElement)(object)err);
+		val2 = new StackPanel();
+		val2.Orientation = (Orientation)1;
+		((FrameworkElement)val2).Margin = new Thickness(0.0, 16.0, 0.0, 0.0);
+		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)2;
+		StackPanel val6 = val2;
+		Button val7 = new Button();
+		((ContentControl)val7).Content = "取消";
+		((FrameworkElement)val7).Height = 52.0;
+		((Control)val7).FontSize = 19.0;
+		((Control)val7).Background = Theme.Transparent;
+		((Control)val7).Foreground = Theme.Text;
+		((Control)val7).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val7).Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
+		Button val8 = val7;
+		val7 = new Button();
+		((ContentControl)val7).Content = "发布";
+		((FrameworkElement)val7).Height = 52.0;
+		((Control)val7).FontSize = 19.0;
+		((Control)val7).Background = Theme.Accent;
+		((Control)val7).Foreground = Theme.Text;
+		((Control)val7).BorderThickness = new Thickness(0.0);
+		((Control)val7).Padding = new Thickness(24.0, 0.0, 24.0, 0.0);
+		Button val9 = val7;
+		((Panel)val6).Children.Add((UIElement)(object)val8);
+		((Panel)val6).Children.Add((UIElement)(object)val9);
+		((Panel)val3).Children.Add((UIElement)(object)val6);
+		((Panel)val).Children.Add((UIElement)(object)val3);
+		Popup popup = new Popup();
+		popup.Child = (UIElement)(object)val;
+		popup.IsOpen = true;
+		((ButtonBase)val8).Click += (RoutedEventHandler)delegate
+		{
+			popup.IsOpen = false;
+		};
+		((ButtonBase)val9).Click += (RoutedEventHandler)delegate
+		{
+			string text = input.Text.Trim();
+			if (text.Length == 0)
+			{
+				err.Text = "说点什么再发";
+			}
+			else
+			{
+				Api.ActionPost("posts", new Dictionary<string, object> { { "text", text } }, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						popup.IsOpen = false;
+						ReloadFeed();
+					});
+				}, delegate(string e2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						err.Text = "发布失败：" + e2;
+					});
+				});
+			}
+		};
+	}
+
+	private void ReloadMe()
+	{
+		_meStatus.Text = "";
+		HUser me = Api.Me;
+		UwpCompat.UiPost(delegate
+		{
+			//IL_0025: Unknown result type (might be due to invalid IL or missing references)
+			//IL_002b: Expected O, but got Unknown
+			//IL_00aa: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00d1: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00d7: Expected O, but got Unknown
+			//IL_015c: Unknown result type (might be due to invalid IL or missing references)
+			//IL_016c: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0172: Expected O, but got Unknown
+			//IL_01bb: Unknown result type (might be due to invalid IL or missing references)
+			//IL_01f1: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0220: Unknown result type (might be due to invalid IL or missing references)
+			//IL_023b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0245: Expected O, but got Unknown
+			Ui.ClearKeep(_meBody, _meStatus);
+			UIElementCollection children = ((Panel)_meBody).Children;
+			TextBlock val = new TextBlock();
+			val.Text = ((me == null || !(me.username != "")) ? "我" : me.username);
+			val.FontSize = 53.0;
+			val.Foreground = Theme.Text;
+			((FrameworkElement)val).Margin = new Thickness(12.0, 8.0, 12.0, 0.0);
+			val.TextWrapping = (TextWrapping)2;
+			children.Add((UIElement)(object)val);
+			UIElementCollection children2 = ((Panel)_meBody).Children;
+			val = new TextBlock();
+			val.Text = ((me == null || me.id <= 0) ? "" : ("#" + me.id));
+			val.FontSize = 17.0;
+			val.Foreground = Theme.Dim;
+			((FrameworkElement)val).Margin = new Thickness(12.0, 2.0, 12.0, 0.0);
+			children2.Add((UIElement)(object)val);
+			Button val2 = new Button();
+			((ContentControl)val2).Content = "个人资料";
+			((FrameworkElement)val2).Height = 60.0;
+			((Control)val2).FontSize = 23.0;
+			((Control)val2).Background = Theme.Accent;
+			((Control)val2).Foreground = Theme.Text;
+			((Control)val2).BorderThickness = new Thickness(0.0);
+			((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)0;
+			((Control)val2).Padding = new Thickness(28.0, 0.0, 28.0, 0.0);
+			((FrameworkElement)val2).Margin = new Thickness(12.0, 20.0, 12.0, 0.0);
+			Button val3 = val2;
+			((ButtonBase)val3).Click += (RoutedEventHandler)delegate
+			{
+				Nav.To((Page)(object)new MePage());
+			};
+			((Panel)_meBody).Children.Add((UIElement)(object)val3);
+			((Panel)_meBody).Children.Add((UIElement)(object)Ui.Ghost("设置", delegate
+			{
+				Nav.To((Page)(object)new SettingsPage());
+			}));
+			((Panel)_meBody).Children.Add((UIElement)(object)Ui.Ghost("检查更新", delegate
+			{
+				CheckUpdate(manual: true);
+			}));
+			// 第二步入口：XAP 已经下到「下载」文件夹后，这里唤起 ImMobile 安装
+			((Panel)_meBody).Children.Add((UIElement)(object)Ui.Ghost("安装已下载的更新", delegate
+			{
+				NavigatingDone();
+			}));
+			((Panel)_meBody).Children.Add((UIElement)(object)Ui.Ghost("退出登录", delegate
+			{
+				Api.ClearCookies();
+				Api.Me = null;
+				Nav.To((Page)(object)new LoginPage());
+			}));
+		});
+	}
+
+	/// 点「安装已下载的更新」时走这里。
+	/// Silverlight 无法直接调 Windows.Management.Deployment（实测 CS0234），
+	/// 所以只能把 Downloads 里的 XAP 用 file:/// 交给系统，
+	/// 由注册了 .xap 关联的 ImMobile 接管安装。
+	private void NavigatingDone()
+	{
+		UwpCompat.Confirm("安装更新", "将打开「下载」文件夹里的 SChat.xap，由系统接管安装。\n\n" +
+			"如果还没下载，请先点「检查更新」。\n" +
+			"文件路径：" + Updater.PhoneXapPath, delegate
+			{
+			Updater.LaunchInstaller();
+		});
+	}
+
+	private void CheckUpdate(bool manual = false)
+	{
+		Updater.Check(delegate(Updater.Info info)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				//IL_0080: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0085: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0086: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0088: Invalid comparison between Unknown and I4
+				//IL_0068: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0036: Unknown result type (might be due to invalid IL or missing references)
+				if (manual && info != null && info.code == 0)
+				{
+					UwpCompat.Alert("检查更新", "这一版没有发布 WP8.1 包。");
+				}
+				else if (!Updater.ShouldPrompt(info))
+				{
+					if (manual)
+					{
+						UwpCompat.Alert("检查更新", "已经是最新版本（Beta 5.9）。");
+					}
+				}
+				else
+				{
+					// WP8.1 的 MessageBoxButton 只有 OK / OKCancel 两个值
+					// （System.Windows.MessageBoxButton 里没有 YesNoCancel），
+					// 所以只能二选一：确定=自动更新，取消=手动下载完整包。
+					UwpCompat.Choice("发现新版本", Updater.DescribeChoice(info), delegate
+					{
+						Updater.OpenAutoUpdate();
+					},
+					delegate
+					{
+						Updater.OpenDownload(info);
+					});
+				}
+			});
+		}, delegate(string err)
+		{
+			if (manual)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					//IL_0016: Unknown result type (might be due to invalid IL or missing references)
+					UwpCompat.Alert("检查更新", "检查失败：" + err);
+				});
+			}
+		});
+	}
+}
+public class ChatPage : Page
+{
+	public static int CurrentConv;
+
+	public static int CurrentPeer;
+
+	public static string CurrentTitle = "";
+
+	private readonly StackPanel _bubbles;
+
+	private readonly ScrollViewer _scroll;
+
+	private readonly TextBox _input;
+
+	private readonly TextBlock _status;
+
+	private readonly DispatcherQueueTimer _timer;
+
+	private int _convId;
+
+	private int _lastRenderedMax;
+
+	private readonly HashSet<long> _recalled;
+
+	public ChatPage()
+	{
+		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+		//IL_000d: Expected O, but got Unknown
+		//IL_0032: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0043: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004d: Expected O, but got Unknown
+		//IL_007b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0081: Expected O, but got Unknown
+		//IL_0087: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008d: Expected O, but got Unknown
+		//IL_008e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00aa: Expected O, but got Unknown
+		//IL_00b5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00cb: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00d1: Expected O, but got Unknown
+		//IL_00d2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e9: Expected O, but got Unknown
+		//IL_010f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0124: Unknown result type (might be due to invalid IL or missing references)
+		//IL_012b: Expected O, but got Unknown
+		//IL_012d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0145: Unknown result type (might be due to invalid IL or missing references)
+		//IL_014c: Expected O, but got Unknown
+		//IL_0158: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0170: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0177: Expected O, but got Unknown
+		//IL_0179: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0191: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0198: Expected O, but got Unknown
+		//IL_019a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0203: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0209: Expected O, but got Unknown
+		//IL_0344: Unknown result type (might be due to invalid IL or missing references)
+		//IL_034b: Expected O, but got Unknown
+		//IL_0390: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0397: Expected O, but got Unknown
+		//IL_03a8: Unknown result type (might be due to invalid IL or missing references)
+		//IL_03af: Expected O, but got Unknown
+		//IL_03d5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_03ea: Unknown result type (might be due to invalid IL or missing references)
+		//IL_03f1: Expected O, but got Unknown
+		//IL_03f3: Unknown result type (might be due to invalid IL or missing references)
+		//IL_040b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0412: Expected O, but got Unknown
+		//IL_0414: Unknown result type (might be due to invalid IL or missing references)
+		//IL_042c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0433: Expected O, but got Unknown
+		//IL_043f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0457: Unknown result type (might be due to invalid IL or missing references)
+		//IL_045e: Expected O, but got Unknown
+		//IL_0460: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0471: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0478: Expected O, but got Unknown
+		//IL_04d7: Unknown result type (might be due to invalid IL or missing references)
+		//IL_04fb: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0502: Expected O, but got Unknown
+		//IL_0561: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0578: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0582: Expected O, but got Unknown
+		//IL_0598: Unknown result type (might be due to invalid IL or missing references)
+		//IL_059f: Expected O, but got Unknown
+		//IL_05b6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_05f2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0600: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0607: Expected O, but got Unknown
+		//IL_0608: Unknown result type (might be due to invalid IL or missing references)
+		//IL_060f: Expected O, but got Unknown
+		//IL_0636: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0676: Unknown result type (might be due to invalid IL or missing references)
+		//IL_067d: Expected O, but got Unknown
+		//IL_06c9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_06d3: Expected O, but got Unknown
+		//IL_0704: Unknown result type (might be due to invalid IL or missing references)
+		//IL_070b: Expected O, but got Unknown
+		//IL_076a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_079a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_07b1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_07bb: Expected O, but got Unknown
+		//IL_0833: Unknown result type (might be due to invalid IL or missing references)
+		//IL_083d: Expected O, but got Unknown
+		//IL_0845: Unknown result type (might be due to invalid IL or missing references)
+		//IL_084f: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(14.0, 0.0, 14.0, 10.0);
+		_bubbles = val;
+		_timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+		_recalled = new HashSet<long>();
+		ChatPage chatPage = this;
+		((Control)this).Background = Theme.Bg;
+		_convId = CurrentConv;
+		Grid val2 = new Grid();
+		RowDefinitionCollection rowDefinitions = val2.RowDefinitions;
+		RowDefinition val3 = new RowDefinition();
+		val3.Height = GridLength.Auto;
+		rowDefinitions.Add(val3);
+		RowDefinitionCollection rowDefinitions2 = val2.RowDefinitions;
+		val3 = new RowDefinition();
+		val3.Height = new GridLength(1.0, (GridUnitType)2);
+		rowDefinitions2.Add(val3);
+		RowDefinitionCollection rowDefinitions3 = val2.RowDefinitions;
+		val3 = new RowDefinition();
+		val3.Height = GridLength.Auto;
+		rowDefinitions3.Add(val3);
+		Grid val4 = new Grid();
+		// 顶部 20 被系统状态栏（约 32px）裁掉，返回键完全看不见但点得到；
+		// 左右也改对称。用户反馈「聊天上面的字再往下移 10px、返回键不可见」就是这里。
+		((FrameworkElement)val4).Margin = new Thickness(12.0, 32.0, 12.0, 6.0);
+		Grid val5 = val4;
+		ColumnDefinitionCollection columnDefinitions = val5.ColumnDefinitions;
+		ColumnDefinition val6 = new ColumnDefinition();
+		val6.Width = GridLength.Auto;
+		columnDefinitions.Add(val6);
+		ColumnDefinitionCollection columnDefinitions2 = val5.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions2.Add(val6);
+		ColumnDefinitionCollection columnDefinitions3 = val5.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = GridLength.Auto;
+		columnDefinitions3.Add(val6);
+		ColumnDefinitionCollection columnDefinitions4 = val5.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = GridLength.Auto;
+		columnDefinitions4.Add(val6);
+		Button val7 = Ui.Ghost("←", delegate
+		{
+			Nav.Back();
+		}, 44.0);
+		((FrameworkElement)val7).Width = 56.0;
+		Grid.SetColumn((FrameworkElement)(object)val7, 0);
+		((Panel)val5).Children.Add((UIElement)(object)val7);
+		val = new StackPanel();
+		((FrameworkElement)val).VerticalAlignment = (VerticalAlignment)1;
+		StackPanel val8 = val;
+		((Panel)val8).Children.Add((UIElement)(object)Ui.Label(CurrentTitle, 20.0, Theme.Text));
+		_status = Ui.Label("", 12.0, Theme.Dim);
+		((Panel)val8).Children.Add((UIElement)(object)_status);
+		Grid.SetColumn((FrameworkElement)(object)val8, 1);
+		((Panel)val5).Children.Add((UIElement)(object)val8);
+		Button val9 = Ui.Ghost("⋯", delegate
+		{
+			if (CurrentPeer > 0)
+			{
+				ProfilePage.UserId = CurrentPeer;
+				ProfilePage.UserName = CurrentTitle;
+				Nav.To((Page)(object)new ProfilePage());
+			}
+			else if (chatPage._convId > 0)
+			{
+				GroupInfoPage.ConvId = chatPage._convId;
+				Nav.To((Page)(object)new GroupInfoPage());
+			}
+		}, 44.0);
+		((FrameworkElement)val9).Width = 56.0;
+		Grid.SetColumn((FrameworkElement)(object)val9, 3);
+		((Panel)val5).Children.Add((UIElement)(object)val9);
+		Button val10 = Ui.Ghost("▣", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			UwpCompat.Alert("视频通话", "这个版本（WP8.1）没有视频通话。\nWebRTC 需要运行时支持，WP8.1 的 Silverlight 没有。\n同一个账号在安卓上可以视频通话。");
+		}, 44.0);
+		((FrameworkElement)val10).Width = 56.0;
+		Grid.SetColumn((FrameworkElement)(object)val10, 2);
+		((Panel)val5).Children.Add((UIElement)(object)val10);
+		Grid.SetRow((FrameworkElement)(object)val5, 0);
+		((Panel)val2).Children.Add((UIElement)(object)val5);
+		ScrollViewer val11 = new ScrollViewer();
+		((ContentControl)val11).Content = _bubbles;
+		val11.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		((Control)val11).Background = Theme.Bg;
+		_scroll = val11;
+		Grid.SetRow((FrameworkElement)(object)_scroll, 1);
+		((Panel)val2).Children.Add((UIElement)(object)_scroll);
+		StackPanel val12 = new StackPanel();
+		((Panel)val12).Children.Add((UIElement)(object)Ui.Hairline());
+		val4 = new Grid();
+		// 底部留 26：W10M 的虚拟导航栏会盖住屏幕最下面一条，
+		// 之前写 12，「@」「+」「发送」三个按钮的下半截被系统挡住了。
+		((FrameworkElement)val4).Margin = new Thickness(10.0, 8.0, 10.0, 26.0);
+		Grid val13 = val4;
+		ColumnDefinitionCollection columnDefinitions5 = val13.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = GridLength.Auto;
+		columnDefinitions5.Add(val6);
+		ColumnDefinitionCollection columnDefinitions6 = val13.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = GridLength.Auto;
+		columnDefinitions6.Add(val6);
+		ColumnDefinitionCollection columnDefinitions7 = val13.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions7.Add(val6);
+		ColumnDefinitionCollection columnDefinitions8 = val13.ColumnDefinitions;
+		val6 = new ColumnDefinition();
+		val6.Width = GridLength.Auto;
+		columnDefinitions8.Add(val6);
+		Button val14 = new Button();
+		((ContentControl)val14).Content = "@";
+		// WP8.1 的 Button 默认 MinWidth=109：只设 Width=52 会被 MinWidth 撑到 109，
+		// 列宽不够就把文字裁成半个字符（截图里只剩一个「(」）。必须显式归零。
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 56.0;
+		((FrameworkElement)val14).Height = 64.0;
+		((Control)val14).FontSize = 22.0;
+		((Control)val14).Background = Theme.Transparent;
+		((Control)val14).Foreground = Theme.Accent;
+		((Control)val14).BorderThickness = new Thickness(0.0);
+		Button val15 = val14;
+		Grid.SetColumn((FrameworkElement)(object)val15, 0);
+		((Panel)val13).Children.Add((UIElement)(object)val15);
+		val14 = new Button();
+		((ContentControl)val14).Content = "+";
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 56.0;
+		((FrameworkElement)val14).Height = 64.0;
+		((Control)val14).FontSize = 24.0;
+		((Control)val14).Background = Theme.Transparent;
+		((Control)val14).Foreground = Theme.Accent;
+		((Control)val14).BorderThickness = new Thickness(0.0);
+		Button val16 = val14;
+		((ButtonBase)val16).Click += (RoutedEventHandler)delegate
+		{
+			chatPage.PickPhoto();
+		};
+		Grid.SetColumn((FrameworkElement)(object)val16, 1);
+		((Panel)val13).Children.Add((UIElement)(object)val16);
+		Border val17 = new Border();
+		val17.BorderBrush = Theme.Dim;
+		val17.BorderThickness = new Thickness(2.0);
+		val17.Background = Theme.Bg;
+		val17.Padding = new Thickness(18.0, 14.0, 18.0, 14.0);
+		Border val18 = val17;
+		Grid val19 = new Grid();
+		TextBox val20 = new TextBox();
+		((Control)val20).FontSize = 25.0;
+		((Control)val20).Background = Theme.Transparent;
+		((Control)val20).BorderThickness = new Thickness(0.0);
+		((Control)val20).Foreground = Theme.Text;
+		((FrameworkElement)val20).Height = 44.0;
+		_input = val20;
+		// 单行输入：AcceptsReturn=false 才会把回车当作提交而不是换行
+		_input.AcceptsReturn = false;
+		_input.KeyDown += delegate(object sender, KeyRoutedEventArgs e)
+		{
+			if (e.Key == Windows.System.VirtualKey.Enter)
+			{
+				e.Handled = true;
+				// 系统软键盘的回车键（ImeAction.Done/Send）在这里落到 Enter
+				chatPage.DoSend();
+			}
+		};
+		((Panel)val19).Children.Add((UIElement)(object)_input);
+		TextBlock val21 = new TextBlock();
+		val21.Text = "输入消息";
+		val21.FontSize = 25.0;
+		val21.Foreground = Theme.Dim;
+		((FrameworkElement)val21).VerticalAlignment = (VerticalAlignment)1;
+		((UIElement)val21).IsHitTestVisible = false;
+		TextBlock ph = val21;
+		_input.TextChanged += (TextChangedEventHandler)delegate
+		{
+			// 同 MField.Sync 的错：(!IsNullOrEmpty) 时反而显示占位符，
+			// 表现就是「打字时提示文字一直压在上面不消失」。
+			((UIElement)ph).Visibility = string.IsNullOrEmpty(chatPage._input.Text) ? Visibility.Visible : Visibility.Collapsed;
+		};
+		((Panel)val19).Children.Add((UIElement)(object)ph);
+		val18.Child = (UIElement)(object)val19;
+		Grid.SetColumn((FrameworkElement)(object)val18, 2);
+		((Panel)val13).Children.Add((UIElement)(object)val18);
+		val14 = new Button();
+		((ContentControl)val14).Content = "发送";
+		((FrameworkElement)val14).Height = 64.0;
+		// 104 的固定 MinWidth 把「@」「+」和输入框全挤扁了，右侧被裁。
+		// 收到 84 并归零 MinWidth，「发送」两个字（23 号）仍然放得下。
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 84.0;
+		((Control)val14).FontSize = 23.0;
+		((Control)val14).Background = Theme.Accent;
+		((Control)val14).Foreground = Theme.Text;
+		((Control)val14).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val14).Margin = new Thickness(10.0, 0.0, 0.0, 0.0);
+		Button val22 = val14;
+		((ButtonBase)val22).Click += (RoutedEventHandler)delegate
+		{
+			chatPage.DoSend();
+		};
+		Grid.SetColumn((FrameworkElement)(object)val22, 3);
+		((Panel)val13).Children.Add((UIElement)(object)val22);
+		((Panel)val12).Children.Add((UIElement)(object)val13);
+		Grid.SetRow((FrameworkElement)(object)val12, 2);
+		((Panel)val2).Children.Add((UIElement)(object)val12);
+		((UserControl)this).Content = (UIElement)(object)val2;
+		_timer.Interval = TimeSpan.FromSeconds(5.0);
+		_timer.Tick += delegate
+		{
+			chatPage.Poll();
+		};
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			Notify.OpenConv = chatPage._convId;
+			if (chatPage._convId <= 0 && CurrentPeer > 0)
+			{
+				chatPage.StartDirect(CurrentPeer);
+			}
+			else
+			{
+				chatPage.Poll();
+				chatPage._timer.Start();
+			}
+		};
+		((FrameworkElement)this).Unloaded += (RoutedEventHandler)delegate
+		{
+			chatPage._timer.Stop();
+			Notify.OpenConv = 0;
+		};
+	}
+
+	private void StartDirect(int userId)
+	{
+		_status.Text = "正在打开会话…";
+		Api.ActionPost("start", new Dictionary<string, object> { { "user_id", userId } }, delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				int id = Json.Int(d, "conv_id");
+				if (id == 0)
+				{
+					id = Json.Int(d, "id");
+				}
+				UwpCompat.UiPost(delegate
+				{
+					if (id > 0)
+					{
+						_convId = id;
+						CurrentConv = id;
+						Notify.OpenConv = id;
+						_status.Text = "";
+						Poll();
+						_timer.Start();
+					}
+					else
+					{
+						_status.Text = "打不开这个会话";
+					}
+				});
+			}
+			catch
+			{
+			}
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_status.Text = "打开失败：" + err;
+			});
+		});
+	}
+
+	private void Poll()
+	{
+		if (_convId <= 0)
+		{
+			return;
+		}
+		// 接口说明（实测，2026-12-12）：
+		//   网关只有 sync / poll 两个拉消息的 action，**没有 messages**。
+		//   sync 是全局同步，不接受 conv 参数；poll 的 conv 参数服务端直接忽略，
+		//   返回的是「我这个账号所有会话」的消息（实测一次 43 条，覆盖 conv 9/10/11/13/17）。
+		//   所以会话过滤必须在客户端自己做，否则聊天页会把别的会话的消息全画进来。
+		Api.Action("sync&since=0", delegate(string body)
+		{
+			List<Msg> list = new List<Msg>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				List<object> list2 = Json.Arr(d, "messages");
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						Msg msg = Msg.FromJson(d2);
+						if (msg.conv_id == _convId)
+						{
+							list.Add(msg);
+						}
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				int lastRenderedMax = _lastRenderedMax;
+				((Panel)_bubbles).Children.Clear();
+				if (list.Count == 0)
+				{
+					_status.Text = "还没有消息";
+				}
+				else
+				{
+					_status.Text = list.Count + " 条消息";
+					Api.Recalls(_convId, delegate(List<long> ids)
+					{
+						if (ids != null && ids.Count != 0)
+						{
+							UwpCompat.UiPost(delegate
+							{
+								foreach (long id in ids)
+								{
+									_recalled.Add(id);
+								}
+							});
+						}
+					}, null);
+					foreach (Msg item2 in list)
+					{
+						UIElement val = Bubble(item2);
+						((Panel)_bubbles).Children.Add(val);
+						if (lastRenderedMax > 0 && item2.msg_id > lastRenderedMax)
+						{
+							Ui.PopIn(val);
+						}
+						if (item2.msg_id > _lastRenderedMax)
+						{
+							_lastRenderedMax = item2.msg_id;
+						}
+					}
+					_scroll.ScrollToVerticalOffset(double.MaxValue);
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_status.Text = "同步失败：" + err;
+			});
+		});
+	}
+
+	/// 气泡底部的小尖角（安卓 MessageBubble 下沿那个小三角）。
+	/// Silverlight 的 Border 只能圆角，做不出尖角，所以单独用 Polygon 拼一个贴在气泡下沿。
+	private static Windows.UI.Xaml.Shapes.Polygon BubbleTail(bool mine, Brush fill)
+	{
+		Windows.UI.Xaml.Shapes.Polygon val = new Windows.UI.Xaml.Shapes.Polygon();
+		PointCollection pts = new PointCollection();
+		if (mine)
+		{
+			pts.Add(new Point(0.0, 0.0));
+			pts.Add(new Point(11.0, 0.0));
+			pts.Add(new Point(11.0, 9.0));
+		}
+		else
+		{
+			pts.Add(new Point(11.0, 0.0));
+			pts.Add(new Point(0.0, 0.0));
+			pts.Add(new Point(0.0, 9.0));
+		}
+		val.Points = pts;
+		val.Fill = fill;
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)(mine ? 2 : 0);
+		((UIElement)val).IsHitTestVisible = false;
+		return val;
+	}
+
+	private static int _bubbleDiag;
+
+	private UIElement Bubble(Msg m)
+	{
+		// 诊断：为什么气泡全在左边。只记前 6 条，避免日志爆掉。
+		if (_bubbleDiag < 6)
+		{
+			_bubbleDiag++;
+			Api.Diag("Bubble# " + m.msg_id + " mine=" + m.Mine() + " from=" + m.from_id +
+				" meId=" + ((Api.Me == null) ? "(Me=NULL)" : Api.Me.id.ToString()));
+		}
+		//IL_0014: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001a: Expected O, but got Unknown
+		//IL_003f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_006e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c8: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00cf: Expected O, but got Unknown
+		//IL_0173: Unknown result type (might be due to invalid IL or missing references)
+		//IL_017a: Expected O, but got Unknown
+		//IL_00f1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f8: Expected O, but got Unknown
+		//IL_0147: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01db: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01e2: Expected O, but got Unknown
+		//IL_0236: Unknown result type (might be due to invalid IL or missing references)
+		bool flag = m.Mine();
+		Border val = new Border();
+		val.Background = ((!flag) ? Theme.Bubble : Theme.Accent);
+		val.CornerRadius = new CornerRadius(11.0);
+		val.Padding = new Thickness(21.0, 11.0, 21.0, 11.0);
+		Border val2 = val;
+		StackPanel val3 = new StackPanel();
+		TextBlock val4;
+		if (!flag && m.from_name != "")
+		{
+			UIElementCollection children = ((Panel)val3).Children;
+			val4 = new TextBlock();
+			val4.Text = m.from_name;
+			val4.FontSize = 17.0;
+			val4.Foreground = Theme.Dim;
+			((FrameworkElement)val4).Margin = new Thickness(0.0, 0.0, 0.0, 3.0);
+			children.Add((UIElement)(object)val4);
+		}
+		bool flag2 = _recalled.Contains(m.msg_id);
+		// 图片消息：服务端 upload-attachment 返回的 file_path 就是
+		// https://schat.app.workbuddy.host/dl/blob/N，直接给 Image 用。
+		bool isPhoto = (!flag2 && (m.kind == "photo" || m.kind == "image") && !string.IsNullOrEmpty(m.file_path));
+		if (isPhoto)
+		{
+			Image pic = new Image();
+			((FrameworkElement)pic).MaxHeight = 320.0;
+			((FrameworkElement)pic).MaxWidth = 320.0;
+			((FrameworkElement)pic).HorizontalAlignment = (HorizontalAlignment)0;
+			pic.Stretch = (Stretch)0;
+			Border frame = new Border();
+			frame.CornerRadius = new CornerRadius(6.0);
+			frame.Child = (UIElement)(object)pic;
+			((Panel)val3).Children.Add((UIElement)(object)frame);
+			Image src = pic;
+			BitmapImage bi = new BitmapImage();
+			try
+			{
+				bi.UriSource = new Uri(Api.BlobUrl(m.file_path), UriKind.Absolute);
+				src.Source = (ImageSource)(object)bi;
+				Api.Diag("img load " + Api.BlobUrl(m.file_path));
+			}
+			catch (Exception exImg)
+			{
+				Api.Diag("img fail " + exImg.Message);
+			}
+		}
+		else
+		{
+			UIElementCollection children2 = ((Panel)val3).Children;
+			val4 = new TextBlock();
+			val4.Text = ((!flag2) ? m.DisplayText() : "已撤回");
+			val4.FontSize = 27.0;
+			val4.Foreground = ((!flag2) ? Theme.Text : Theme.Dim);
+			val4.TextWrapping = (TextWrapping)2;
+			children2.Add((UIElement)(object)val4);
+		}
+		UIElementCollection children3 = ((Panel)val3).Children;
+		val4 = new TextBlock();
+		val4.Text = ShortTime(m.created_at);
+		val4.FontSize = 16.0;
+		val4.Foreground = Theme.Dim;
+		((FrameworkElement)val4).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		((FrameworkElement)val4).HorizontalAlignment = (HorizontalAlignment)2;
+		children3.Add((UIElement)(object)val4);
+		val2.Child = (UIElement)(object)val3;
+		Msg mm = m;
+		// 外层 Grid 负责对齐（我的靠右、别人的靠左）和 70 的留白，
+		// 里面叠气泡 + 底部小角，这样角始终贴在气泡下沿。
+		Grid wrap = new Grid();
+		((FrameworkElement)wrap).Margin = new Thickness((double)(flag ? 70 : 0), 4.0, (double)((!flag) ? 70 : 0), 4.0);
+		((FrameworkElement)wrap).HorizontalAlignment = (HorizontalAlignment)(flag ? 2 : 0);
+		((Panel)wrap).Children.Add((UIElement)(object)val2);
+		Windows.UI.Xaml.Shapes.Polygon ta = BubbleTail(flag, val.Background);
+		((FrameworkElement)ta).VerticalAlignment = (VerticalAlignment)2;
+		((Panel)wrap).Children.Add((UIElement)(object)ta);
+		return (UIElement)(object)Ui.Row((UIElement)(object)wrap, delegate
+		{
+			BubbleMenu(mm);
+		});
+	}
+
+	private void BubbleMenu(Msg m)
+	{
+		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0010: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Invalid comparison between Unknown and I4
+		// 「取消 -> 直接返回」的结构在异步对话框下要反过来：把确认后的动作放进回调。
+		UwpCompat.Confirm("消息", "这条消息要撤回吗？", delegate
+		{
+			Api.ActionPost("recall", new Dictionary<string, object> { { "msg_id", m.msg_id } }, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					Poll();
+				});
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_status.Text = "撤回失败：" + err;
+				});
+			});
+		});
+	}
+
+	private static string ShortTime(string s)
+	{
+		if (string.IsNullOrEmpty(s))
+		{
+			return "";
+		}
+		if (s.Length >= 16)
+		{
+			return s.Substring(11, 5);
+		}
+		return s;
+	}
+
+	private async void PickPhoto()
+	{
+		// WP8.1 的 PhotoChooserTask -> UWP 的 FileOpenPicker（异步）
+		try
+		{
+			Windows.Storage.Pickers.FileOpenPicker picker =
+				new Windows.Storage.Pickers.FileOpenPicker();
+			picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary;
+			picker.FileTypeFilter.Add(".jpg");
+			picker.FileTypeFilter.Add(".jpeg");
+			picker.FileTypeFilter.Add(".png");
+			Windows.Storage.StorageFile file = await picker.PickSingleFileAsync();
+			if (file == null)
+			{
+				return;
+			}
+			_status.Text = "上传中…";
+			byte[] data;
+			using (Stream src = await file.OpenStreamForReadAsync())
+			{
+				MemoryStream ms = new MemoryStream();
+				await src.CopyToAsync(ms);
+				data = ms.ToArray();
+			}
+			Api.UploadAttachment(data, "photo.jpg", delegate(string path, long size)
+			{
+				if (string.IsNullOrEmpty(path))
+				{
+					UwpCompat.UiPost(delegate { _status.Text = "上传失败"; });
+				}
+				else
+				{
+					Api.SendMedia(_convId, "photo", path, "photo.jpg", (size <= 0) ? data.Length : size, delegate
+					{
+						UwpCompat.UiPost(delegate
+						{
+							_status.Text = "";
+							Poll();
+						});
+					}, delegate(string err)
+					{
+						UwpCompat.UiPost(delegate { _status.Text = "发送失败：" + err; });
+					});
+				}
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate { _status.Text = "上传失败：" + err; });
+			});
+		}
+		catch (Exception ex)
+		{
+			_status.Text = "选图失败：" + ex.Message;
+		}
+	}
+
+	private void DoSend()
+	{
+		string text = _input.Text.Trim();
+		if (text.Length == 0)
+		{
+			return;
+		}
+		if (_convId <= 0)
+		{
+			_status.Text = "会话还没打开";
+			return;
+		}
+		_input.Text = "";
+		_status.Text = "发送中…";
+		Api.ActionPost("send", new Dictionary<string, object>
+		{
+			{ "conv_id", _convId },
+			{ "kind", "text" },
+			{ "text", text }
+		}, delegate(string body)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				Dictionary<string, object> d = new Dictionary<string, object>();
+				try
+				{
+					d = Json.ParseObject(body);
+				}
+				catch
+				{
+				}
+				string text2 = Json.Str(d, "error");
+				if (text2 != "")
+				{
+					_status.Text = "发送失败：" + text2;
+					_input.Text = text;
+				}
+				else
+				{
+					_status.Text = "";
+					Poll();
+				}
+			});
+		}, delegate(string err2)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_status.Text = "发送失败：" + err2;
+				_input.Text = text;
+			});
+		});
+	}
+}
+public class NewChatPage : Page
+{
+	private readonly StackPanel _results = new StackPanel();
+
+	public NewChatPage()
+	{
+		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Expected O, but got Unknown
+		//IL_00a0: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a7: Expected O, but got Unknown
+		//IL_00cd: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e2: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00e9: Expected O, but got Unknown
+		//IL_00eb: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0103: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010a: Expected O, but got Unknown
+		//IL_0116: Unknown result type (might be due to invalid IL or missing references)
+		//IL_012e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0135: Expected O, but got Unknown
+		//IL_0137: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0148: Unknown result type (might be due to invalid IL or missing references)
+		//IL_014f: Expected O, but got Unknown
+		//IL_017d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0184: Expected O, but got Unknown
+		//IL_01dd: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01e4: Expected O, but got Unknown
+		//IL_023a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_025e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0265: Expected O, but got Unknown
+		//IL_0301: Unknown result type (might be due to invalid IL or missing references)
+		//IL_030b: Expected O, but got Unknown
+		NewChatPage newChatPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("联系人", "新消息", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		TextBlock st = Ui.Status(body);
+		MField q = new MField("搜索联系人和群聊", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)q.Root);
+		Grid val = new Grid();
+		((FrameworkElement)val).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+		Grid val2 = val;
+		ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+		ColumnDefinition val3 = new ColumnDefinition();
+		val3.Width = GridLength.Auto;
+		columnDefinitions.Add(val3);
+		ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+		val3 = new ColumnDefinition();
+		val3.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions2.Add(val3);
+		ColumnDefinitionCollection columnDefinitions3 = val2.ColumnDefinitions;
+		val3 = new ColumnDefinition();
+		val3.Width = GridLength.Auto;
+		columnDefinitions3.Add(val3);
+		Border val4 = new Border();
+		((FrameworkElement)val4).Width = 52.0;
+		((FrameworkElement)val4).Height = 52.0;
+		val4.Background = Theme.Accent;
+		TextBlock val5 = new TextBlock();
+		val5.Text = "+";
+		val5.FontSize = 27.0;
+		val5.Foreground = Theme.Text;
+		((FrameworkElement)val5).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+		val4.Child = (UIElement)(object)val5;
+		Border val6 = val4;
+		Grid.SetColumn((FrameworkElement)(object)val6, 0);
+		((Panel)val2).Children.Add((UIElement)(object)val6);
+		val5 = new TextBlock();
+		val5.Text = "新建群聊";
+		val5.FontSize = 25.0;
+		val5.Foreground = Theme.Text;
+		((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+		((FrameworkElement)val5).Margin = new Thickness(17.0, 0.0, 0.0, 0.0);
+		TextBlock val7 = val5;
+		Grid.SetColumn((FrameworkElement)(object)val7, 1);
+		((Panel)val2).Children.Add((UIElement)(object)val7);
+		val5 = new TextBlock();
+		val5.Text = "›";
+		val5.FontSize = 27.0;
+		val5.Foreground = Theme.Dim;
+		((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+		TextBlock val8 = val5;
+		Grid.SetColumn((FrameworkElement)(object)val8, 2);
+		((Panel)val2).Children.Add((UIElement)(object)val8);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val2, delegate
+		{
+			Nav.To((Page)(object)new CreateGroupPage());
+		}));
+		((Panel)body).Children.Add((UIElement)(object)_results);
+		q.Text.TextChanged += (TextChangedEventHandler)delegate
+		{
+			string text = q.Value.Trim();
+			if (text.Length == 0)
+			{
+				((Panel)newChatPage._results).Children.Clear();
+				st.Text = "";
+			}
+			else
+			{
+				newChatPage.DoFind(text, st);
+			}
+		};
+		((UserControl)this).Content = (UIElement)(object)content;
+	}
+
+	private void DoFind(string query, TextBlock st)
+	{
+		((Panel)_results).Children.Clear();
+		st.Text = "搜索中…";
+		Api.Action("find&q=" + Uri.EscapeDataString(query), delegate(string resp)
+		{
+			List<Friend> list = new List<Friend>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(resp);
+				List<object> list2 = Json.Arr(d, "users");
+				if (list2.Count == 0)
+				{
+					list2 = Json.Arr(d, "found");
+				}
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(Friend.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_009c: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00a3: Expected O, but got Unknown
+				//IL_00c9: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00dc: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00e3: Expected O, but got Unknown
+				//IL_00ef: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0106: Unknown result type (might be due to invalid IL or missing references)
+				//IL_010d: Expected O, but got Unknown
+				//IL_010f: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0120: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0127: Expected O, but got Unknown
+				//IL_012e: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0135: Expected O, but got Unknown
+				//IL_0179: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0180: Expected O, but got Unknown
+				//IL_01d9: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01e0: Expected O, but got Unknown
+				//IL_022f: Unknown result type (might be due to invalid IL or missing references)
+				//IL_025f: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0276: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0280: Expected O, but got Unknown
+				((Panel)_results).Children.Clear();
+				if (list.Count == 0)
+				{
+					st.Text = "没有找到“" + query + "”。";
+					return;
+				}
+				st.Text = "";
+				foreach (Friend item2 in list)
+				{
+					Friend ff = item2;
+					Grid val = new Grid();
+					((FrameworkElement)val).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+					Grid val2 = val;
+					ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+					ColumnDefinition val3 = new ColumnDefinition();
+					val3.Width = new GridLength(1.0, (GridUnitType)2);
+					columnDefinitions.Add(val3);
+					ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+					val3 = new ColumnDefinition();
+					val3.Width = GridLength.Auto;
+					columnDefinitions2.Add(val3);
+					StackPanel val4 = new StackPanel();
+					UIElementCollection children = ((Panel)val4).Children;
+					TextBlock val5 = new TextBlock();
+					val5.Text = ff.DisplayName();
+					val5.FontSize = 25.0;
+					val5.Foreground = Theme.Text;
+					val5.TextTrimming = (TextTrimming)2;
+					children.Add((UIElement)(object)val5);
+					UIElementCollection children2 = ((Panel)val4).Children;
+					val5 = new TextBlock();
+					val5.Text = "ID " + ff.user_id;
+					val5.FontSize = 16.0;
+					val5.Foreground = Theme.Dim;
+					children2.Add((UIElement)(object)val5);
+					Grid.SetColumn((FrameworkElement)(object)val4, 0);
+					((Panel)val2).Children.Add((UIElement)(object)val4);
+					Button val6 = new Button();
+					((ContentControl)val6).Content = "加好友";
+					((FrameworkElement)val6).Height = 46.0;
+					((Control)val6).FontSize = 17.0;
+					((Control)val6).Background = Theme.Accent;
+					((Control)val6).Foreground = Theme.Text;
+					((Control)val6).BorderThickness = new Thickness(0.0);
+					((Control)val6).Padding = new Thickness(16.0, 0.0, 16.0, 0.0);
+					Button val7 = val6;
+					((ButtonBase)val7).Click += (RoutedEventHandler)delegate
+					{
+						Api.ActionPost("request", new Dictionary<string, object>
+						{
+							{ "to_id", ff.user_id },
+							{
+								"note",
+								"你好，我是 " + ((Api.Me == null) ? "SChat 用户" : Api.Me.username)
+							}
+						}, delegate
+						{
+							UwpCompat.UiPost(delegate
+							{
+								st.Text = "好友申请已发出";
+							});
+						}, delegate(string e3)
+						{
+							UwpCompat.UiPost(delegate
+							{
+								st.Text = "发送失败：" + e3;
+							});
+						});
+					};
+					Grid.SetColumn((FrameworkElement)(object)val7, 1);
+					((Panel)val2).Children.Add((UIElement)(object)val7);
+					((Panel)_results).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val2, delegate
+					{
+						ChatPage.CurrentConv = 0;
+						ChatPage.CurrentPeer = ff.user_id;
+						ChatPage.CurrentTitle = ff.DisplayName();
+						Nav.To((Page)(object)new ChatPage());
+					}));
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				st.Text = "搜索失败：" + err;
+			});
+		});
+	}
+}
+public class CreateGroupPage : Page
+{
+	private readonly List<int> _selected = new List<int>();
+
+	private readonly TextBlock _picked;
+
+	private readonly StackPanel _list = new StackPanel();
+
+	private readonly TextBlock _st;
+
+	public CreateGroupPage()
+	{
+		//IL_0012: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001c: Expected O, but got Unknown
+		//IL_00a0: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a7: Expected O, but got Unknown
+		//IL_00f5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_011d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0124: Expected O, but got Unknown
+		//IL_0172: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01a0: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01a7: Expected O, but got Unknown
+		//IL_01f6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_022e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0245: Unknown result type (might be due to invalid IL or missing references)
+		//IL_024f: Expected O, but got Unknown
+		//IL_026b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0275: Expected O, but got Unknown
+		CreateGroupPage createGroupPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("群聊", "新建群聊", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		MField name = new MField("群名称", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)name.Root);
+		TextBlock val = new TextBlock();
+		val.Text = "已选 0 人";
+		val.FontSize = 19.0;
+		val.Foreground = Theme.Dim;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		_picked = val;
+		((Panel)body).Children.Add((UIElement)(object)_picked);
+		UIElementCollection children = ((Panel)body).Children;
+		val = new TextBlock();
+		val.Text = "你将担任群主";
+		val.FontSize = 16.0;
+		val.Foreground = Theme.Dim;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 2.0, 0.0, 10.0);
+		children.Add((UIElement)(object)val);
+		_st = Ui.Status(body);
+		((Panel)body).Children.Add((UIElement)(object)_list);
+		Button val2 = new Button();
+		((ContentControl)val2).Content = "创建群聊";
+		((FrameworkElement)val2).Height = 72.0;
+		((Control)val2).FontSize = 25.0;
+		((Control)val2).Background = Theme.Accent;
+		((Control)val2).Foreground = Theme.Text;
+		((Control)val2).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val2).Margin = new Thickness(0.0, 16.0, 0.0, 0.0);
+		Button val3 = val2;
+		((ButtonBase)val3).Click += (RoutedEventHandler)delegate
+		{
+			string text = name.Value.Trim();
+			if (text.Length == 0)
+			{
+				createGroupPage._st.Text = "先填群名称";
+			}
+			else if (createGroupPage._selected.Count == 0)
+			{
+				createGroupPage._st.Text = "至少选一个成员";
+			}
+			else
+			{
+				createGroupPage._st.Text = "创建中…";
+				List<string> list = new List<string>();
+				foreach (int item in createGroupPage._selected)
+				{
+					list.Add(item.ToString());
+				}
+				Api.ActionPost("group", new Dictionary<string, object>
+				{
+					{ "title", text },
+					{
+						"members",
+						string.Join(",", list.ToArray())
+					}
+				}, delegate(string resp)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						Dictionary<string, object> d = new Dictionary<string, object>();
+						try
+						{
+							d = Json.ParseObject(resp);
+						}
+						catch
+						{
+						}
+						string text2 = Json.Str(d, "error");
+						if (text2 != "")
+						{
+							createGroupPage._st.Text = "创建失败：" + text2;
+						}
+						else
+						{
+							Nav.To((Page)(object)new ChatListPage());
+						}
+					});
+				}, delegate(string e2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						createGroupPage._st.Text = "创建失败：" + e2;
+					});
+				});
+			}
+		};
+		((Panel)body).Children.Add((UIElement)(object)val3);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			createGroupPage.LoadFriends();
+		};
+	}
+
+	private void LoadFriends()
+	{
+		_st.Text = "载入联系人…";
+		Api.Action("friends", delegate(string body)
+		{
+			List<Friend> list = new List<Friend>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				List<object> list2 = Json.Arr(d, "friends");
+				if (list2.Count == 0)
+				{
+					list2 = Json.Arr(d, "users");
+				}
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(Friend.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_007d: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0084: Expected O, but got Unknown
+				//IL_00aa: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00bd: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00c4: Expected O, but got Unknown
+				//IL_00d0: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00e7: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00ee: Expected O, but got Unknown
+				//IL_00f0: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0101: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0108: Expected O, but got Unknown
+				//IL_010f: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0116: Expected O, but got Unknown
+				//IL_015a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0161: Expected O, but got Unknown
+				//IL_01ac: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01b3: Expected O, but got Unknown
+				((Panel)_list).Children.Clear();
+				if (list.Count == 0)
+				{
+					_st.Text = "还没有好友可选";
+					return;
+				}
+				_st.Text = "";
+				foreach (Friend item2 in list)
+				{
+					Friend ff = item2;
+					Grid val = new Grid();
+					((FrameworkElement)val).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+					Grid val2 = val;
+					ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+					ColumnDefinition val3 = new ColumnDefinition();
+					val3.Width = new GridLength(1.0, (GridUnitType)2);
+					columnDefinitions.Add(val3);
+					ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+					val3 = new ColumnDefinition();
+					val3.Width = GridLength.Auto;
+					columnDefinitions2.Add(val3);
+					StackPanel val4 = new StackPanel();
+					UIElementCollection children = ((Panel)val4).Children;
+					TextBlock val5 = new TextBlock();
+					val5.Text = ff.DisplayName();
+					val5.FontSize = 27.0;
+					val5.Foreground = Theme.Text;
+					val5.TextTrimming = (TextTrimming)2;
+					children.Add((UIElement)(object)val5);
+					UIElementCollection children2 = ((Panel)val4).Children;
+					val5 = new TextBlock();
+					val5.Text = ff.username;
+					val5.FontSize = 17.0;
+					val5.Foreground = Theme.Dim;
+					children2.Add((UIElement)(object)val5);
+					Grid.SetColumn((FrameworkElement)(object)val4, 0);
+					((Panel)val2).Children.Add((UIElement)(object)val4);
+					val5 = new TextBlock();
+					val5.Text = "";
+					val5.FontSize = 19.0;
+					val5.Foreground = Theme.Accent;
+					((FrameworkElement)val5).VerticalAlignment = (VerticalAlignment)1;
+					TextBlock mark = val5;
+					Grid.SetColumn((FrameworkElement)(object)mark, 1);
+					((Panel)val2).Children.Add((UIElement)(object)mark);
+					((Panel)_list).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val2, delegate
+					{
+						if (_selected.Contains(ff.user_id))
+						{
+							_selected.Remove(ff.user_id);
+							mark.Text = "";
+						}
+						else
+						{
+							_selected.Add(ff.user_id);
+							mark.Text = "✓";
+						}
+						_picked.Text = "已选 " + _selected.Count + " 人";
+					}));
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_st.Text = "载入失败：" + err;
+			});
+		});
+	}
+}
+public class GroupInfoPage : Page
+{
+	public static int ConvId;
+
+	private readonly StackPanel _members = new StackPanel();
+
+	private readonly TextBlock _st;
+
+	private ChatItem _chat;
+
+	public GroupInfoPage()
+	{
+		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Expected O, but got Unknown
+		//IL_0086: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008d: Expected O, but got Unknown
+		//IL_00e3: Unknown result type (might be due to invalid IL or missing references)
+		//IL_024d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0254: Expected O, but got Unknown
+		//IL_027a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0297: Unknown result type (might be due to invalid IL or missing references)
+		//IL_029e: Expected O, but got Unknown
+		//IL_02aa: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0373: Unknown result type (might be due to invalid IL or missing references)
+		//IL_037a: Expected O, but got Unknown
+		//IL_0381: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0388: Expected O, but got Unknown
+		//IL_0394: Unknown result type (might be due to invalid IL or missing references)
+		//IL_03ac: Unknown result type (might be due to invalid IL or missing references)
+		//IL_03b3: Expected O, but got Unknown
+		//IL_03b5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0400: Unknown result type (might be due to invalid IL or missing references)
+		//IL_040a: Expected O, but got Unknown
+		GroupInfoPage groupInfoPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid val = Ui.Scaffold("群聊", "群信息", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		_st = Ui.Status(body);
+		Ui.SectionTitle(body, "群公告");
+		TextBlock val2 = new TextBlock();
+		val2.Text = "no announcement yet.";
+		val2.FontSize = 21.0;
+		val2.Foreground = Theme.Text;
+		val2.TextWrapping = (TextWrapping)2;
+		((FrameworkElement)val2).Margin = new Thickness(0.0, 2.0, 0.0, 10.0);
+		TextBlock announce = val2;
+		((Panel)body).Children.Add((UIElement)(object)announce);
+		((Panel)body).Children.Add((UIElement)(object)GroupToggle("消息免打扰", delegate
+		{
+			groupInfoPage.DoToggle("mute");
+		}));
+		((Panel)body).Children.Add((UIElement)(object)GroupToggle("全员禁言", delegate
+		{
+			groupInfoPage.DoToggle("muteall");
+		}));
+		((Panel)body).Children.Add((UIElement)(object)GroupToggle("置顶会话", delegate
+		{
+			groupInfoPage.DoToggle("pin");
+		}));
+		Ui.SectionTitle(body, "成员");
+		((Panel)body).Children.Add((UIElement)(object)_members);
+		Ui.SectionTitle(body, "操作");
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("群名称", delegate
+		{
+			groupInfoPage.Rename();
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("聊天背景", delegate
+		{
+			groupInfoPage.SetBg();
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("转让群主", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			UwpCompat.Alert("转让群主", "把群主交给其他人（WP8.1 端暂只做提示，需要在安卓端完成转让）。");
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("清空聊天记录", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0011: Invalid comparison between Unknown and I4
+			UwpCompat.Confirm("清空聊天记录", "从这台设备上删除全部消息，确定？", delegate
+				{
+				groupInfoPage._st.Text = "已清空本地记录";
+			});
+		}));
+		Grid val3 = new Grid();
+		((FrameworkElement)val3).Margin = new Thickness(6.0, 4.0, 6.0, 8.0);
+		Grid val4 = val3;
+		for (int i = 0; i < 3; i++)
+		{
+			ColumnDefinitionCollection columnDefinitions = val4.ColumnDefinitions;
+			ColumnDefinition val5 = new ColumnDefinition();
+			val5.Width = new GridLength(1.0, (GridUnitType)2);
+			columnDefinitions.Add(val5);
+		}
+		Button val6 = BarBtn("✎", "编辑", delegate
+		{
+			groupInfoPage.EditAnnounce(announce);
+		});
+		Button val7 = BarBtn("+", "添加", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			UwpCompat.Alert("添加成员", "添加成员需要在安卓端选定后同步。");
+		});
+		Button val8 = BarBtn("←", "退群", delegate
+		{
+			groupInfoPage.Leave(dissolve: false);
+		});
+		Grid.SetColumn((FrameworkElement)(object)val6, 0);
+		((Panel)val4).Children.Add((UIElement)(object)val6);
+		Grid.SetColumn((FrameworkElement)(object)val7, 1);
+		((Panel)val4).Children.Add((UIElement)(object)val7);
+		Grid.SetColumn((FrameworkElement)(object)val8, 2);
+		((Panel)val4).Children.Add((UIElement)(object)val8);
+		Grid val9 = new Grid();
+		RowDefinitionCollection rowDefinitions = val9.RowDefinitions;
+		RowDefinition val10 = new RowDefinition();
+		val10.Height = new GridLength(1.0, (GridUnitType)2);
+		rowDefinitions.Add(val10);
+		RowDefinitionCollection rowDefinitions2 = val9.RowDefinitions;
+		val10 = new RowDefinition();
+		val10.Height = GridLength.Auto;
+		rowDefinitions2.Add(val10);
+		Grid.SetRow((FrameworkElement)(object)val, 0);
+		((Panel)val9).Children.Add((UIElement)(object)val);
+		Grid.SetRow((FrameworkElement)(object)val4, 1);
+		((Panel)val9).Children.Add((UIElement)(object)val4);
+		((UserControl)this).Content = (UIElement)(object)val9;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			groupInfoPage.Load();
+		};
+	}
+
+	private static Button BarBtn(string glyph, string label, Action onClick)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0022: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0028: Expected O, but got Unknown
+		//IL_005c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0062: Expected O, but got Unknown
+		//IL_00af: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00bf: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c6: Expected O, but got Unknown
+		//IL_00e5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0116: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)1;
+		StackPanel val2 = val;
+		UIElementCollection children = ((Panel)val2).Children;
+		TextBlock val3 = new TextBlock();
+		val3.Text = glyph;
+		val3.FontSize = 26.0;
+		val3.Foreground = Theme.Text;
+		((FrameworkElement)val3).HorizontalAlignment = (HorizontalAlignment)1;
+		children.Add((UIElement)(object)val3);
+		UIElementCollection children2 = ((Panel)val2).Children;
+		val3 = new TextBlock();
+		val3.Text = label;
+		val3.FontSize = 13.0;
+		val3.Foreground = Theme.Dim;
+		((FrameworkElement)val3).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)val3).Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
+		children2.Add((UIElement)(object)val3);
+		Button val4 = new Button();
+		((ContentControl)val4).Content = val2;
+		((Control)val4).Background = Theme.Transparent;
+		((Control)val4).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val4).Height = 64.0;
+		Button val5 = val4;
+		((ButtonBase)val5).Click += (RoutedEventHandler)delegate
+		{
+			onClick();
+		};
+		return val5;
+	}
+
+	private CheckBox GroupToggle(string label, Action onToggle)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0059: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0074: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007e: Expected O, but got Unknown
+		//IL_0086: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0090: Expected O, but got Unknown
+		CheckBox val = new CheckBox();
+		((ContentControl)val).Content = label;
+		((Control)val).FontSize = 23.0;
+		((Control)val).Foreground = Theme.Text;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 8.0, 0.0, 8.0);
+		CheckBox val2 = val;
+		bool suppress = false;
+		((ToggleButton)val2).Checked += (RoutedEventHandler)delegate
+		{
+			if (!suppress)
+			{
+				onToggle();
+			}
+		};
+		((ToggleButton)val2).Unchecked += (RoutedEventHandler)delegate
+		{
+			if (!suppress)
+			{
+				onToggle();
+			}
+		};
+		return val2;
+	}
+
+	private void DoToggle(string kind)
+	{
+		Dictionary<string, object> dictionary = new Dictionary<string, object>();
+		dictionary.Add("conv_id", ConvId);
+		Dictionary<string, object> fields = dictionary;
+		Api.ActionPost((kind == "pin") ? "pin" : ((!(kind == "muteall")) ? "mute" : "muteall"), fields, delegate
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_st.Text = "已更新";
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_st.Text = "失败：" + err;
+			});
+		});
+	}
+
+	private void Rename()
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0019: Expected O, but got Unknown
+		//IL_003e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0057: Expected O, but got Unknown
+		//IL_00a5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b7: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00be: Expected O, but got Unknown
+		//IL_0118: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0146: Unknown result type (might be due to invalid IL or missing references)
+		//IL_014d: Expected O, but got Unknown
+		//IL_019c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01d4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01fc: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0203: Expected O, but got Unknown
+		//IL_0223: Unknown result type (might be due to invalid IL or missing references)
+		//IL_022d: Expected O, but got Unknown
+		Grid val = new Grid();
+		StackPanel val2 = new StackPanel();
+		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
+		StackPanel val3 = val2;
+		UIElementCollection children = ((Panel)val3).Children;
+		TextBlock val4 = new TextBlock();
+		val4.Text = "群名称";
+		val4.FontSize = 34.0;
+		val4.Foreground = Theme.Text;
+		((FrameworkElement)val4).Margin = new Thickness(0.0, 0.0, 0.0, 12.0);
+		children.Add((UIElement)(object)val4);
+		TextBox val5 = new TextBox();
+		((Control)val5).FontSize = 23.0;
+		val5.Text = ((_chat == null) ? "" : _chat.title);
+		((Control)val5).Background = Theme.Card;
+		((Control)val5).Foreground = Theme.Text;
+		((Control)val5).BorderThickness = new Thickness(2.0);
+		((Control)val5).BorderBrush = Theme.Dim;
+		TextBox input = val5;
+		((Panel)val3).Children.Add((UIElement)(object)input);
+		Button val6 = new Button();
+		((ContentControl)val6).Content = "保存";
+		((FrameworkElement)val6).Height = 56.0;
+		((Control)val6).FontSize = 21.0;
+		((Control)val6).Background = Theme.Accent;
+		((Control)val6).Foreground = Theme.Text;
+		((Control)val6).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val6).HorizontalAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val6).Margin = new Thickness(0.0, 14.0, 0.0, 0.0);
+		Button val7 = val6;
+		((Panel)val3).Children.Add((UIElement)(object)val7);
+		((Panel)val).Children.Add((UIElement)(object)val3);
+		Popup val8 = new Popup();
+		val8.Child = (UIElement)(object)val;
+		val8.IsOpen = true;
+		Popup popup = val8;
+		((ButtonBase)val7).Click += (RoutedEventHandler)delegate
+		{
+			popup.IsOpen = false;
+			Api.ActionPost("rename", new Dictionary<string, object>
+			{
+				{ "conv_id", ConvId },
+				{
+					"title",
+					input.Text.Trim()
+				}
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_st.Text = "已修改群名";
+				});
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_st.Text = "失败：" + err;
+				});
+			});
+		};
+	}
+
+	private void SetBg()
+	{
+		string[] presets = new string[6] { "", "#1C1C1E", "#0A2A3A", "#2A1A2A", "#1A2A1A", "#2A2A1A" };
+		string[] names = new string[6] { "默认", "深灰", "暗蓝", "暗紫", "暗绿", "暗黄" };
+		Ui.ShowMenu(names, delegate(int idx)
+		{
+			Api.ActionPost("setbg", new Dictionary<string, object>
+			{
+				{ "conv_id", ConvId },
+				{
+					"bg",
+					presets[idx]
+				}
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_st.Text = "背景已设为「" + names[idx] + "」";
+				});
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_st.Text = "失败：" + err;
+				});
+			});
+		});
+	}
+
+	private void SetAdmin(int userId, string name, bool on)
+	{
+		Api.ActionPost("setadmin", new Dictionary<string, object>
+		{
+			{ "conv_id", ConvId },
+			{ "user_id", userId },
+			{ "on", on }
+		}, delegate
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_st.Text = ((!on) ? "已取消管理员：" : "已设为管理员：") + name;
+				Nav.To((Page)(object)new GroupInfoPage());
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_st.Text = "失败：" + err;
+			});
+		});
+	}
+
+	private void EditAnnounce(TextBlock announce)
+	{
+		//IL_0014: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001a: Expected O, but got Unknown
+		//IL_001a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0020: Expected O, but got Unknown
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0057: Unknown result type (might be due to invalid IL or missing references)
+		//IL_005e: Expected O, but got Unknown
+		//IL_00ac: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00be: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c5: Expected O, but got Unknown
+		//IL_0118: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0146: Unknown result type (might be due to invalid IL or missing references)
+		//IL_014d: Expected O, but got Unknown
+		//IL_019c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01d4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01fc: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0203: Expected O, but got Unknown
+		//IL_0223: Unknown result type (might be due to invalid IL or missing references)
+		//IL_022d: Expected O, but got Unknown
+		Grid val = new Grid();
+		StackPanel val2 = new StackPanel();
+		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
+		StackPanel val3 = val2;
+		UIElementCollection children = ((Panel)val3).Children;
+		TextBlock val4 = new TextBlock();
+		val4.Text = "群公告";
+		val4.FontSize = 34.0;
+		val4.Foreground = Theme.Text;
+		((FrameworkElement)val4).Margin = new Thickness(0.0, 0.0, 0.0, 12.0);
+		children.Add((UIElement)(object)val4);
+		TextBox val5 = new TextBox();
+		((Control)val5).FontSize = 21.0;
+		val5.AcceptsReturn = true;
+		((FrameworkElement)val5).Height = 200.0;
+		val5.TextWrapping = (TextWrapping)2;
+		((Control)val5).Background = Theme.Card;
+		((Control)val5).Foreground = Theme.Text;
+		((Control)val5).BorderThickness = new Thickness(2.0);
+		((Control)val5).BorderBrush = Theme.Dim;
+		TextBox input = val5;
+		((Panel)val3).Children.Add((UIElement)(object)input);
+		Button val6 = new Button();
+		((ContentControl)val6).Content = "保存";
+		((FrameworkElement)val6).Height = 56.0;
+		((Control)val6).FontSize = 21.0;
+		((Control)val6).Background = Theme.Accent;
+		((Control)val6).Foreground = Theme.Text;
+		((Control)val6).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val6).HorizontalAlignment = (HorizontalAlignment)3;
+		((FrameworkElement)val6).Margin = new Thickness(0.0, 14.0, 0.0, 0.0);
+		Button val7 = val6;
+		((Panel)val3).Children.Add((UIElement)(object)val7);
+		((Panel)val).Children.Add((UIElement)(object)val3);
+		Popup val8 = new Popup();
+		val8.Child = (UIElement)(object)val;
+		val8.IsOpen = true;
+		Popup popup = val8;
+		((ButtonBase)val7).Click += (RoutedEventHandler)delegate
+		{
+			popup.IsOpen = false;
+			Api.ActionPost("announce", new Dictionary<string, object>
+			{
+				{ "conv_id", ConvId },
+				{
+					"text",
+					input.Text.Trim()
+				}
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					announce.Text = input.Text.Trim();
+					_st.Text = "公告已更新";
+				});
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_st.Text = "失败：" + err;
+				});
+			});
+		};
+	}
+
+	private void Leave(bool dissolve)
+	{
+		//IL_002b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0031: Invalid comparison between Unknown and I4
+		// 「取消 -> 直接返回」在异步对话框下要反过来：把确认后的动作放进回调。
+		UwpCompat.Confirm((!dissolve) ? "退群" : "解散群聊",
+			(!dissolve) ? "确定退出这个群？" : "解散后不可恢复，确定？",
+			delegate
+		{
+			Api.ActionPost((!dissolve) ? "leave" : "dissolve", new Dictionary<string, object> { { "conv_id", ConvId } }, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					Nav.To((Page)(object)new ChatListPage());
+				});
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_st.Text = "失败：" + err;
+				});
+			});
+		});
+	}
+
+	private void Load()
+	{
+		_st.Text = "载入中…";
+		Api.Action("chats", delegate(string b2)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				//IL_0107: Unknown result type (might be due to invalid IL or missing references)
+				//IL_010e: Expected O, but got Unknown
+				//IL_0134: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0149: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0150: Expected O, but got Unknown
+				//IL_015c: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0174: Unknown result type (might be due to invalid IL or missing references)
+				//IL_017b: Expected O, but got Unknown
+				//IL_017d: Unknown result type (might be due to invalid IL or missing references)
+				//IL_018e: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0195: Expected O, but got Unknown
+				//IL_019c: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01a3: Expected O, but got Unknown
+				//IL_01db: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01e2: Expected O, but got Unknown
+				_st.Text = "";
+				((Panel)_members).Children.Clear();
+				try
+				{
+					Dictionary<string, object> d = Json.ParseObject(b2);
+					foreach (object item in Json.Arr(d, "chats"))
+					{
+						if (item is Dictionary<string, object> d2 && ChatItem.PickInt(d2, "conv_id", "id") == ConvId)
+						{
+							_chat = ChatItem.FromJson(d2);
+							{
+								foreach (object item2 in Json.Arr(d2, "members"))
+								{
+									if (item2 is Dictionary<string, object> d3)
+									{
+										string un = Json.Str(d3, "username");
+										bool flag = Json.Bool(d3, "admin");
+										Grid val = new Grid();
+										((FrameworkElement)val).Margin = new Thickness(0.0, 8.0, 0.0, 8.0);
+										Grid val2 = val;
+										ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+										ColumnDefinition val3 = new ColumnDefinition();
+										val3.Width = new GridLength(1.0, (GridUnitType)2);
+										columnDefinitions.Add(val3);
+										ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+										val3 = new ColumnDefinition();
+										val3.Width = GridLength.Auto;
+										columnDefinitions2.Add(val3);
+										StackPanel val4 = new StackPanel();
+										UIElementCollection children = ((Panel)val4).Children;
+										TextBlock val5 = new TextBlock();
+										val5.Text = un;
+										val5.FontSize = 25.0;
+										val5.Foreground = Theme.Text;
+										children.Add((UIElement)(object)val5);
+										UIElementCollection children2 = ((Panel)val4).Children;
+										val5 = new TextBlock();
+										val5.Text = ((!flag) ? "成员" : "管理员");
+										val5.FontSize = 16.0;
+										val5.Foreground = Theme.Dim;
+										children2.Add((UIElement)(object)val5);
+										Grid.SetColumn((FrameworkElement)(object)val4, 0);
+										((Panel)val2).Children.Add((UIElement)(object)val4);
+										int muid = Json.Int(d3, "id");
+										bool madmin = flag;
+										((Panel)_members).Children.Add((UIElement)(object)Ui.HoldRow((UIElement)(object)val2, delegate
+										{
+										}, delegate
+										{
+											SetAdmin(muid, un, !madmin);
+										}));
+									}
+								}
+								break;
+							}
+						}
+					}
+				}
+				catch
+				{
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				_st.Text = "载入失败：" + err;
+			});
+		});
+	}
+}
+public class SearchPage : Page
+{
+	private readonly StackPanel _results = new StackPanel();
+
+	private readonly List<ChatItem> _chats = new List<ChatItem>();
+
+	public SearchPage()
+	{
+		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Expected O, but got Unknown
+		//IL_00ab: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b2: Expected O, but got Unknown
+		//IL_0101: Unknown result type (might be due to invalid IL or missing references)
+		//IL_013e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0148: Expected O, but got Unknown
+		//IL_0157: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0161: Expected O, but got Unknown
+		SearchPage searchPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("搜索", "搜索", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		TextBlock st = Ui.Status(body);
+		MField q = new MField("联系人、群聊、消息", secret: false);
+		((Panel)body).Children.Add((UIElement)(object)q.Root);
+		Button val = new Button();
+		((ContentControl)val).Content = "搜索";
+		((FrameworkElement)val).Height = 60.0;
+		((Control)val).FontSize = 23.0;
+		((Control)val).Background = Theme.Accent;
+		((Control)val).Foreground = Theme.Text;
+		((Control)val).BorderThickness = new Thickness(0.0);
+		((FrameworkElement)val).HorizontalAlignment = (HorizontalAlignment)3;
+		Button val2 = val;
+		((Panel)body).Children.Add((UIElement)(object)val2);
+		((Panel)body).Children.Add((UIElement)(object)_results);
+		((ButtonBase)val2).Click += (RoutedEventHandler)delegate
+		{
+			searchPage.DoSearch(q.Value.Trim(), st);
+		};
+		((UserControl)this).Content = (UIElement)(object)content;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			searchPage.Preload();
+		};
+	}
+
+	private void Preload()
+	{
+		Api.Action("chats", delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item in Json.Arr(d, "chats"))
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						_chats.Add(ChatItem.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+		}, null);
+	}
+
+	private void DoSearch(string query, TextBlock st)
+	{
+		//IL_0029: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002f: Expected O, but got Unknown
+		//IL_0079: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ea: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f1: Expected O, but got Unknown
+		//IL_0117: Unknown result type (might be due to invalid IL or missing references)
+		//IL_012c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0133: Expected O, but got Unknown
+		//IL_013f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0157: Unknown result type (might be due to invalid IL or missing references)
+		//IL_015e: Expected O, but got Unknown
+		//IL_0160: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0171: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0178: Expected O, but got Unknown
+		//IL_017f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0185: Expected O, but got Unknown
+		//IL_0200: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0206: Expected O, but got Unknown
+		//IL_0255: Unknown result type (might be due to invalid IL or missing references)
+		//IL_025c: Expected O, but got Unknown
+		//IL_02ab: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02db: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02f3: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02fd: Expected O, but got Unknown
+		((Panel)_results).Children.Clear();
+		if (query.Length == 0)
+		{
+			st.Text = "输入关键字再搜";
+			return;
+		}
+		int num = 0;
+		TextBlock val = new TextBlock();
+		val.Text = "联系人";
+		val.FontSize = 17.0;
+		val.Foreground = Theme.Dim;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 12.0, 0.0, 8.0);
+		TextBlock val2 = val;
+		((Panel)_results).Children.Add((UIElement)(object)val2);
+		foreach (ChatItem chat in _chats)
+		{
+			if (chat.title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 || chat.last_text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				ChatItem cc = chat;
+				Grid val3 = new Grid();
+				((FrameworkElement)val3).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+				Grid val4 = val3;
+				ColumnDefinitionCollection columnDefinitions = val4.ColumnDefinitions;
+				ColumnDefinition val5 = new ColumnDefinition();
+				val5.Width = new GridLength(1.0, (GridUnitType)2);
+				columnDefinitions.Add(val5);
+				ColumnDefinitionCollection columnDefinitions2 = val4.ColumnDefinitions;
+				val5 = new ColumnDefinition();
+				val5.Width = GridLength.Auto;
+				columnDefinitions2.Add(val5);
+				StackPanel val6 = new StackPanel();
+				UIElementCollection children = ((Panel)val6).Children;
+				val = new TextBlock();
+				val.Text = ((!(cc.title == "")) ? cc.title : ("会话 " + cc.conv_id));
+				val.FontSize = 25.0;
+				val.Foreground = Theme.Text;
+				val.TextTrimming = (TextTrimming)2;
+				children.Add((UIElement)(object)val);
+				UIElementCollection children2 = ((Panel)val6).Children;
+				val = new TextBlock();
+				val.Text = cc.last_text;
+				val.FontSize = 16.0;
+				val.Foreground = Theme.Dim;
+				val.TextTrimming = (TextTrimming)2;
+				children2.Add((UIElement)(object)val);
+				Grid.SetColumn((FrameworkElement)(object)val6, 0);
+				((Panel)val4).Children.Add((UIElement)(object)val6);
+				Button val7 = new Button();
+				((ContentControl)val7).Content = "资料";
+				((FrameworkElement)val7).Height = 44.0;
+				((Control)val7).FontSize = 16.0;
+				((Control)val7).Background = Theme.Card;
+				((Control)val7).Foreground = Theme.Text;
+				((Control)val7).BorderThickness = new Thickness(0.0);
+				((Control)val7).Padding = new Thickness(14.0, 0.0, 14.0, 0.0);
+				Button val8 = val7;
+				((ButtonBase)val8).Click += (RoutedEventHandler)delegate
+				{
+					ChatPage.CurrentConv = cc.conv_id;
+					ChatPage.CurrentTitle = cc.title;
+					Nav.To((Page)(object)new ChatPage());
+				};
+				Grid.SetColumn((FrameworkElement)(object)val8, 1);
+				((Panel)val4).Children.Add((UIElement)(object)val8);
+				((Panel)_results).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val4, delegate
+				{
+					ChatPage.CurrentConv = cc.conv_id;
+					ChatPage.CurrentTitle = cc.title;
+					Nav.To((Page)(object)new ChatPage());
+				}));
+				num++;
+			}
+		}
+		st.Text = ((num != 0) ? "" : ("没有找到“" + query + "”。"));
+		Api.Action("search&q=" + Uri.EscapeDataString(query), delegate(string resp)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				//IL_004b: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0052: Expected O, but got Unknown
+				//IL_0078: Unknown result type (might be due to invalid IL or missing references)
+				//IL_008d: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0094: Expected O, but got Unknown
+				//IL_00d9: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00e0: Expected O, but got Unknown
+				try
+				{
+					Dictionary<string, object> d = Json.ParseObject(resp);
+					foreach (object item in Json.Arr(d, "hits"))
+					{
+						if (item is Dictionary<string, object> d2)
+						{
+							StackPanel val9 = new StackPanel();
+							((FrameworkElement)val9).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+							StackPanel val10 = val9;
+							UIElementCollection children3 = ((Panel)val10).Children;
+							TextBlock val11 = new TextBlock();
+							val11.Text = Json.Str(d2, "text");
+							val11.FontSize = 21.0;
+							val11.Foreground = Theme.Text;
+							val11.TextWrapping = (TextWrapping)2;
+							children3.Add((UIElement)(object)val11);
+							UIElementCollection children4 = ((Panel)val10).Children;
+							val11 = new TextBlock();
+							val11.Text = "会话 " + Json.Int(d2, "conv_id");
+							val11.FontSize = 16.0;
+							val11.Foreground = Theme.Dim;
+							children4.Add((UIElement)(object)val11);
+							int cid = Json.Int(d2, "conv_id");
+							((Panel)_results).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val10, delegate
+							{
+								ChatPage.CurrentConv = cid;
+								ChatPage.CurrentTitle = "会话 " + cid;
+								Nav.To((Page)(object)new ChatPage());
+							}));
+						}
+					}
+				}
+				catch
+				{
+				}
+			});
+		}, null);
+	}
+}
+public class RequestsPage : Page
+{
+	private readonly StackPanel _list = new StackPanel();
+
+	public RequestsPage()
+	{
+		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Expected O, but got Unknown
+		//IL_0099: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a3: Expected O, but got Unknown
+		RequestsPage requestsPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("联系人", "好友申请", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		TextBlock st = Ui.Status(body);
+		((Panel)body).Children.Add((UIElement)(object)_list);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			requestsPage.Load(st);
+		};
+	}
+
+	private void Load(TextBlock st)
+	{
+		st.Text = "载入中…";
+		Api.Action("requests", delegate(string resp)
+		{
+			List<FriendRequest> list = new List<FriendRequest>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(resp);
+				List<object> list2 = Json.Arr(d, "requests");
+				if (list2.Count == 0)
+				{
+					list2 = Json.Arr(d, "pending");
+				}
+				foreach (object item in list2)
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(FriendRequest.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_0087: Unknown result type (might be due to invalid IL or missing references)
+				//IL_008e: Expected O, but got Unknown
+				//IL_00b4: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00c7: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00ce: Expected O, but got Unknown
+				//IL_00da: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00f1: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00f8: Expected O, but got Unknown
+				//IL_00fa: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0111: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0118: Expected O, but got Unknown
+				//IL_011a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_012b: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0132: Expected O, but got Unknown
+				//IL_0145: Unknown result type (might be due to invalid IL or missing references)
+				//IL_014c: Expected O, but got Unknown
+				//IL_0234: Unknown result type (might be due to invalid IL or missing references)
+				//IL_023b: Expected O, but got Unknown
+				//IL_028a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02ba: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02d1: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02db: Expected O, but got Unknown
+				//IL_02f0: Unknown result type (might be due to invalid IL or missing references)
+				//IL_02f7: Expected O, but got Unknown
+				//IL_0346: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0376: Unknown result type (might be due to invalid IL or missing references)
+				//IL_03a6: Unknown result type (might be due to invalid IL or missing references)
+				//IL_03bd: Unknown result type (might be due to invalid IL or missing references)
+				//IL_03c7: Expected O, but got Unknown
+				//IL_01e3: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01ea: Expected O, but got Unknown
+				((Panel)_list).Children.Clear();
+				if (list.Count == 0)
+				{
+					st.Text = "暂无好友申请。";
+					return;
+				}
+				st.Text = "";
+				foreach (FriendRequest item2 in list)
+				{
+					FriendRequest rr = item2;
+					Grid val = new Grid();
+					((FrameworkElement)val).Margin = new Thickness(0.0, 12.0, 0.0, 12.0);
+					Grid val2 = val;
+					ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+					ColumnDefinition val3 = new ColumnDefinition();
+					val3.Width = new GridLength(1.0, (GridUnitType)2);
+					columnDefinitions.Add(val3);
+					ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+					val3 = new ColumnDefinition();
+					val3.Width = GridLength.Auto;
+					columnDefinitions2.Add(val3);
+					ColumnDefinitionCollection columnDefinitions3 = val2.ColumnDefinitions;
+					val3 = new ColumnDefinition();
+					val3.Width = GridLength.Auto;
+					columnDefinitions3.Add(val3);
+					StackPanel val4 = new StackPanel();
+					((FrameworkElement)val4).VerticalAlignment = (VerticalAlignment)1;
+					StackPanel val5 = val4;
+					UIElementCollection children = ((Panel)val5).Children;
+					TextBlock val6 = new TextBlock();
+					val6.Text = ((!(rr.from_name == "")) ? rr.from_name : ("用户 #" + rr.from_id));
+					val6.FontSize = 27.0;
+					val6.Foreground = Theme.Text;
+					val6.TextTrimming = (TextTrimming)2;
+					children.Add((UIElement)(object)val6);
+					if (rr.note != "")
+					{
+						UIElementCollection children2 = ((Panel)val5).Children;
+						val6 = new TextBlock();
+						val6.Text = rr.note;
+						val6.FontSize = 17.0;
+						val6.Foreground = Theme.Dim;
+						children2.Add((UIElement)(object)val6);
+					}
+					Grid.SetColumn((FrameworkElement)(object)val5, 0);
+					((Panel)val2).Children.Add((UIElement)(object)val5);
+					Button val7 = new Button();
+					((ContentControl)val7).Content = "接受";
+					((FrameworkElement)val7).Height = 52.0;
+					((Control)val7).FontSize = 19.0;
+					((Control)val7).Background = Theme.Accent;
+					((Control)val7).Foreground = Theme.Text;
+					((Control)val7).BorderThickness = new Thickness(0.0);
+					((Control)val7).Padding = new Thickness(18.0, 0.0, 18.0, 0.0);
+					Button val8 = val7;
+					((ButtonBase)val8).Click += (RoutedEventHandler)delegate
+					{
+						Api.ActionPost("accept", new Dictionary<string, object> { { "id", rr.id } }, delegate
+						{
+							UwpCompat.UiPost(delegate
+							{
+								Load(st);
+							});
+						}, null);
+					};
+					Grid.SetColumn((FrameworkElement)(object)val8, 1);
+					((Panel)val2).Children.Add((UIElement)(object)val8);
+					val7 = new Button();
+					((ContentControl)val7).Content = "拒绝";
+					((FrameworkElement)val7).Height = 52.0;
+					((Control)val7).FontSize = 19.0;
+					((Control)val7).Background = Theme.Card;
+					((Control)val7).Foreground = Theme.Text;
+					((Control)val7).BorderThickness = new Thickness(0.0);
+					((Control)val7).Padding = new Thickness(18.0, 0.0, 18.0, 0.0);
+					((FrameworkElement)val7).Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
+					Button val9 = val7;
+					((ButtonBase)val9).Click += (RoutedEventHandler)delegate
+					{
+						Api.ActionPost("decline", new Dictionary<string, object> { { "id", rr.id } }, delegate
+						{
+							UwpCompat.UiPost(delegate
+							{
+								Load(st);
+							});
+						}, null);
+					};
+					Grid.SetColumn((FrameworkElement)(object)val9, 2);
+					((Panel)val2).Children.Add((UIElement)(object)val9);
+					((Panel)_list).Children.Add((UIElement)(object)val2);
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				st.Text = "载入失败：" + err;
+			});
+		});
+	}
+}
+public class SettingsPage : Page
+{
+	private static readonly string[] Accents = new string[20]
+	{
+		"青柠", "绿色", "翠绿", "青碧", "青色", "钴蓝", "靛蓝", "紫罗兰", "粉色", "品红",
+		"绯红", "红色", "橙色", "琥珀", "黄色", "棕色", "橄榄", "钢灰", "藕紫", "赭石"
+	};
+
+	private static readonly string[] AccentHex = new string[20]
+	{
+		"#A4C400", "#60A917", "#008A00", "#00ABA9", "#1BA1E2", "#0050EF", "#6A00FF", "#AA00FF", "#F472D0", "#D80073",
+		"#A20025", "#E51400", "#FA6800", "#F0A30A", "#E3C800", "#825A2C", "#6D8764", "#647687", "#76608A", "#87794E"
+	};
+
+	private readonly Pivot _pivot = new Pivot();
+
+	private int _accentIndex;
+
+	public SettingsPage()
+	{
+		//IL_0001: Unknown result type (might be due to invalid IL or missing references)
+		//IL_000b: Expected O, but got Unknown
+		//IL_001c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0022: Expected O, but got Unknown
+		//IL_0028: Unknown result type (might be due to invalid IL or missing references)
+		//IL_002e: Expected O, but got Unknown
+		//IL_002f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004b: Expected O, but got Unknown
+		//IL_0056: Unknown result type (might be due to invalid IL or missing references)
+		//IL_006c: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0072: Expected O, but got Unknown
+		//IL_0073: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0083: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0089: Expected O, but got Unknown
+		//IL_00ae: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c0: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c7: Expected O, but got Unknown
+		//IL_00fc: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0103: Expected O, but got Unknown
+		//IL_0151: Unknown result type (might be due to invalid IL or missing references)
+		((Control)this).Background = Theme.Bg;
+		Grid val = new Grid();
+		RowDefinitionCollection rowDefinitions = val.RowDefinitions;
+		RowDefinition val2 = new RowDefinition();
+		val2.Height = GridLength.Auto;
+		rowDefinitions.Add(val2);
+		RowDefinitionCollection rowDefinitions2 = val.RowDefinitions;
+		val2 = new RowDefinition();
+		val2.Height = new GridLength(1.0, (GridUnitType)2);
+		rowDefinitions2.Add(val2);
+		RowDefinitionCollection rowDefinitions3 = val.RowDefinitions;
+		val2 = new RowDefinition();
+		val2.Height = GridLength.Auto;
+		rowDefinitions3.Add(val2);
+		StackPanel val3 = new StackPanel();
+		((FrameworkElement)val3).Margin = new Thickness(12.0, 26.0, 12.0, 4.0);
+		StackPanel val4 = val3;
+		UIElementCollection children = ((Panel)val4).Children;
+		TextBlock val5 = new TextBlock();
+		val5.Text = "设置";
+		val5.FontSize = 69.0;
+		val5.Foreground = Theme.Text;
+		children.Add((UIElement)(object)val5);
+		UIElementCollection children2 = ((Panel)val4).Children;
+		val5 = new TextBlock();
+		val5.Text = "设置";
+		val5.FontSize = 20.0;
+		val5.Foreground = Theme.Dim;
+		((FrameworkElement)val5).Margin = new Thickness(0.0, 0.0, 0.0, 12.0);
+		children2.Add((UIElement)(object)val5);
+		Grid.SetRow((FrameworkElement)(object)val4, 0);
+		((Panel)val).Children.Add((UIElement)(object)val4);
+		((ItemsControl)_pivot).Items.Add((object)Tab("个性化", BuildPersonalise()));
+		((ItemsControl)_pivot).Items.Add((object)Tab("通知", BuildNotifications()));
+		((ItemsControl)_pivot).Items.Add((object)Tab("黑名单", BuildBlocked()));
+		((ItemsControl)_pivot).Items.Add((object)Tab("关于", BuildAbout()));
+		Grid.SetRow((FrameworkElement)(object)_pivot, 1);
+		((Panel)val).Children.Add((UIElement)(object)_pivot);
+		Button val6 = Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		});
+		Grid.SetRow((FrameworkElement)(object)val6, 2);
+		((Panel)val).Children.Add((UIElement)(object)val6);
+		((UserControl)this).Content = (UIElement)(object)val;
+	}
+
+	private static PivotItem Tab(string header, UIElement content)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_000e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0014: Expected O, but got Unknown
+		PivotItem val = new PivotItem();
+		val.Header = header;
+		ScrollViewer val2 = new ScrollViewer();
+		((ContentControl)val2).Content = content;
+		val2.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		((ContentControl)val).Content = val2;
+		return val;
+	}
+
+	private static TextBlock Section(string text)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_004c: Unknown result type (might be due to invalid IL or missing references)
+		TextBlock val = new TextBlock();
+		val.Text = text;
+		val.FontSize = 17.0;
+		val.Foreground = Theme.Dim;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 18.0, 0.0, 8.0);
+		return val;
+	}
+
+	private static Brush BrushOf(string hex)
+	{
+		//IL_0044: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0049: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004f: Expected O, but got Unknown
+		string text = hex.TrimStart(new char[1] { '#' });
+		return (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, Convert.ToByte(text.Substring(0, 2), 16), Convert.ToByte(text.Substring(2, 2), 16), Convert.ToByte(text.Substring(4, 2), 16)));
+	}
+
+	private UIElement BuildPersonalise()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_002b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0052: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0058: Expected O, but got Unknown
+		//IL_00ae: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c4: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00ca: Expected O, but got Unknown
+		//IL_0120: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01f6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01fc: Expected O, but got Unknown
+		//IL_0206: Unknown result type (might be due to invalid IL or missing references)
+		//IL_021a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0221: Expected O, but got Unknown
+		//IL_0167: Unknown result type (might be due to invalid IL or missing references)
+		//IL_016e: Expected O, but got Unknown
+		//IL_0194: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0282: Unknown result type (might be due to invalid IL or missing references)
+		//IL_029a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_02a1: Expected O, but got Unknown
+		//IL_02ff: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01af: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01b6: Expected O, but got Unknown
+		//IL_01c2: Unknown result type (might be due to invalid IL or missing references)
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(24.0, 0.0, 24.0, 24.0);
+		StackPanel val2 = val;
+		((Panel)val2).Children.Add((UIElement)(object)Section("背景"));
+		UIElementCollection children = ((Panel)val2).Children;
+		CheckBox val3 = new CheckBox();
+		((ContentControl)val3).Content = "深色";
+		((ToggleButton)val3).IsChecked = true;
+		((Control)val3).FontSize = 23.0;
+		((Control)val3).Foreground = Theme.Text;
+		((FrameworkElement)val3).Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
+		children.Add((UIElement)(object)val3);
+		UIElementCollection children2 = ((Panel)val2).Children;
+		val3 = new CheckBox();
+		((ContentControl)val3).Content = "浅色";
+		((ToggleButton)val3).IsChecked = false;
+		((Control)val3).FontSize = 23.0;
+		((Control)val3).Foreground = Theme.Text;
+		((FrameworkElement)val3).Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
+		children2.Add((UIElement)(object)val3);
+		((Panel)val2).Children.Add((UIElement)(object)Section("主题色"));
+		Grid val4 = null;
+		for (int i = 0; i < Accents.Length; i++)
+		{
+			if (i % 5 == 0)
+			{
+				Grid val5 = new Grid();
+				((FrameworkElement)val5).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+				val4 = val5;
+				for (int j = 0; j < 5; j++)
+				{
+					ColumnDefinitionCollection columnDefinitions = val4.ColumnDefinitions;
+					ColumnDefinition val6 = new ColumnDefinition();
+					val6.Width = new GridLength(1.0, (GridUnitType)2);
+					columnDefinitions.Add(val6);
+				}
+				((Panel)val2).Children.Add((UIElement)(object)val4);
+			}
+			int idx = i;
+			val = new StackPanel();
+			((FrameworkElement)val).Margin = new Thickness(4.0);
+			StackPanel val7 = val;
+			UIElementCollection children3 = ((Panel)val7).Children;
+			Border val8 = new Border();
+			((FrameworkElement)val8).Width = 52.0;
+			((FrameworkElement)val8).Height = 52.0;
+			val8.Background = BrushOf(AccentHex[idx]);
+			val8.BorderBrush = Theme.Text;
+			val8.BorderThickness = new Thickness((double)((idx == _accentIndex) ? 3 : 0));
+			children3.Add((UIElement)(object)val8);
+			UIElementCollection children4 = ((Panel)val7).Children;
+			TextBlock val9 = new TextBlock();
+			val9.Text = Accents[idx];
+			val9.FontSize = 13.0;
+			val9.Foreground = Theme.Dim;
+			((FrameworkElement)val9).HorizontalAlignment = (HorizontalAlignment)1;
+			((FrameworkElement)val9).Margin = new Thickness(0.0, 3.0, 0.0, 0.0);
+			children4.Add((UIElement)(object)val9);
+			Button val10 = Ui.Row((UIElement)(object)val7, delegate
+			{
+				//IL_0032: Unknown result type (might be due to invalid IL or missing references)
+				_accentIndex = idx;
+				UwpCompat.Alert("主题色", "主题色已切换为「" + Accents[idx] + "」。");
+			});
+			Grid.SetColumn((FrameworkElement)(object)val10, i % 5);
+			((Panel)val4).Children.Add((UIElement)(object)val10);
+		}
+		return (UIElement)(object)val2;
+	}
+
+	private UIElement BuildNotifications()
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_002b: Unknown result type (might be due to invalid IL or missing references)
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(24.0, 12.0, 24.0, 24.0);
+		StackPanel val2 = val;
+		((Panel)val2).Children.Add((UIElement)(object)Toggle("输入状态提示", initial: true));
+		((Panel)val2).Children.Add((UIElement)(object)Toggle("已读回执", initial: true));
+		((Panel)val2).Children.Add((UIElement)(object)Toggle("消息提示音", Notify.Sound, delegate(bool v)
+		{
+			Notify.Sound = v;
+		}));
+		((Panel)val2).Children.Add((UIElement)(object)Toggle("消息预览", initial: true));
+		return (UIElement)(object)val2;
+	}
+
+	private static CheckBox Toggle(string label, bool initial, Action<bool> onChange = null)
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0065: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008e: Expected O, but got Unknown
+		//IL_0096: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00a0: Expected O, but got Unknown
+		CheckBox val = new CheckBox();
+		((ContentControl)val).Content = label;
+		((ToggleButton)val).IsChecked = initial;
+		((Control)val).FontSize = 23.0;
+		((Control)val).Foreground = Theme.Text;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+		CheckBox val2 = val;
+		if (onChange != null)
+		{
+			((ToggleButton)val2).Checked += (RoutedEventHandler)delegate
+			{
+				onChange(obj: true);
+			};
+			((ToggleButton)val2).Unchecked += (RoutedEventHandler)delegate
+			{
+				onChange(obj: false);
+			};
+		}
+		return val2;
+	}
+
+	private UIElement BuildBlocked()
+	{
+		//IL_000e: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0014: Expected O, but got Unknown
+		//IL_0039: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0050: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(24.0, 12.0, 24.0, 24.0);
+		StackPanel sp = val;
+		TextBlock val2 = new TextBlock();
+		val2.Text = "载入中…";
+		val2.FontSize = 17.0;
+		val2.Foreground = Theme.Dim;
+		TextBlock st = val2;
+		((Panel)sp).Children.Add((UIElement)(object)Section("黑名单"));
+		((Panel)sp).Children.Add((UIElement)(object)st);
+		Api.Action("blocks", delegate(string body)
+		{
+			List<int> ids = new List<int>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item in Json.Arr(d, "blocks"))
+				{
+					if (int.TryParse(Convert.ToString(item), out var result))
+					{
+						ids.Add(result);
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_0061: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0068: Expected O, but got Unknown
+				//IL_008e: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00a1: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00a8: Expected O, but got Unknown
+				//IL_00b4: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00cb: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00d2: Expected O, but got Unknown
+				//IL_00d4: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00eb: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00f2: Expected O, but got Unknown
+				//IL_0139: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0140: Expected O, but got Unknown
+				//IL_018f: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01bf: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01d6: Unknown result type (might be due to invalid IL or missing references)
+				//IL_01e0: Expected O, but got Unknown
+				st.Text = ((ids.Count != 0) ? "" : "没有拉黑任何人");
+				foreach (int item2 in ids)
+				{
+					int u = item2;
+					Grid val3 = new Grid();
+					((FrameworkElement)val3).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+					Grid val4 = val3;
+					ColumnDefinitionCollection columnDefinitions = val4.ColumnDefinitions;
+					ColumnDefinition val5 = new ColumnDefinition();
+					val5.Width = new GridLength(1.0, (GridUnitType)2);
+					columnDefinitions.Add(val5);
+					ColumnDefinitionCollection columnDefinitions2 = val4.ColumnDefinitions;
+					val5 = new ColumnDefinition();
+					val5.Width = GridLength.Auto;
+					columnDefinitions2.Add(val5);
+					UIElementCollection children = ((Panel)val4).Children;
+					TextBlock val6 = new TextBlock();
+					val6.Text = "用户 #" + u;
+					val6.FontSize = 23.0;
+					val6.Foreground = Theme.Text;
+					((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
+					children.Add((UIElement)(object)val6);
+					Button val7 = new Button();
+					((ContentControl)val7).Content = "解除";
+					((FrameworkElement)val7).Height = 52.0;
+					((Control)val7).FontSize = 19.0;
+					((Control)val7).Background = Theme.Card;
+					((Control)val7).Foreground = Theme.Text;
+					((Control)val7).BorderThickness = new Thickness(0.0);
+					((Control)val7).Padding = new Thickness(20.0, 0.0, 20.0, 0.0);
+					Button val8 = val7;
+					((ButtonBase)val8).Click += (RoutedEventHandler)delegate
+					{
+						Api.ActionPost("block", new Dictionary<string, object>
+						{
+							{ "user_id", u },
+							{ "on", false }
+						}, delegate
+						{
+							UwpCompat.UiPost(delegate
+							{
+								Nav.To((Page)(object)new SettingsPage());
+							});
+						}, null);
+					};
+					Grid.SetColumn((FrameworkElement)(object)val8, 1);
+					((Panel)val4).Children.Add((UIElement)(object)val8);
+					((Panel)sp).Children.Add((UIElement)(object)val4);
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				st.Text = "载入失败：" + err;
+			});
+		});
+		return (UIElement)(object)sp;
+	}
+
+	private UIElement BuildAbout()
+	{
+		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0013: Expected O, but got Unknown
+		//IL_0038: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+		//IL_004b: Expected O, but got Unknown
+		//IL_0076: Unknown result type (might be due to invalid IL or missing references)
+		//IL_007c: Expected O, but got Unknown
+		//IL_00a1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00b5: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00bb: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(24.0, 12.0, 24.0, 24.0);
+		StackPanel val2 = val;
+		TextBlock val3 = new TextBlock();
+		val3.Text = "点这里上传，帮我们定位问题";
+		val3.FontSize = 16.0;
+		val3.Foreground = Theme.Dim;
+		TextBlock diag = val3;
+		val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(0.0, 12.0, 0.0, 12.0);
+		StackPanel val4 = val;
+		UIElementCollection children = ((Panel)val4).Children;
+		val3 = new TextBlock();
+		val3.Text = "诊断日志";
+		val3.FontSize = 23.0;
+		val3.Foreground = Theme.Text;
+		children.Add((UIElement)(object)val3);
+		((Panel)val4).Children.Add((UIElement)(object)diag);
+		((Panel)val2).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val4, delegate
+		{
+			diag.Text = "上传中…";
+			Api.ActionPost("uploadlog", new Dictionary<string, object> { { "note", "WP8.1 诊断" } }, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					diag.Text = "已上传，感谢反馈";
+				});
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					diag.Text = "上传失败，检查网络后重试";
+				});
+			});
+		}));
+		((Panel)val2).Children.Add(Kv("账号", (Api.Me == null || !(Api.Me.username != "")) ? "演示账号" : Api.Me.username));
+		((Panel)val2).Children.Add(Kv("版本", "1.0 · 2026"));
+		((Panel)val2).Children.Add(Kv("设计语言", "metro — windows phone 8"));
+		((Panel)val2).Children.Add(Kv("技术栈", "MangoTile for Jetpack Compose"));
+		((Panel)val2).Children.Add(Kv("字体", "selawik"));
+		((Panel)val2).Children.Add((UIElement)(object)Ui.Ghost("检查更新", delegate
+		{
+			Updater.Check(delegate(Updater.Info info)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					//IL_0026: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0060: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0065: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0066: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0068: Invalid comparison between Unknown and I4
+					//IL_0048: Unknown result type (might be due to invalid IL or missing references)
+					if (info == null || info.code == 0)
+					{
+						UwpCompat.Alert("检查更新", "这一版没有发布 WP8.1 包。");
+					}
+					else if (!Updater.ShouldPrompt(info))
+					{
+						UwpCompat.Alert("检查更新", "已经是最新版本（Beta 5.9）。");
+					}
+					else
+					{
+						UwpCompat.Choice("发现新版本", Updater.DescribeChoice(info), delegate
+					{
+							Updater.OpenAutoUpdate();
+						},
+					delegate
+					{
+							Updater.OpenDownload(info);
+						});
+					}
+				});
+			}, delegate(string err)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					//IL_0016: Unknown result type (might be due to invalid IL or missing references)
+					UwpCompat.Alert("检查更新", "检查失败：" + err);
+				});
+			});
+		}));
+		((Panel)val2).Children.Add((UIElement)(object)Ui.Ghost("重置演示", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0011: Invalid comparison between Unknown and I4
+			UwpCompat.Confirm("重置演示", "会清掉本地登录态，确定？", delegate
+				{
+				Api.ClearCookies();
+				Api.Me = null;
+				Nav.To((Page)(object)new LoginPage());
+			});
+		}));
+		((Panel)val2).Children.Add((UIElement)(object)Ui.Ghost("退出登录", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0011: Invalid comparison between Unknown and I4
+			UwpCompat.Confirm("退出登录", "退出后要重新登录，确定？", delegate
+				{
+				Api.ClearCookies();
+				Api.Me = null;
+				Nav.To((Page)(object)new LoginPage());
+			});
+		}));
+		return (UIElement)(object)val2;
+	}
+
+	private static UIElement Kv(string k, string v)
+	{
+		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0006: Expected O, but got Unknown
+		//IL_002b: Unknown result type (might be due to invalid IL or missing references)
+		//IL_003d: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0043: Expected O, but got Unknown
+		//IL_0070: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0076: Expected O, but got Unknown
+		StackPanel val = new StackPanel();
+		((FrameworkElement)val).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+		StackPanel val2 = val;
+		UIElementCollection children = ((Panel)val2).Children;
+		TextBlock val3 = new TextBlock();
+		val3.Text = k;
+		val3.FontSize = 23.0;
+		val3.Foreground = Theme.Text;
+		children.Add((UIElement)(object)val3);
+		UIElementCollection children2 = ((Panel)val2).Children;
+		val3 = new TextBlock();
+		val3.Text = v;
+		val3.FontSize = 16.0;
+		val3.Foreground = Theme.Dim;
+		children2.Add((UIElement)(object)val3);
+		return (UIElement)(object)val2;
+	}
+}
+public class MePage : Page
+{
+	public MePage()
+	{
+		//IL_006f: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0076: Expected O, but got Unknown
+		//IL_00ed: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0104: Unknown result type (might be due to invalid IL or missing references)
+		//IL_010b: Expected O, but got Unknown
+		//IL_0188: Unknown result type (might be due to invalid IL or missing references)
+		MePage mePage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("个人资料", "我", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		HUser me = Api.Me;
+		// 头像：方形色块 + 首字母（与安卓 Atoms.kt 的 Avatar 一致），96px。
+		// 之前「我」页根本没有头像 —— 只显示了名字和 #id。
+		string meName = ((me == null || !(me.username != "")) ? "我" : me.username);
+		string meInitial = ((meName.Length > 0) ? meName.Substring(0, 1).ToUpperInvariant() : "?");
+		Border meAvatar = Metro.Avatar(meInitial, 96.0, meName);
+		((FrameworkElement)meAvatar).HorizontalAlignment = HorizontalAlignment.Left;
+		((FrameworkElement)meAvatar).Margin = new Thickness(0.0, 8.0, 0.0, 12.0);
+		((Panel)body).Children.Add((UIElement)(object)meAvatar);
+		UIElementCollection children = ((Panel)body).Children;
+		TextBlock val = new TextBlock();
+		val.Text = ((me == null || !(me.username != "")) ? "我" : me.username);
+		val.FontSize = 53.0;
+		val.Foreground = Theme.Text;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		children.Add((UIElement)(object)val);
+		UIElementCollection children2 = ((Panel)body).Children;
+		val = new TextBlock();
+		val.Text = ((me == null || me.id <= 0) ? "" : ("#" + me.id));
+		val.FontSize = 17.0;
+		val.Foreground = Theme.Dim;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 2.0, 0.0, 16.0);
+		children2.Add((UIElement)(object)val);
+		TextBlock st = Ui.Status(body);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("昵称", 12.0, Theme.Dim, 10.0));
+		TextBox name = Ui.Input("显示名");
+		if (me != null)
+		{
+			name.Text = me.username;
+		}
+		((Panel)body).Children.Add((UIElement)(object)name);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("签名", 12.0, Theme.Dim, 10.0));
+		TextBox bio = Ui.Input("一句话介绍自己");
+		bio.AcceptsReturn = true;
+		((FrameworkElement)bio).Height = 120.0;
+		((Panel)body).Children.Add((UIElement)(object)bio);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("保存资料", delegate
+		{
+			st.Text = "保存中…";
+			Api.AuthPost("profile", new Dictionary<string, object>
+			{
+				{
+					"username",
+					name.Text.Trim()
+				},
+				{
+					"bio",
+					bio.Text.Trim()
+				}
+			}, delegate(string r)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					Dictionary<string, object> d = new Dictionary<string, object>();
+					try
+					{
+						d = Json.ParseObject(r);
+					}
+					catch
+					{
+					}
+					string text = Json.Str(d, "error");
+					if (text != "")
+					{
+						st.Text = "保存失败：" + text;
+					}
+					else
+					{
+						if (Api.Me != null)
+						{
+							Api.Me.username = name.Text.Trim();
+							Api.Me.bio = bio.Text.Trim();
+						}
+						st.Text = "已保存";
+					}
+				});
+			}, delegate(string e2)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "保存失败：" + e2;
+				});
+			});
+		}, 56.0));
+		((UserControl)this).Content = (UIElement)(object)content;
+	}
+}
+public class PostPage : Page
+{
+	public static int PostId;
+
+	private readonly StackPanel _comments = new StackPanel();
+
+	public PostPage()
+	{
+		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0011: Expected O, but got Unknown
+		//IL_007a: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0084: Expected O, but got Unknown
+		//IL_0139: Unknown result type (might be due to invalid IL or missing references)
+		//IL_0143: Expected O, but got Unknown
+		PostPage postPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("动态", "详情", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		TextBlock st = Ui.Status(body);
+		StackPanel detail = new StackPanel();
+		((Panel)body).Children.Add((UIElement)(object)detail);
+		Ui.SectionTitle(body, "评论");
+		((Panel)body).Children.Add((UIElement)(object)_comments);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("写评论", 12.0, Theme.Dim, 12.0));
+		TextBox input = Ui.Input("说点什么…");
+		((Panel)body).Children.Add((UIElement)(object)input);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("发表评论", delegate
+		{
+			string text = input.Text.Trim();
+			if (text.Length != 0)
+			{
+				Api.ActionPost("comment", new Dictionary<string, object>
+				{
+					{ "post_id", PostId },
+					{ "text", text }
+				}, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						input.Text = "";
+						postPage.Reload(st, detail);
+					});
+				}, delegate(string e2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						st.Text = "评论失败：" + e2;
+					});
+				});
+			}
+		}, 56.0));
+		((UserControl)this).Content = (UIElement)(object)content;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			postPage.Reload(st, detail);
+		};
+	}
+
+	private void Reload(TextBlock st, StackPanel detail)
+	{
+		st.Text = "载入中…";
+		Api.Action("posts", delegate(string body)
+		{
+			Post p = null;
+			List<Dictionary<string, object>> cs = new List<Dictionary<string, object>>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item2 in Json.Arr(d, "posts"))
+				{
+					if (item2 is Dictionary<string, object> d2 && Post.FromJson(d2).post_id == PostId)
+					{
+						p = Post.FromJson(d2);
+						break;
+					}
+				}
+			}
+			catch
+			{
+			}
+			Api.Action("comments&post_id=" + PostId, delegate(string cb)
+			{
+				try
+				{
+					Dictionary<string, object> d3 = Json.ParseObject(cb);
+					foreach (object item3 in Json.Arr(d3, "comments"))
+					{
+						if (item3 is Dictionary<string, object> item)
+						{
+							cs.Add(item);
+						}
+					}
+				}
+				catch
+				{
+				}
+				UwpCompat.UiPost(delegate
+				{
+					//IL_01f9: Unknown result type (might be due to invalid IL or missing references)
+					//IL_01ff: Expected O, but got Unknown
+					//IL_0045: Unknown result type (might be due to invalid IL or missing references)
+					//IL_004b: Expected O, but got Unknown
+					//IL_0269: Unknown result type (might be due to invalid IL or missing references)
+					//IL_026f: Expected O, but got Unknown
+					//IL_02b9: Unknown result type (might be due to invalid IL or missing references)
+					//IL_00b0: Unknown result type (might be due to invalid IL or missing references)
+					//IL_00b6: Expected O, but got Unknown
+					//IL_010d: Unknown result type (might be due to invalid IL or missing references)
+					//IL_012d: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0133: Expected O, but got Unknown
+					//IL_01d4: Unknown result type (might be due to invalid IL or missing references)
+					//IL_02e2: Unknown result type (might be due to invalid IL or missing references)
+					//IL_02e9: Expected O, but got Unknown
+					//IL_030f: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0322: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0328: Expected O, but got Unknown
+					//IL_035f: Unknown result type (might be due to invalid IL or missing references)
+					//IL_0365: Expected O, but got Unknown
+					st.Text = "";
+					((Panel)detail).Children.Clear();
+					if (p != null)
+					{
+						UIElementCollection children = ((Panel)detail).Children;
+						TextBlock val = new TextBlock();
+						val.Text = ((!(p.author == "")) ? p.author : "匿名");
+						val.FontSize = 17.0;
+						val.Foreground = Theme.Accent;
+						children.Add((UIElement)(object)val);
+						UIElementCollection children2 = ((Panel)detail).Children;
+						val = new TextBlock();
+						val.Text = p.text;
+						val.FontSize = 25.0;
+						val.Foreground = Theme.Text;
+						val.TextWrapping = (TextWrapping)2;
+						((FrameworkElement)val).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+						children2.Add((UIElement)(object)val);
+						UIElementCollection children3 = ((Panel)detail).Children;
+						val = new TextBlock();
+						val.Text = ShortTime(p.created_at) + "   ·   ★ " + p.likes + "   ·   " + p.comments + " 条评论";
+						val.FontSize = 16.0;
+						val.Foreground = Theme.Dim;
+						((FrameworkElement)val).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+						children3.Add((UIElement)(object)val);
+					}
+					else
+					{
+						UIElementCollection children4 = ((Panel)detail).Children;
+						TextBlock val = new TextBlock();
+						val.Text = "动态不存在或已删除";
+						val.FontSize = 20.0;
+						val.Foreground = Theme.Dim;
+						children4.Add((UIElement)(object)val);
+					}
+					((Panel)_comments).Children.Clear();
+					if (cs.Count == 0)
+					{
+						UIElementCollection children5 = ((Panel)_comments).Children;
+						TextBlock val = new TextBlock();
+						val.Text = "还没有评论";
+						val.FontSize = 19.0;
+						val.Foreground = Theme.Dim;
+						((FrameworkElement)val).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+						children5.Add((UIElement)(object)val);
+					}
+					foreach (Dictionary<string, object> item4 in cs)
+					{
+						StackPanel val2 = new StackPanel();
+						((FrameworkElement)val2).Margin = new Thickness(0.0, 8.0, 0.0, 8.0);
+						StackPanel val3 = val2;
+						UIElementCollection children6 = ((Panel)val3).Children;
+						TextBlock val = new TextBlock();
+						val.Text = Json.Str(item4, "username");
+						val.FontSize = 16.0;
+						val.Foreground = Theme.Accent;
+						children6.Add((UIElement)(object)val);
+						UIElementCollection children7 = ((Panel)val3).Children;
+						val = new TextBlock();
+						val.Text = Json.Str(item4, "text");
+						val.FontSize = 21.0;
+						val.Foreground = Theme.Text;
+						val.TextWrapping = (TextWrapping)2;
+						children7.Add((UIElement)(object)val);
+						((Panel)_comments).Children.Add((UIElement)(object)val3);
+					}
+				});
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "";
+					((Panel)_comments).Children.Clear();
+				});
+			});
+		}, delegate(string e)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				st.Text = "载入失败：" + e;
+			});
+		});
+	}
+
+	private static string ShortTime(string s)
+	{
+		if (string.IsNullOrEmpty(s))
+		{
+			return "";
+		}
+		return (s.Length < 16) ? s : s.Substring(5, 11);
+	}
+}
+public class ProfilePage : Page
+{
+	public static int UserId;
+
+	public static string UserName = "";
+
+	public ProfilePage()
+	{
+		ProfilePage profilePage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("联系人", (!string.IsNullOrEmpty(UserName)) ? UserName : "资料", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		TextBlock st = Ui.Status(body);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("备注名", 12.0, Theme.Dim, 10.0));
+		TextBox remark = Ui.Input("给 TA 起个名字");
+		((Panel)body).Children.Add((UIElement)(object)remark);
+		((Panel)body).Children.Add((UIElement)(object)Ui.Primary("保存备注", delegate
+		{
+			Api.ActionPost("remark", new Dictionary<string, object>
+			{
+				{ "target", UserId },
+				{
+					"text",
+					remark.Text.Trim()
+				}
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "备注已保存";
+				});
+			}, delegate(string e2)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "保存失败：" + e2;
+				});
+			});
+		}, 56.0));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("发消息", delegate
+		{
+			ChatPage.CurrentConv = 0;
+			ChatPage.CurrentPeer = UserId;
+			ChatPage.CurrentTitle = UserName;
+			Nav.To((Page)(object)new ChatPage());
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("拉黑", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0011: Invalid comparison between Unknown and I4
+			UwpCompat.Confirm("拉黑", "拉黑后对方无法给你发消息，确定？", delegate
+				{
+				Api.ActionPost("block", new Dictionary<string, object>
+				{
+					{ "user_id", UserId },
+					{ "on", true }
+				}, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						st.Text = "已拉黑";
+					});
+				}, delegate(string e2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						st.Text = "失败：" + e2;
+					});
+				});
+			});
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("删除好友", delegate
+		{
+			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0011: Invalid comparison between Unknown and I4
+			UwpCompat.Confirm("删除好友", "删除后需要重新加好友，确定？", delegate
+				{
+				Api.ActionPost("unfriend", new Dictionary<string, object> { { "user_id", UserId } }, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						st.Text = "已删除";
+					});
+				}, delegate(string e2)
+				{
+					UwpCompat.UiPost(delegate
+					{
+						st.Text = "失败：" + e2;
+					});
+				});
+			});
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("举报", delegate
+		{
+			Api.ActionPost("report", new Dictionary<string, object>
+			{
+				{ "kind", "user" },
+				{
+					"target",
+					UserId.ToString()
+				},
+				{ "reason", "用户举报" }
+			}, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "已提交举报";
+				});
+			}, delegate(string e2)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					st.Text = "失败：" + e2;
+				});
+			});
+		}));
+		((UserControl)this).Content = (UIElement)(object)content;
+	}
+}
+public class ForumPage : Page
+{
+	private string _sort = "hot";
+
+	private readonly StackPanel _list = new StackPanel();
+
+	public ForumPage()
+	{
+		//IL_0012: Unknown result type (might be due to invalid IL or missing references)
+		//IL_001c: Expected O, but got Unknown
+		//IL_0084: Unknown result type (might be due to invalid IL or missing references)
+		//IL_008b: Expected O, but got Unknown
+		//IL_00b1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00c6: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00cd: Expected O, but got Unknown
+		//IL_00d9: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f1: Unknown result type (might be due to invalid IL or missing references)
+		//IL_00f8: Expected O, but got Unknown
+		//IL_0104: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01b0: Unknown result type (might be due to invalid IL or missing references)
+		//IL_01ba: Expected O, but got Unknown
+		ForumPage forumPage = this;
+		((Control)this).Background = Theme.Bg;
+		ScrollViewer scroll;
+		StackPanel body;
+		Grid content = Ui.Scaffold("公共频道", "帖子", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
+		{
+			Nav.Back();
+		}));
+		TextBlock st = Ui.Status(body);
+		Grid val = new Grid();
+		((FrameworkElement)val).Margin = new Thickness(0.0, 8.0, 0.0, 8.0);
+		Grid val2 = val;
+		ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
+		ColumnDefinition val3 = new ColumnDefinition();
+		val3.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions.Add(val3);
+		ColumnDefinitionCollection columnDefinitions2 = val2.ColumnDefinitions;
+		val3 = new ColumnDefinition();
+		val3.Width = new GridLength(1.0, (GridUnitType)2);
+		columnDefinitions2.Add(val3);
+		Button val4 = Ui.Ghost("热门", delegate
+		{
+			forumPage._sort = "hot";
+			forumPage.Load(st);
+		});
+		Button val5 = Ui.Ghost("最新", delegate
+		{
+			forumPage._sort = "new";
+			forumPage.Load(st);
+		});
+		Grid.SetColumn((FrameworkElement)(object)val4, 0);
+		((Panel)val2).Children.Add((UIElement)(object)val4);
+		Grid.SetColumn((FrameworkElement)(object)val5, 1);
+		((Panel)val2).Children.Add((UIElement)(object)val5);
+		((Panel)body).Children.Add((UIElement)(object)val2);
+		((Panel)body).Children.Add((UIElement)(object)_list);
+		((UserControl)this).Content = (UIElement)(object)content;
+		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
+		{
+			forumPage.Load(st);
+		};
+	}
+
+	private void Load(TextBlock st)
+	{
+		st.Text = "载入中…";
+		Api.Action("posts", delegate(string body)
+		{
+			List<Post> list = new List<Post>();
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				foreach (object item in Json.Arr(d, "posts"))
+				{
+					if (item is Dictionary<string, object> d2)
+					{
+						list.Add(Post.FromJson(d2));
+					}
+				}
+			}
+			catch
+			{
+			}
+			UwpCompat.UiPost(delegate
+			{
+				//IL_0054: Unknown result type (might be due to invalid IL or missing references)
+				//IL_005a: Expected O, but got Unknown
+				//IL_00b8: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00bf: Expected O, but got Unknown
+				//IL_00e5: Unknown result type (might be due to invalid IL or missing references)
+				//IL_00fa: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0100: Expected O, but got Unknown
+				//IL_013a: Unknown result type (might be due to invalid IL or missing references)
+				//IL_0140: Expected O, but got Unknown
+				//IL_01ec: Unknown result type (might be due to invalid IL or missing references)
+				st.Text = "";
+				((Panel)_list).Children.Clear();
+				if (list.Count == 0)
+				{
+					UIElementCollection children = ((Panel)_list).Children;
+					TextBlock val = new TextBlock();
+					val.Text = "还没有帖子";
+					val.FontSize = 20.0;
+					val.Foreground = Theme.Dim;
+					children.Add((UIElement)(object)val);
+					return;
+				}
+				foreach (Post item2 in list)
+				{
+					Post pp = item2;
+					StackPanel val2 = new StackPanel();
+					((FrameworkElement)val2).Margin = new Thickness(0.0, 12.0, 0.0, 12.0);
+					StackPanel val3 = val2;
+					UIElementCollection children2 = ((Panel)val3).Children;
+					TextBlock val = new TextBlock();
+					val.Text = item2.text;
+					val.FontSize = 23.0;
+					val.Foreground = Theme.Text;
+					val.TextWrapping = (TextWrapping)2;
+					children2.Add((UIElement)(object)val);
+					UIElementCollection children3 = ((Panel)val3).Children;
+					val = new TextBlock();
+					val.Text = ((!(item2.author == "")) ? item2.author : "匿名") + "   ·   ★ " + item2.likes + "   ·   " + item2.comments + " 条评论";
+					val.FontSize = 16.0;
+					val.Foreground = Theme.Dim;
+					((FrameworkElement)val).Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
+					children3.Add((UIElement)(object)val);
+					((Panel)_list).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val3, delegate
+					{
+						PostPage.PostId = pp.post_id;
+						Nav.To((Page)(object)new PostPage());
+					}));
+				}
+			});
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				st.Text = "载入失败：" + err;
+			});
+		});
+	}
+}
+/// 登录凭据保险箱。
+///
+/// UWP 的 ApplicationData（LocalSettings / LocalFolder）在应用**升级时天然保留**，
+/// 只有用户主动卸载才会清空。所以 WP8.1 版那套「把 token 编进照片库文件名」
+/// 的 hack 完全不需要了 —— 直接存 LocalSettings 即可，干净且不污染相册。
+public static class TokenVault
+{
+	private const string Key = "schat_token_vault";
+
+	public static void Save(string token)
+	{
+		if (string.IsNullOrEmpty(token))
+		{
+			return;
+		}
+		try
+		{
+			AppSettings.ApplicationSettings[Key] = token;
+			Api.Diag("vault saved len=" + token.Length);
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("vault save failed: " + ex.Message);
+		}
+	}
+
+	public static string Load()
+	{
+		try
+		{
+			string token;
+			if (AppSettings.ApplicationSettings.TryGetValue<string>(Key, out token) && !string.IsNullOrEmpty(token))
+			{
+				Api.Diag("vault hit len=" + token.Length);
+				return token;
+			}
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("vault load failed: " + ex.Message);
+		}
+		return "";
+	}
+
+	public static void Clear()
+	{
+		try
+		{
+			AppSettings.ApplicationSettings.Remove(Key);
+		}
+		catch
+		{
+		}
+	}
+}
+
+public static class Updater
+{
+	public class Info
+	{
+		public int code;
+
+		public string name = "";
+
+		public string url = "";
+
+		public long size;
+
+		public string sha256 = "";
+	}
+
+	public const int LocalCode = 8100;
+
+	public const string LocalName = "Beta 8.1";
+
+	private const string PREF_SKIP = "updater_skip_code";
+
+	public static void Check(Action<Info> ok, Action<string> fail)
+	{
+		Api.Action("version", delegate(string body)
+		{
+			try
+			{
+				Dictionary<string, object> d = Json.ParseObject(body);
+				Info obj = new Info
+				{
+					code = Json.Int(d, "wp81Code"),
+					name = Json.Str(d, "wp81Name"),
+					url = Json.Str(d, "wp81Url"),
+					size = Json.Long(d, "wp81Size"),
+					sha256 = Json.Str(d, "wp81Sha256")
+				};
+				if (ok != null)
+				{
+					ok(obj);
+				}
+			}
+			catch (Exception ex)
+			{
+				if (fail != null)
+				{
+					fail(ex.Message);
+				}
+			}
+		}, fail);
+	}
+
+	public static bool IsNewer(Info info)
+	{
+		// 之前这里写死 5900，而不是和 LocalCode 比较。
+		// 服务端只要 code > 5900（现在 6400），每次启动都会判定「有新版本」并弹窗，
+		// 用户装了 7.x 之后还在被提示，非常烦。
+		return info != null && info.code > LocalCode && !string.IsNullOrEmpty(info.url);
+	}
+
+	private static int SkippedCode()
+	{
+		try
+		{
+			int num = default(int);
+			return AppSettings.ApplicationSettings.TryGetValue<int>("updater_skip_code", out num) ? num : 0;
+		}
+		catch
+		{
+			return 0;
+		}
+	}
+
+	public static void Skip(Info info)
+	{
+		try
+		{
+			AppSettings.ApplicationSettings["updater_skip_code"] = info.code;
+			AppSettings.ApplicationSettings.Save();
+		}
+		catch
+		{
+		}
+	}
+
+	public static bool ShouldPrompt(Info info)
+	{
+		return IsNewer(info) && info.code != SkippedCode();
+	}
+
+	/// 服务端返回的 wp81Url 是相对路径（/dl/SChat.xap）。
+	/// 直接 new Uri(url, UriKind.Absolute) 会抛 UriFormatException，
+	/// 表现就是「点了更新按钮完全没反应」。这里统一补成绝对地址。
+	public static string AbsoluteUrl(string url)
+	{
+		if (string.IsNullOrEmpty(url))
+		{
+			return "";
+		}
+		if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+		    url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			return url;
+		}
+		if (!url.StartsWith("/"))
+		{
+			url = "/" + url;
+		}
+		// 下载直链必须先过 sharecode 门：/dl/xxx 不带 sharecode 会返回 403
+		// （实测 /dl/SChat.xap → 403，加 ?sharecode= → 200）。
+		// 少了这一步，自动更新点「下载」会静默失败。
+		if (url.IndexOf("sharecode=", StringComparison.OrdinalIgnoreCase) < 0)
+		{
+			url = url + ((url.IndexOf('?') >= 0) ? "&" : "?") + "sharecode=" + Api.SHARECODE;
+		}
+		return Api.BASE + url;
+	}
+
+	/// 打开系统浏览器下载 XAP。
+	///
+	/// 为什么只能到这一步：WP8.1 的 Silverlight 运行时不允许访问
+	/// Windows.Management.Deployment（那是 appx/WinRT 的能力，且需要
+	/// packageManagement 受限能力），所以 XAP 不能在程序内静默安装。
+	/// 系统里唯一能触发 XAP 安装器的入口就是「浏览器下载 → 点下载项」。
+	/// 所以这里把直链交给浏览器，下载完用户在「文件 → 下载」里点一下即可。
+	/// 自动更新入口：打开 ImMobile 的 WUTScript 启动器（785 字节，秒下）。
+	/// 用户在「下载」里点它，ImMobile 执行 imm.installPackage 自动拉 XAP 并弹安装窗。
+	/// 前提是机器上装了 ImMobile ——但 Silverlight **无法查询已安装应用**
+	/// （Windows.Phone.Management.Deployment 不在 API 子集里，实测 CS0234），
+	/// 所以没法自动判断，只能把两条路都摆给用户。
+	public const string WutFileName = "SChat-更新-点我安装.wuts";
+
+	/// UWP 独有能力：直接调 PackageManager 装自己。
+	/// 这正是 WP8.1 版永远做不到的事（Silverlight 没有 Windows.Management.Deployment）。
+	/// 注意：非商店应用需要包声明 packageManagement 能力，否则会抛
+	/// “no deployment interface can be used”。失败时退回「指引用户去点文件」。
+	public static async void InstallAppx(string path)
+	{
+		try
+		{
+			Windows.Storage.StorageFile file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+			Windows.Management.Deployment.PackageManager pm =
+				new Windows.Management.Deployment.PackageManager();
+			Uri uri = new Uri(file.Path, UriKind.Absolute);
+			Api.Diag("AddPackageAsync " + file.Path);
+			Windows.Foundation.IAsyncOperationWithProgress<
+				Windows.Management.Deployment.DeploymentResult,
+				Windows.Management.Deployment.DeploymentProgress> op =
+				pm.AddPackageAsync(uri, null,
+					Windows.Management.Deployment.DeploymentOptions.ForceApplicationShutdown);
+			Windows.Management.Deployment.DeploymentResult r = await op;
+			Api.Diag("install done: " + ((r == null) ? "null" : r.ExtendedErrorCode.Message));
+			UwpCompat.Alert("更新完成", "新版本已安装，应用即将重启。");
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("InstallAppx failed: " + ex.Message);
+			UwpCompat.Alert("需要手动安装",
+				"自动安装没有权限（缺少 packageManagement 能力）。\n\n" +
+				"安装包在这里：\n" + path + "\n\n" +
+				"用「文件」应用打开它即可安装。");
+		}
+	}
+
+	/// 把 appx 下载到应用自己的 LocalFolder，返回完整路径。
+	public static async void DownloadAppx(string url, Action<string> done)
+	{
+		try
+		{
+			System.Net.Http.HttpClient c = new System.Net.Http.HttpClient();
+			byte[] bytes = await c.GetByteArrayAsync(new Uri(url, UriKind.Absolute));
+			Windows.Storage.StorageFile f = await Windows.Storage.ApplicationData.Current.LocalFolder
+				.CreateFileAsync("SChatUpdate.appx", Windows.Storage.CreationCollisionOption.ReplaceExisting);
+			await Windows.Storage.FileIO.WriteBytesAsync(f, bytes);
+			Api.Diag("appx downloaded " + bytes.Length);
+			if (done != null)
+			{
+				done(f.Path);
+			}
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("DownloadAppx failed: " + ex.Message);
+		}
+	}
+
+	public static void OpenAutoUpdate()
+	{
+		try
+		{
+			string url = Api.BASE + "/dl/" + Uri.EscapeDataString(WutFileName) +
+				"?sharecode=" + Api.SHARECODE;
+			UwpCompat.OpenUrl(url);
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("OpenAutoUpdate failed: " + ex.Message);
+		}
+	}
+
+	/// 下载完成后 XAP 落在公共下载目录，这个路径是 W10M 固定的。
+	public const string PhoneDownloads = "C:\\Data\\Users\\Public\\Downloads\\";
+
+	/// 更新安装包的最终落点（SChat 固定用这个名字，避免每次版本不同找不到）。
+	public const string PhoneXapPath = PhoneDownloads + "SChat.xap";
+
+	/// 第一步：把 XAP 下载到公共下载目录。
+	/// Silverlight 没有「静默安装」的能力（Windows.Management.Deployment 不在
+	/// 它的 API 子集里，实测编译报 CS0234），所以只能让系统浏览器去下载。
+	public static void OpenDownload(Info info)
+	{
+		string abs = AbsoluteUrl((info == null) ? "" : info.url);
+		if (string.IsNullOrEmpty(abs))
+		{
+			return;
+		}
+		UwpCompat.OpenUrl(abs);
+	}
+
+	/// 第二步：文件已经在 Downloads 里了，用 file:/// 交给系统打开。
+	/// ImMobile 注册了 .xap 文件关联，系统会把它路由过去，由它完成安装。
+	/// 这是 Silverlight 上唯一能「从应用内唤起安装器」的通道 ——
+	/// WebBrowserTask 是它唯一能启动外部程序的手段。
+	public static void LaunchInstaller()
+	{
+		try
+		{
+			UwpCompat.OpenUrl("file:///" + PhoneXapPath.Replace('\\', '/'));
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("LaunchInstaller failed: " + ex.Message);
+		}
+	}
+
+	/// 更新弹窗文案：一次讲清两条路，不让用户猜。
+	public static string DescribeChoice(Info info)
+	{
+		string ver = (info == null) ? "" : ((!(info.name == "")) ? info.name : info.code.ToString());
+		string size = ((info == null || info.size <= 0) ? "" : ("（" + info.size / 1024 / 1024 + " MB）"));
+		return "发现新版本 " + ver + size + "\n\n" +
+			"「确定」→ 自动更新\n" +
+			"  只下 1KB 启动文件，用 ImMobile 自动拉包并安装。\n" +
+			"  （需要机器上已装 ImMobile；若没反应就用下面的手动方式）\n\n" +
+			"「取消」→ 手动下载完整安装包\n" +
+			"  下载 XAP 到「文件 → 下载」，点它即可安装。";
+	}
+
+	public static string Describe(Info info)
+	{
+		if (info == null)
+		{
+			return "";
+		}
+		string text = ((info.size <= 0) ? "" : ("（" + info.size / 1024 / 1024 + " MB）"));
+		return "新版本 " + ((!(info.name == "")) ? info.name : info.code.ToString()) + text +
+			"\n\n点「下载」会用浏览器下载安装包。\n下载完成后在「文件 → 下载」里点它，\n系统会自动弹出安装。";
+	}
+}
+}
