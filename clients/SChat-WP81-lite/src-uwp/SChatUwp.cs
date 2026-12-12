@@ -4181,6 +4181,8 @@ public static class Nav
 
 	public static void To(Page page)
 	{
+		// 切换页面前统一关掉所有弹层，避免半透明层残留挡住新页面
+		try { Ui.ClosePopups(); } catch { }
 			try { Api.Diag("NAV To..."); } catch {}
 
 		if (page == null)
@@ -4693,6 +4695,39 @@ public static class Ui
 	/// Button 内部会吞掉 PointerReleased，计时器停不下来，
 	/// 550ms 后 held=true，点击一律被当成"长按" -> 任何一个聊天都点不进去。
 	/// 改用 UWP 原生 Tapped / Holding，语义正确且互不干扰。
+	// ---- 弹层追踪：Popup 挂在整个应用之上，切页面不会自动消失，
+	//      必须自己记账，在导航时统一关掉。否则会出现
+	//      「任何界面下都有个半透明层挡着」的情况。
+	private static readonly List<Popup> _openPopups = new List<Popup>();
+
+	public static void TrackPopup(Popup p)
+	{
+		if (p == null)
+		{
+			return;
+		}
+		_openPopups.Add(p);
+		p.Closed += delegate
+		{
+			_openPopups.Remove(p);
+		};
+	}
+
+	public static void ClosePopups()
+	{
+		for (int i = _openPopups.Count - 1; i >= 0; i--)
+		{
+			try
+			{
+				_openPopups[i].IsOpen = false;
+			}
+			catch
+			{
+			}
+		}
+		_openPopups.Clear();
+	}
+
 	public static FrameworkElement HoldRow(UIElement content, Action onTap, Action onHold)
 	{
 		Grid host = new Grid();
@@ -6675,140 +6710,134 @@ public class ChatListPage : Page
 
 	private void ShowCompose()
 	{
-		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0013: Expected O, but got Unknown
-		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0019: Expected O, but got Unknown
-		//IL_003e: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0057: Expected O, but got Unknown
-		//IL_00a5: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00b7: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00be: Expected O, but got Unknown
-		//IL_0111: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0140: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0147: Expected O, but got Unknown
-		//IL_0189: Unknown result type (might be due to invalid IL or missing references)
-		//IL_01ab: Unknown result type (might be due to invalid IL or missing references)
-		//IL_01b1: Expected O, but got Unknown
-		//IL_01dd: Unknown result type (might be due to invalid IL or missing references)
-		//IL_01f1: Unknown result type (might be due to invalid IL or missing references)
-		//IL_01f8: Expected O, but got Unknown
-		//IL_0247: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0277: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0285: Unknown result type (might be due to invalid IL or missing references)
-		//IL_028c: Expected O, but got Unknown
-		//IL_02db: Unknown result type (might be due to invalid IL or missing references)
-		//IL_030b: Unknown result type (might be due to invalid IL or missing references)
-		//IL_034f: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0359: Expected O, but got Unknown
-		//IL_037a: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0384: Expected O, but got Unknown
-		//IL_038d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0397: Expected O, but got Unknown
-		// 弹层背景：半透明遮罩 + 居中卡片，之前是裸 Popup 直接怼内容，
-		// 没有背景、没有边界，看起来像浮在黑底上的孤儿控件。
+		// 【重做】原来用裸 Popup 装内容，有两个硬伤：
+		//   1) Popup 不在 480x853 设计画布内，坐标是"有效像素"(360x640)。
+		//      按设计单位写的 440 宽直接超出 360 的屏幕，卡片下半截和按钮全在屏幕外。
+		//   2) 唯一能关掉的"取消"按钮正好在屏幕外，所以怎么点都关不掉，
+		//      而且 Popup 挂在整个应用之上，切页面也不会消失。
+		// 现在：按真实屏幕尺寸布局 + 点遮罩关闭 + 导航时自动关闭。
+		double sw = 360.0;
+		double sh = 640.0;
+		try
+		{
+			if (Window.Current != null && Window.Current.Bounds.Width > 0.0)
+			{
+				sw = Window.Current.Bounds.Width;
+				sh = Window.Current.Bounds.Height;
+			}
+		}
+		catch
+		{
+		}
+
 		Grid shade = new Grid();
 		shade.Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0));
-		Grid val = new Grid();
-		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Center;
-		((FrameworkElement)val).VerticalAlignment = VerticalAlignment.Center;
-		((FrameworkElement)val).Width = 440.0;
-		((FrameworkElement)val).Margin = new Thickness(12.0);
+
 		Border card = new Border();
 		card.Background = Theme.Card;
-		card.CornerRadius = new CornerRadius(6.0);
-		card.Padding = new Thickness(18.0, 16.0, 18.0, 16.0);
-		card.Child = val;
-		shade.Children.Add(card);
-		StackPanel val2 = new StackPanel();
-		((FrameworkElement)val2).Margin = new Thickness(0.0);
-		StackPanel val3 = val2;
-		UIElementCollection children = ((Panel)val3).Children;
-		TextBlock val4 = new TextBlock();
-		val4.Text = "发条动态";
-		val4.FontSize = 34.0;
-		val4.Foreground = Theme.Text;
-		((FrameworkElement)val4).Margin = new Thickness(0.0, 0.0, 0.0, 12.0);
-		children.Add((UIElement)(object)val4);
-		TextBox val5 = new TextBox();
-		((Control)val5).FontSize = 23.0;
-		val5.AcceptsReturn = true;
-		((FrameworkElement)val5).Height = 160.0;
-		val5.TextWrapping = (TextWrapping)2;
-		((Control)val5).Background = Theme.Card;
-		((Control)val5).Foreground = Theme.Text;
-		((Control)val5).BorderThickness = new Thickness(2.0);
-		((Control)val5).BorderBrush = Theme.Dim;
-		TextBox input = val5;
-		((Panel)val3).Children.Add((UIElement)(object)input);
-		val4 = new TextBlock();
-		val4.FontSize = 16.0;
-		val4.Foreground = Theme.Danger;
-		((FrameworkElement)val4).Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
-		TextBlock err = val4;
-		((Panel)val3).Children.Add((UIElement)(object)err);
-		val2 = new StackPanel();
-		val2.Orientation = (Orientation)1;
-		((FrameworkElement)val2).Margin = new Thickness(0.0, 16.0, 0.0, 0.0);
-		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)2;
-		StackPanel val6 = val2;
-		Button val7 = new Button();
-		((ContentControl)val7).Content = "取消";
-		((FrameworkElement)val7).Height = 52.0;
-		((Control)val7).FontSize = 19.0;
-		((Control)val7).Background = Theme.Transparent;
-		((Control)val7).Foreground = Theme.Text;
-		((Control)val7).BorderThickness = new Thickness(0.0);
-		((FrameworkElement)val7).Margin = new Thickness(0.0, 0.0, 12.0, 0.0);
-		Button val8 = val7;
-		val7 = new Button();
-		((ContentControl)val7).Content = "发布";
-		((FrameworkElement)val7).Height = 52.0;
-		((Control)val7).FontSize = 19.0;
-		((Control)val7).Background = Theme.Accent;
-		((Control)val7).Foreground = Theme.Text;
-		((Control)val7).BorderThickness = new Thickness(0.0);
-		((Control)val7).Padding = new Thickness(24.0, 0.0, 24.0, 0.0);
-		Button val9 = val7;
-		((Panel)val6).Children.Add((UIElement)(object)val8);
-		((Panel)val6).Children.Add((UIElement)(object)val9);
-		((Panel)val3).Children.Add((UIElement)(object)val6);
-		((Panel)val).Children.Add((UIElement)(object)val3);
+		card.CornerRadius = new CornerRadius(8.0);
+		card.Padding = new Thickness(16.0);
+		card.Width = sw - 32.0;
+		card.HorizontalAlignment = HorizontalAlignment.Center;
+		card.VerticalAlignment = VerticalAlignment.Center;
+
+		StackPanel body = new StackPanel();
+
+		TextBlock title = new TextBlock();
+		title.Text = "发条动态";
+		title.FontSize = 20.0;
+		title.Foreground = Theme.Text;
+		title.Margin = new Thickness(0.0, 0.0, 0.0, 10.0);
+		body.Children.Add(title);
+
+		TextBox input = new TextBox();
+		input.FontSize = 16.0;
+		input.AcceptsReturn = true;
+		input.TextWrapping = TextWrapping.Wrap;
+		input.Height = Math.Min(150.0, sh * 0.30);
+		input.Background = Theme.Bg;
+		input.Foreground = Theme.Text;
+		input.BorderThickness = new Thickness(1.0);
+		input.BorderBrush = Theme.Dim;
+		input.Padding = new Thickness(8.0, 6.0, 8.0, 6.0);
+		body.Children.Add(input);
+
+		TextBlock err = new TextBlock();
+		err.FontSize = 13.0;
+		err.Foreground = Theme.Danger;
+		err.Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+		body.Children.Add(err);
+
+		StackPanel row = new StackPanel();
+		row.Orientation = Orientation.Horizontal;
+		row.HorizontalAlignment = HorizontalAlignment.Right;
+		row.Margin = new Thickness(0.0, 12.0, 0.0, 0.0);
+
 		Popup popup = new Popup();
-		popup.Child = (UIElement)(object)shade;
-		popup.IsOpen = true;
-		((ButtonBase)val8).Click += (RoutedEventHandler)delegate
+		popup.Child = shade;
+
+		Button cancel = new Button();
+		cancel.Content = "取消";
+		cancel.Height = 40.0;
+		cancel.FontSize = 15.0;
+		cancel.Background = Theme.Transparent;
+		cancel.Foreground = Theme.Text;
+		cancel.BorderThickness = new Thickness(0.0);
+		cancel.Padding = new Thickness(16.0, 0.0, 16.0, 0.0);
+		cancel.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
+		cancel.Click += delegate
 		{
 			popup.IsOpen = false;
 		};
-		((ButtonBase)val9).Click += (RoutedEventHandler)delegate
+		row.Children.Add(cancel);
+
+		Button submit = new Button();
+		submit.Content = "发布";
+		submit.Height = 40.0;
+		submit.FontSize = 15.0;
+		submit.Background = Theme.Accent;
+		submit.Foreground = Theme.Text;
+		submit.BorderThickness = new Thickness(0.0);
+		submit.Padding = new Thickness(20.0, 0.0, 20.0, 0.0);
+		row.Children.Add(submit);
+
+		body.Children.Add(row);
+		card.Child = body;
+		shade.Children.Add(card);
+
+		// 点遮罩空白处也能关掉（否则只能靠"取消"）
+		shade.Tapped += delegate(object ts, TappedRoutedEventArgs te)
+		{
+			popup.IsOpen = false;
+		};
+
+		submit.Click += delegate
 		{
 			string text = input.Text.Trim();
 			if (text.Length == 0)
 			{
 				err.Text = "说点什么再发";
+				return;
 			}
-			else
+			// 网关里创建动态是 action=post（post_create），posts 是列表接口
+			Api.ActionPost("post", new Dictionary<string, object> { { "text", text } }, delegate
 			{
-				// 网关里创建动态是 action=post（post_create，参数 text/image），
-				// posts 是列表接口，POST 过去只会把列表再返回一遍，什么都创建不出来。
-				Api.ActionPost("post", new Dictionary<string, object> { { "text", text } }, delegate
+				UwpCompat.UiPost(delegate
 				{
-					UwpCompat.UiPost(delegate
-					{
-						popup.IsOpen = false;
-						ReloadFeed();
-					});
-				}, delegate(string e2)
-				{
-					UwpCompat.UiPost(delegate
-					{
-						err.Text = "发布失败：" + e2;
-					});
+					popup.IsOpen = false;
+					ReloadFeed();
 				});
-			}
+			}, delegate(string e2)
+			{
+				UwpCompat.UiPost(delegate
+				{
+					err.Text = "发布失败：" + e2;
+				});
+			});
 		};
+
+		Ui.TrackPopup(popup);
+		popup.IsOpen = true;
 	}
 
 	private void ReloadMe()

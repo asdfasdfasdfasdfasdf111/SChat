@@ -7,7 +7,7 @@
   IgnorableNamespaces="uap mp rescap">
 
   <Identity Name="SChat.UWP" Publisher="CN=SChatDev"
-            Version="9.2.6.0" ProcessorArchitecture="arm" />
+            Version="9.2.7.0" ProcessorArchitecture="arm" />
 
   <mp:PhoneIdentity PhoneProductId="a7c5f120-6b44-4e1d-9c33-8f0d2b41e5a1"
                     PhonePublisherId="00000000-0000-0000-0000-000000000000" />
