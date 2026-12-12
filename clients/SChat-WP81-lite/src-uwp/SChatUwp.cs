@@ -7909,9 +7909,15 @@ public class ChatPage : Page
 				long sig = 17L;
 				for (int i = 0; i < list.Count; i++)
 				{
+					// 把已撤回状态也放进签名：撤回列表变化时要重画
 					sig = sig * 31 + list[i].msg_id;
+					if (_recalled.Contains(list[i].msg_id))
+					{
+						sig += 7919L;
+					}
 				}
 				sig = sig * 31 + list.Count;
+				sig = sig * 31 + _recalled.Count;
 				if (sig == _lastSig && ((Panel)_bubbles).Children.Count > 0)
 				{
 					return;
@@ -7920,7 +7926,10 @@ public class ChatPage : Page
 
 				// 记下滚动位置：本来在底部就跟着到底，否则原地不动
 				double prevOffset = _scroll.VerticalOffset;
-				bool wasAtBottom = prevOffset >= (_scroll.ScrollableHeight - 8.0);
+				// 80px 容差：键盘弹起/输入框高度变化会让"贴底"有几像素漂移，
+				// 8px 太严，导致明明在底部却被判成"用户在浏览"而不跟到底，
+				// 视觉上就是"过一会儿突然往上滑了一点"。
+				bool wasAtBottom = prevOffset >= (_scroll.ScrollableHeight - 80.0);
 				// 首次进入（还没有渲染过任何消息）必须直接落到底部。
 				// 不加这条的话 prevOffset 是 0，会被当成"用户停在顶部"而恢复，
 				// 于是点进聊天看到的是最上面 —— 正常聊天应该停在最新消息。
@@ -8107,10 +8116,13 @@ public class ChatPage : Page
 		if (isPhoto)
 		{
 			Image pic = new Image();
+			// 缩略图：等比缩到最长边 320 以内。
+			// 之前 Stretch = None，图片按原始像素画，超出 320 的部分被裁掉，
+			// 表现就是"只能看到左上角一块"。
+			pic.Stretch = Stretch.Uniform;
 			((FrameworkElement)pic).MaxHeight = 320.0;
 			((FrameworkElement)pic).MaxWidth = 320.0;
 			((FrameworkElement)pic).HorizontalAlignment = (HorizontalAlignment)0;
-			pic.Stretch = (Stretch)0;
 			Border frame = new Border();
 			frame.CornerRadius = new CornerRadius(6.0);
 			frame.Child = (UIElement)(object)pic;
@@ -8157,10 +8169,104 @@ public class ChatPage : Page
 		Windows.UI.Xaml.Shapes.Polygon ta = BubbleTail(flag, val.Background);
 		((FrameworkElement)ta).VerticalAlignment = (VerticalAlignment)2;
 		((Panel)wrap).Children.Add((UIElement)(object)ta);
-		return (UIElement)(object)Ui.Row((UIElement)(object)wrap, delegate
+
+		// 行为改为与微信一致：
+		//   点按   -> 图片消息看原图（可缩放）；文本消息无动作
+		//   长按   -> 撤回菜单（只对自己的 2 分钟内的消息生效）
+		// 之前所有消息（包括图片）点一下都弹撤回确认，图片根本没法看。
+		if (isPhoto)
+		{
+			Msg msgRef = mm;
+			((UIElement)wrap).Tapped += delegate(object ts, TappedRoutedEventArgs te)
+			{
+				OpenPhotoViewer(msgRef);
+			};
+			((UIElement)wrap).Holding += delegate(object hs, HoldingRoutedEventArgs he)
+			{
+				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+				{
+					he.Handled = true;
+					BubbleMenu(msgRef);
+				}
+			};
+			return (UIElement)(object)wrap;
+		}
+		return (UIElement)(object)Ui.HoldRow((UIElement)(object)wrap, null, delegate
 		{
 			BubbleMenu(mm);
 		});
+	}
+
+	/// 原图查看器：全屏遮罩 + 可双击缩放的图片，点空白处关闭。
+	private void OpenPhotoViewer(Msg m)
+	{
+		try
+		{
+			double sw = 360.0;
+			double sh = 640.0;
+			try
+			{
+				if (Window.Current != null && Window.Current.Bounds.Width > 0.0)
+				{
+					sw = Window.Current.Bounds.Width;
+					sh = Window.Current.Bounds.Height;
+				}
+			}
+			catch
+			{
+			}
+
+			Grid shade = new Grid();
+			shade.Background = new SolidColorBrush(Color.FromArgb(235, 0, 0, 0));
+
+			ScrollViewer sv = new ScrollViewer();
+			sv.ZoomMode = ZoomMode.Enabled;
+			sv.MinZoomFactor = 1.0f;
+			sv.MaxZoomFactor = 5.0f;
+			sv.HorizontalScrollMode = ScrollMode.Auto;
+			sv.VerticalScrollMode = ScrollMode.Auto;
+			sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+			sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+			sv.Width = sw;
+			sv.Height = sh;
+
+			Image big = new Image();
+			big.Stretch = Stretch.Uniform;
+			BitmapImage bi = new BitmapImage();
+			try
+			{
+				bi.UriSource = new Uri(Api.BlobUrl(m.file_path), UriKind.Absolute);
+				big.Source = (ImageSource)(object)bi;
+			}
+			catch
+			{
+			}
+			sv.Content = big;
+			shade.Children.Add(sv);
+
+			TextBlock hint = new TextBlock();
+			hint.Text = "捏合/双指缩放 · 点空白处关闭";
+			hint.FontSize = 14.0;
+			hint.Foreground = new SolidColorBrush(Color.FromArgb(180, 255, 255, 255));
+			hint.HorizontalAlignment = HorizontalAlignment.Center;
+			hint.VerticalAlignment = VerticalAlignment.Top;
+			hint.Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+			((UIElement)hint).IsHitTestVisible = false;
+			shade.Children.Add(hint);
+
+			Popup popup = new Popup();
+			popup.Child = shade;
+			shade.Tapped += delegate(object ts2, TappedRoutedEventArgs te2)
+			{
+				popup.IsOpen = false;
+			};
+			Ui.TrackPopup(popup);
+			popup.IsOpen = true;
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("photo viewer: " + ex.Message);
+		}
 	}
 
 	/// 把消息视图贴到底部。输入框变矮/来新消息之后都要补一次，
