@@ -3909,6 +3909,13 @@ public static class Notify
 	{
 		if (!_running)
 		{
+			// 【Bug】_timer 只有声明从未实例化，直接 _timer.Interval 就是空引用。
+			// 它在 ChatListPage.Loaded 里被调用，异常一出，同一个回调后面的
+			// ReloadCurrent() / CheckUpdate() 全都不执行 —— 页面看起来是空的。
+			if (_timer == null)
+			{
+				_timer = new DispatcherTimer();
+			}
 			_running = true;
 			_intervalSec = 20;
 			_idleTicks = 0;
@@ -5804,11 +5811,13 @@ public class ChatListPage : Page
 		((UserControl)this).Content = (UIElement)(object)val3;
 		((FrameworkElement)this).Loaded += (RoutedEventHandler)delegate
 		{
-			Notify.BannerHost = (Panel)(object)_bannerHost;
-			Notify.OpenConv = 0;
-			Notify.Start();
-			ReloadCurrent();
-			CheckUpdate();
+			// 每一步独立 try：任何一步抛异常都不应该拖垮后面的加载。
+			// 之前 Notify.Start() 空引用，直接把 ReloadCurrent/CheckUpdate 全带走了。
+			try { Notify.BannerHost = (Panel)(object)_bannerHost; } catch (Exception e1) { Api.Diag("Loaded BannerHost: " + e1.Message); }
+			try { Notify.OpenConv = 0; } catch (Exception e2) { Api.Diag("Loaded OpenConv: " + e2.Message); }
+			try { Notify.Start(); } catch (Exception e3) { Api.Diag("Loaded Notify.Start: " + e3.Message); }
+			try { ReloadCurrent(); } catch (Exception e4) { Api.Diag("Loaded ReloadCurrent: " + e4.Message); }
+			try { CheckUpdate(); } catch (Exception e5) { Api.Diag("Loaded CheckUpdate: " + e5.Message); }
 		};
 		((FrameworkElement)this).Unloaded += (RoutedEventHandler)delegate
 		{
