@@ -4183,7 +4183,7 @@ public static class Nav
 	{
 		// 切换页面前统一关掉所有弹层，避免半透明层残留挡住新页面
 		try { Ui.ClosePopups(); } catch { }
-			try { Api.Diag("NAV To..."); } catch {}
+			try { Api.Diag("NAV -> " + ((page == null) ? "null" : page.GetType().Name)); } catch {}
 
 		if (page == null)
 		{
@@ -4741,6 +4741,7 @@ public static class Ui
 		{
 			host.Tapped += delegate(object ts, TappedRoutedEventArgs te)
 			{
+				Api.Diag("HOLDROW-TAP");
 				onTap();
 			};
 		}
@@ -4748,6 +4749,7 @@ public static class Ui
 		{
 			host.Holding += delegate(object hs, HoldingRoutedEventArgs he)
 			{
+				Api.Diag("HOLDROW-HOLD state=" + he.HoldingState);
 				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
 				{
 					he.Handled = true;
@@ -6218,6 +6220,7 @@ public class ChatListPage : Page
 		int unread = c.unread;
 		Action onTap = delegate
 		{
+			Api.Diag("CHATTAP conv=" + convId + " title=" + title);
 			ChatPage.CurrentConv = convId;
 			ChatPage.CurrentTitle = ((!string.IsNullOrEmpty(title)) ? title : ("会话 " + convId));
 			Nav.To((Page)(object)new ChatPage());
@@ -6735,8 +6738,8 @@ public class ChatListPage : Page
 
 		Border card = new Border();
 		card.Background = Theme.Card;
-		card.CornerRadius = new CornerRadius(8.0);
-		card.Padding = new Thickness(16.0);
+		card.CornerRadius = new CornerRadius(10.0);
+		card.Padding = new Thickness(20.0, 18.0, 20.0, 18.0);
 		card.Width = sw - 32.0;
 		card.HorizontalAlignment = HorizontalAlignment.Center;
 		card.VerticalAlignment = VerticalAlignment.Center;
@@ -6745,16 +6748,17 @@ public class ChatListPage : Page
 
 		TextBlock title = new TextBlock();
 		title.Text = "发条动态";
-		title.FontSize = 20.0;
+		title.FontSize = 22.0;
 		title.Foreground = Theme.Text;
-		title.Margin = new Thickness(0.0, 0.0, 0.0, 10.0);
+		title.Margin = new Thickness(0.0, 0.0, 0.0, 14.0);
 		body.Children.Add(title);
 
 		TextBox input = new TextBox();
 		input.FontSize = 16.0;
 		input.AcceptsReturn = true;
 		input.TextWrapping = TextWrapping.Wrap;
-		input.Height = Math.Min(150.0, sh * 0.30);
+		input.Height = Math.Min(150.0, sh * 0.28);
+		input.CornerRadius = new CornerRadius(4.0);
 		input.Background = Theme.Bg;
 		input.Foreground = Theme.Text;
 		input.BorderThickness = new Thickness(1.0);
@@ -6771,14 +6775,14 @@ public class ChatListPage : Page
 		StackPanel row = new StackPanel();
 		row.Orientation = Orientation.Horizontal;
 		row.HorizontalAlignment = HorizontalAlignment.Right;
-		row.Margin = new Thickness(0.0, 12.0, 0.0, 0.0);
+		row.Margin = new Thickness(0.0, 16.0, 0.0, 0.0);
 
 		Popup popup = new Popup();
 		popup.Child = shade;
 
 		Button cancel = new Button();
 		cancel.Content = "取消";
-		cancel.Height = 40.0;
+		cancel.Height = 42.0;
 		cancel.FontSize = 15.0;
 		cancel.Background = Theme.Transparent;
 		cancel.Foreground = Theme.Text;
@@ -6793,7 +6797,7 @@ public class ChatListPage : Page
 
 		Button submit = new Button();
 		submit.Content = "发布";
-		submit.Height = 40.0;
+		submit.Height = 42.0;
 		submit.FontSize = 15.0;
 		submit.Background = Theme.Accent;
 		submit.Foreground = Theme.Text;
