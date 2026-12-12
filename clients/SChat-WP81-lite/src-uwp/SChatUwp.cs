@@ -4271,6 +4271,7 @@ public static class Ui
 		//IL_00a5: Unknown result type (might be due to invalid IL or missing references)
 		//IL_00af: Expected O, but got Unknown
 		Button val = new Button();
+		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Stretch;
 		((ContentControl)val).Content = text;
 		((FrameworkElement)val).Height = height;
 		((Control)val).FontSize = 20.0;
@@ -4299,6 +4300,7 @@ public static class Ui
 		//IL_009e: Unknown result type (might be due to invalid IL or missing references)
 		//IL_00a8: Expected O, but got Unknown
 		Button val = new Button();
+		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Stretch;
 		((ContentControl)val).Content = text;
 		// 关键：WP8.1 的 Button 默认 MinWidth=109、Padding=(6,6,6,6)。
 		// 只设 Width=56 会被 MinWidth 撑到 109 —— 聊天页顶栏的「←」返回键
