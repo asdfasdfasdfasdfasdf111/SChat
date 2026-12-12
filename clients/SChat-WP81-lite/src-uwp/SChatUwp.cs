@@ -1802,75 +1802,137 @@ public partial class App : Application
 			}
 		}
 
-		/// 设计画布宽度：整套 UI 的像素值都是按 WP8.1 的 480 逻辑宽度调的。
-		private const double DesignWidth = 480.0;
 
-		/// 把 UI 装进 480 宽的设计画布并等比放大到真实窗口。
-		///
-		/// 为什么必须这么做：同一台 1080p 手机，
-		///   WP8.1 Silverlight 上报 480x853（缩放 2.25）
-		///   UWP           上报 720x1280（缩放 1.5）
-		/// 我们的字号/间距/控件高度全是按 480 宽写死的，
-		/// 直接放到 720 宽画布上会整体放大 1.5 倍 —— 表现就是
-		/// 「标题巨大、控件松散、按钮文字错位」。
-		/// 装回 480 宽再等比放大，就能和 WP8.1 / 安卓版完全对齐。
-		private Grid _designHost;
+		private TextBlock _diagText;
+		private Grid _contentHost;
 
-		private void AttachScaledContent(UIElement content)
-		{
-			// 【实测结论】不做任何缩放。
-			//
-			// 这台 W10M 上的 UWP 有效宽度就是 480 —— 与整套 UI 的设计画布一致。
-			// 之前的 ScaleTransform 方案反而是错的：
-			//   Window.Current.Bounds.Width 这里返回 360（不是真实的 480），
-			//   算出来 scale=0.75，把内容压到 75% 宽，右边 25% 直接空掉，
-			//   看起来就像「右边那一行被强行不渲染」。
-			// 对照证据：去掉缩放的版本输入框是 35→1075px（满宽），
-			//           加缩放的版本是 28→810px（75%）。
-			// 所以这里直接把内容挂上去，让 UWP 自己做 DPI 缩放。
-			if (_designHost != null)
-			{
-				_designHost.Children.Clear();
-				_designHost = null;
-			}
-			Window.Current.Content = content;
-			MarkStage("[attach] win=" + Window.Current.Bounds.Width + "x" + Window.Current.Bounds.Height +
-				" (不缩放)");
-		}
-
-		private void ApplyDesignScale()
+		/// 把真实布局数值画到屏幕上，供自动截图取证（不再靠推算）。
+		private void RefreshDiag()
 		{
 			try
 			{
-				if (_designHost == null || RootFrame == null)
+				if (_diagText == null)
 				{
 					return;
 				}
-				double w = Window.Current.Bounds.Width;
-				double h = Window.Current.Bounds.Height;
-				if (w <= 0.0)
-				{
-					w = 720.0;
-					h = 1280.0;
-				}
-				double scale = w / DesignWidth;
-				RootFrame.Width = w / scale;
-				RootFrame.Height = h / scale;
-				ScaleTransform st = new ScaleTransform();
-				st.ScaleX = scale;
-				st.ScaleY = scale;
-				RootFrame.RenderTransform = st;
-				RootFrame.RenderTransformOrigin = new Point(0.0, 0.0);
-				Log("[scale] window=" + w + "x" + h + " scale=" + scale +
-					" design=" + RootFrame.Width + "x" + RootFrame.Height);
-				MarkStage("[scale] win=" + w + "x" + h + " s=" + scale +
-					" design=" + RootFrame.Width.ToString("F1") + "x" + RootFrame.Height.ToString("F1"));
+				Windows.Graphics.Display.DisplayInformation di =
+					Windows.Graphics.Display.DisplayInformation.GetForCurrentView();
+				double bW = Window.Current.Bounds.Width;
+				double bH = Window.Current.Bounds.Height;
+				double cW = (_contentHost == null) ? -1 : _contentHost.ActualWidth;
+				double cH = (_contentHost == null) ? -1 : _contentHost.ActualHeight;
+				double cvW = (_canvasRef == null) ? -1 : _canvasRef.ActualWidth;
+				double cvH = (_canvasRef == null) ? -1 : _canvasRef.ActualHeight;
+				_diagText.Text =
+					"bounds " + bW + "x" + bH + "\n" +
+					"host " + cW.ToString("F0") + "x" + cH.ToString("F0") + "\n" +
+					"canvas " + cvW.ToString("F0") + "x" + cvH.ToString("F0") + "\n" +
+					"scale " + _scaleRef.ToString("F3") + "  canvasH " + _canvasHRef.ToString("F0") + "\n" +
+					"pxPerView " + di.RawPixelsPerViewPixel;
 			}
 			catch (Exception ex)
 			{
-				Log("ApplyDesignScale failed: " + ex.Message);
+				if (_diagText != null)
+				{
+					_diagText.Text = "diag err " + ex.Message;
+				}
 			}
 		}
+
+		/// 把 UI 装进 480x853 的设计画布，再等比缩放到真实视口。
+		///
+		/// 【实测数据（从设备诊断叠层读出，不要再猜）】
+		///   Window.Current.Bounds = 360 x 640
+		///   CoreWindow.Bounds     = 360 x 640
+		///   RawPixelsPerViewPixel = 3
+		///   LogicalDpi            = 288
+		///   物理分辨率             = 1080 x 1920
+		///
+		/// 而 WP8.1 Silverlight 在同一台机器上是 480 x 853（缩放 2.25）。
+		/// 所以 UWP 的画布比设计基准小 360/480 = 0.75 倍，
+		/// 不缩放的话 480x853 的内容会整体放大 1.33 倍并溢出右下角
+		/// （表现：标签巨大、内容被截断、按钮跑出屏幕）。
+		private const double DesignWidth = 480.0;
+
+		/// 上一版失败的教训：480 宽的元素放进 360 宽的 Grid，
+		/// 默认 Stretch 会把它居中到 x=-60，再按自身左上角缩放，
+		/// 结果整体左移、右侧留黑 —— 看起来就是「右边完全不渲染」。
+		/// 必须显式 Left/Top 对齐，让它在父容器左上角就位。
+		private void AttachScaledContent(UIElement content)
+		{
+			_contentHost = null;
+
+			double vw = 360.0;
+			double vh = 640.0;
+			try
+			{
+				if (Window.Current != null && Window.Current.Bounds.Width > 0.0)
+				{
+					vw = Window.Current.Bounds.Width;
+					vh = Window.Current.Bounds.Height;
+				}
+			}
+			catch
+			{
+			}
+
+			double scale = vw / DesignWidth;
+			double canvasW = DesignWidth;
+			double canvasH = (scale > 0.0) ? (vh / scale) : 853.0;
+
+			// 设计画布：内部坐标仍是 480 宽，整体按 scale 缩小
+			Grid canvas = new Grid();
+			canvas.Width = canvasW;
+			canvas.Height = canvasH;
+			canvas.HorizontalAlignment = HorizontalAlignment.Left;
+			canvas.VerticalAlignment = VerticalAlignment.Top;
+			ScaleTransform st = new ScaleTransform();
+			st.ScaleX = scale;
+			st.ScaleY = scale;
+			canvas.RenderTransform = st;
+			canvas.RenderTransformOrigin = new Point(0.0, 0.0);
+			if (content != null)
+			{
+				canvas.Children.Add(content);
+			}
+
+			if (RootFrame != null)
+			{
+				RootFrame.Width = canvasW;
+				RootFrame.Height = canvasH;
+			}
+
+			// 外层固定视口尺寸，保证 canvas 不被父容器拉伸/居中
+			Grid host = new Grid();
+			host.Width = vw;
+			host.Height = vh;
+			host.Background = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
+			host.HorizontalAlignment = HorizontalAlignment.Left;
+			host.VerticalAlignment = VerticalAlignment.Top;
+			host.Children.Add(canvas);
+
+			TextBlock diag = new TextBlock();
+			diag.FontSize = 10.0;
+			diag.Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 80, 80));
+			diag.IsHitTestVisible = false;
+			diag.VerticalAlignment = VerticalAlignment.Top;
+			diag.HorizontalAlignment = HorizontalAlignment.Left;
+			host.Children.Add(diag);
+			_diagText = diag;
+
+			Window.Current.Content = host;
+			_contentHost = host;
+			_canvasRef = canvas;
+			_scaleRef = scale;
+			_canvasHRef = canvasH;
+			RefreshDiag();
+			MarkStage("[attach] vw=" + vw + " vh=" + vh + " scale=" + scale.ToString("F3") +
+				" canvas=" + canvasW + "x" + canvasH.ToString("F1"));
+		}
+
+		private Grid _canvasRef;
+		private double _scaleRef;
+		private double _canvasHRef;
 
 		protected override void OnLaunched(LaunchActivatedEventArgs e)
 		{
@@ -1883,6 +1945,15 @@ public partial class App : Application
 				AttachScaledContent(RootFrame);
 				Window.Current.Activate();
 				Log("[boot] window activated");
+
+				// 诊断叠层持续刷新，保证截图里是布局稳定后的数值
+				DispatcherTimer diagTimer = new DispatcherTimer();
+				diagTimer.Interval = TimeSpan.FromMilliseconds(600.0);
+				diagTimer.Tick += delegate(object dts, object dte)
+				{
+					RefreshDiag();
+				};
+				diagTimer.Start();
 			}
 			catch (Exception exW)
 			{
