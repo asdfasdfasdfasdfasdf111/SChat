@@ -7715,10 +7715,11 @@ public class ChatPage : Page
 		((Control)val14).BorderThickness = new Thickness(0.0);
 		Button val16 = val14;
 		// 同「发送」：软键盘开着时第一次点会被当收键盘手势吞掉，改用 PointerPressed
-		((UIElement)val16).PointerPressed += (PointerEventHandler)delegate
-		{
-			chatPage.PickPhoto();
-		};
+		((UIElement)val16).AddHandler(UIElement.PointerPressedEvent,
+			(PointerEventHandler)delegate
+			{
+				chatPage.PickPhoto();
+			}, true);
 		Grid.SetColumn((FrameworkElement)(object)val16, 1);
 		((Panel)val13).Children.Add((UIElement)(object)val16);
 		Border val17 = new Border();
@@ -7789,10 +7790,15 @@ public class ChatPage : Page
 		// 输入法（软键盘）开着时，第一次点「发送」会被键盘当成"收起键盘"
 		// 的手势吃掉，Click 不触发 —— 必须退出输入法才能再点。
 		// 用 PointerPressed 直接抢在键盘处理之前发送，就不会被吞了。
-		((UIElement)val22).PointerPressed += (PointerEventHandler)delegate
-		{
-			chatPage.DoSend();
-		};
+		// Button 的类处理器会把 PointerPressed 标记为已处理，
+		// 普通 += 订阅根本收不到 —— 所以直接发事件路径也点不动了。
+		// 必须用 AddHandler(..., handledEventsToo: true)。
+		// 发送后 _input.Text 已清空，随后的 Click 再触发 DoSend 会因空文本直接返回，不会重复发。
+		((UIElement)val22).AddHandler(UIElement.PointerPressedEvent,
+			(PointerEventHandler)delegate
+			{
+				chatPage.DoSend();
+			}, true);
 		Grid.SetColumn((FrameworkElement)(object)val22, 3);
 		((Panel)val13).Children.Add((UIElement)(object)val22);
 		((Panel)val12).Children.Add((UIElement)(object)val13);
