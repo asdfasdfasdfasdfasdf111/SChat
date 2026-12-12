@@ -4667,28 +4667,12 @@ public static class Ui
 		((FrameworkElement)val3).Height = 58.0;
 		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
 		StackPanel val5 = val3;
-		// 返回键：原来是一个 30 号字的「←」文本，可点区域小、也不是系统图标。
-		// 改成固定 52x52 的按钮 + Segoe MDL2 原生返回字形（）。
-		Button backBtn = new Button();
-		((Control)backBtn).Background = Theme.Transparent;
-		((Control)backBtn).BorderThickness = new Thickness(0.0);
-		((Control)backBtn).Padding = new Thickness(0.0);
-		((FrameworkElement)backBtn).Width = 52.0;
-		((FrameworkElement)backBtn).Height = 52.0;
-		((FrameworkElement)backBtn).Margin = new Thickness(4.0, 0.0, 10.0, 0.0);
-		((FrameworkElement)backBtn).VerticalAlignment = VerticalAlignment.Center;
-		((Control)backBtn).HorizontalContentAlignment = HorizontalAlignment.Center;
-		((Control)backBtn).VerticalContentAlignment = VerticalAlignment.Center;
-		FontIcon backIco = new FontIcon();
-		backIco.Glyph = "\uE72B";
-		backIco.FontSize = 22.0;
-		((IconElement)backIco).Foreground = Theme.Text;
-		((ContentControl)backBtn).Content = backIco;
-		backBtn.Click += delegate
+		// 返回键统一走 Ui.BackButton（52x52 + Segoe MDL2 原生字形），
+		// 保证聊天页和其它页面的返回键外观完全一致。
+		((Panel)val5).Children.Add((UIElement)(object)Ui.BackButton(delegate
 		{
 			Nav.Back();
-		};
-		((Panel)val5).Children.Add((UIElement)(object)backBtn);
+		}));
 		TextBlock val6 = null;
 		UIElementCollection children = ((Panel)val5).Children;
 		val6 = new TextBlock();
@@ -4706,8 +4690,19 @@ public static class Ui
 		((FrameworkElement)val6).Margin = new Thickness(22.0, 0.0, 0.0, 20.0);
 		val6.TextWrapping = (TextWrapping)2;
 		children2.Add((UIElement)(object)val6);
-		Grid.SetRow((FrameworkElement)(object)val4, 0);
-		((Panel)val).Children.Add((UIElement)(object)val4);
+		// 设置页原来只有底部一个「← 返回」，样式和其它页面不一致。
+		// 改成头部统一的 Ui.BackButton + 标题横向排列。
+		StackPanel setHdr = new StackPanel();
+		setHdr.Orientation = Orientation.Horizontal;
+		((FrameworkElement)setHdr).Margin = new Thickness(0.0);
+		((FrameworkElement)val4).Margin = new Thickness(0.0);
+		((Panel)setHdr).Children.Add((UIElement)(object)Ui.BackButton(delegate
+		{
+			Nav.Back();
+		}));
+		((Panel)setHdr).Children.Add((UIElement)(object)val4);
+		Grid.SetRow((FrameworkElement)(object)setHdr, 0);
+		((Panel)val).Children.Add((UIElement)(object)setHdr);
 		val3 = new StackPanel();
 		((FrameworkElement)val3).Margin = new Thickness(18.0, 0.0, 18.0, 12.0);
 		body = val3;
@@ -4833,6 +4828,37 @@ public static class Ui
 		}
 		_openPopups.Clear();
 	}
+
+	/// 统一的返回键：52x52 按钮 + Segoe MDL2 原生返回字形。
+	/// 各页面必须都用这一个，否则会出现「聊天页的返回键长得跟别处不一样」。
+	public static Button BackButton(Action onBack)
+	{
+		Button b = new Button();
+		((Control)b).Background = Theme.Transparent;
+		((Control)b).BorderThickness = new Thickness(0.0);
+		((Control)b).Padding = new Thickness(0.0);
+		((FrameworkElement)b).MinWidth = 0.0;
+		((FrameworkElement)b).Width = 52.0;
+		((FrameworkElement)b).Height = 52.0;
+		((FrameworkElement)b).Margin = new Thickness(4.0, 0.0, 10.0, 0.0);
+		((FrameworkElement)b).VerticalAlignment = VerticalAlignment.Center;
+		((Control)b).HorizontalContentAlignment = HorizontalAlignment.Center;
+		((Control)b).VerticalContentAlignment = VerticalAlignment.Center;
+		FontIcon ico = new FontIcon();
+		ico.Glyph = "\uE72B";
+		ico.FontSize = 22.0;
+		((IconElement)ico).Foreground = Theme.Text;
+		((ContentControl)b).Content = ico;
+		if (onBack != null)
+		{
+			b.Click += delegate
+			{
+				onBack();
+			};
+		}
+		return b;
+	}
+
 
 	public static FrameworkElement HoldRow(UIElement content, Action onTap, Action onHold)
 	{
@@ -7440,11 +7466,11 @@ public class ChatPage : Page
 		val6 = new ColumnDefinition();
 		val6.Width = GridLength.Auto;
 		columnDefinitions4.Add(val6);
-		Button val7 = Ui.Ghost("←", delegate
+		// 聊天页的返回键也走 Ui.BackButton，和其它页面完全一致
+		Button val7 = Ui.BackButton(delegate
 		{
 			Nav.Back();
-		}, 44.0);
-		((FrameworkElement)val7).Width = 56.0;
+		});
 		Grid.SetColumn((FrameworkElement)(object)val7, 0);
 		((Panel)val5).Children.Add((UIElement)(object)val7);
 		val = new StackPanel();
@@ -8171,10 +8197,7 @@ public class NewChatPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("联系人", "新消息", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("联系人", "新消息", out scroll, out body);
 		TextBlock st = Ui.Status(body);
 		MField q = new MField("搜索联系人和群聊", secret: false);
 		((Panel)body).Children.Add((UIElement)(object)q.Root);
@@ -8415,10 +8438,7 @@ public class CreateGroupPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("群聊", "新建群聊", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("群聊", "新建群聊", out scroll, out body);
 		MField name = new MField("群名称", secret: false);
 		((Panel)body).Children.Add((UIElement)(object)name.Root);
 		TextBlock val = new TextBlock();
@@ -8663,10 +8683,7 @@ public class GroupInfoPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid val = Ui.Scaffold("群聊", "群信息", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid val = Ui.Scaffold("群聊", "群信息", out scroll, out body);
 		_st = Ui.Status(body);
 		Ui.SectionTitle(body, "群公告");
 		TextBlock val2 = new TextBlock();
@@ -9229,10 +9246,7 @@ public class SearchPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("搜索", "搜索", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("搜索", "搜索", out scroll, out body);
 		TextBlock st = Ui.Status(body);
 		MField q = new MField("联系人、群聊、消息", secret: false);
 		((Panel)body).Children.Add((UIElement)(object)q.Root);
@@ -9444,10 +9458,7 @@ public class RequestsPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("联系人", "好友申请", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("联系人", "好友申请", out scroll, out body);
 		TextBlock st = Ui.Status(body);
 		((Panel)body).Children.Add((UIElement)(object)_list);
 		((UserControl)this).Content = (UIElement)(object)content;
@@ -9695,12 +9706,7 @@ public class SettingsPage : Page
 		((ItemsControl)_pivot).Items.Add((object)Tab("关于", BuildAbout()));
 		Grid.SetRow((FrameworkElement)(object)_pivot, 1);
 		((Panel)val).Children.Add((UIElement)(object)_pivot);
-		Button val6 = Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		});
-		Grid.SetRow((FrameworkElement)(object)val6, 2);
-		((Panel)val).Children.Add((UIElement)(object)val6);
+		// 底部返回键已移除：头部已有统一的 Ui.BackButton
 		((UserControl)this).Content = (UIElement)(object)val;
 	}
 
@@ -10160,10 +10166,9 @@ public class MePage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("个人资料", "我", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		// 不要再往 bottom 塞「← 返回」：Scaffold 头部已经有统一的 Ui.BackButton，
+		// 之前这里多塞了一个，页面上出现两个返回键（一个在上、一个居中）。
+		Grid content = Ui.Scaffold("个人资料", "我", out scroll, out body);
 		HUser me = Api.Me;
 		// 头像：方形色块 + 首字母（与安卓 Atoms.kt 的 Avatar 一致），96px。
 		// 之前「我」页根本没有头像 —— 只显示了名字和 #id。
@@ -10269,10 +10274,7 @@ public class PostPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("动态", "详情", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("动态", "详情", out scroll, out body);
 		TextBlock st = Ui.Status(body);
 		StackPanel detail = new StackPanel();
 		((Panel)body).Children.Add((UIElement)(object)detail);
@@ -10478,10 +10480,7 @@ public class ProfilePage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("联系人", (!string.IsNullOrEmpty(UserName)) ? UserName : "资料", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("联系人", (!string.IsNullOrEmpty(UserName)) ? UserName : "资料", out scroll, out body);
 		TextBlock st = Ui.Status(body);
 		((Panel)body).Children.Add((UIElement)(object)Ui.Label("备注名", 12.0, Theme.Dim, 10.0));
 		TextBox remark = Ui.Input("给 TA 起个名字");
@@ -10614,10 +10613,7 @@ public class ForumPage : Page
 		((Control)this).Background = Theme.Bg;
 		ScrollViewer scroll;
 		StackPanel body;
-		Grid content = Ui.Scaffold("公共频道", "帖子", out scroll, out body, (FrameworkElement)(object)Ui.Ghost("← 返回", delegate
-		{
-			Nav.Back();
-		}));
+		Grid content = Ui.Scaffold("公共频道", "帖子", out scroll, out body);
 		TextBlock st = Ui.Status(body);
 		Grid val = new Grid();
 		((FrameworkElement)val).Margin = new Thickness(0.0, 8.0, 0.0, 8.0);
