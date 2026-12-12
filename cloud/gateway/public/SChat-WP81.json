@@ -1,5 +1,5 @@
 {
-  "code": 6400,
-  "name": "Beta 6.4",
-  "notes": "修更新下载链接缺 sharecode 导致 403"
+  "code": 8100,
+  "name": "Beta 8.1",
+  "notes": "图片渲染、更新双路（自动.wuts/手动XAP）、返回键、去受限能力"
 }

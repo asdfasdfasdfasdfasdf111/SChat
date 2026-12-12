@@ -6168,14 +6168,17 @@ public class ChatListPage : PhoneApplicationPage
 				}
 				else
 				{
-					MessageBoxResult val = MessageBox.Show(Updater.Describe(info), "发现新版本", (MessageBoxButton)1);
+					// WP8.1 的 MessageBoxButton 只有 OK / OKCancel 两个值
+					// （System.Windows.MessageBoxButton 里没有 YesNoCancel），
+					// 所以只能二选一：确定=自动更新，取消=手动下载完整包。
+					MessageBoxResult val = MessageBox.Show(Updater.DescribeChoice(info), "发现新版本", (MessageBoxButton)1);
 					if ((int)val == 1)
 					{
-						Updater.OpenDownload(info);
+						Updater.OpenAutoUpdate();
 					}
 					else
 					{
-						Updater.Skip(info);
+						Updater.OpenDownload(info);
 					}
 				}
 			});
@@ -8871,14 +8874,14 @@ public class SettingsPage : PhoneApplicationPage
 					}
 					else
 					{
-						MessageBoxResult val5 = MessageBox.Show(Updater.Describe(info), "发现新版本", (MessageBoxButton)1);
+						MessageBoxResult val5 = MessageBox.Show(Updater.DescribeChoice(info), "发现新版本", (MessageBoxButton)1);
 						if ((int)val5 == 1)
 						{
-							Updater.OpenDownload(info);
+							Updater.OpenAutoUpdate();
 						}
 						else
 						{
-							Updater.Skip(info);
+							Updater.OpenDownload(info);
 						}
 					}
 				});
@@ -9616,9 +9619,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 8000;
+	public const int LocalCode = 8100;
 
-	public const string LocalName = "Beta 8.0";
+	public const string LocalName = "Beta 8.1";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
@@ -9725,6 +9728,29 @@ public static class Updater
 	/// packageManagement 受限能力），所以 XAP 不能在程序内静默安装。
 	/// 系统里唯一能触发 XAP 安装器的入口就是「浏览器下载 → 点下载项」。
 	/// 所以这里把直链交给浏览器，下载完用户在「文件 → 下载」里点一下即可。
+	/// 自动更新入口：打开 ImMobile 的 WUTScript 启动器（785 字节，秒下）。
+	/// 用户在「下载」里点它，ImMobile 执行 imm.installPackage 自动拉 XAP 并弹安装窗。
+	/// 前提是机器上装了 ImMobile ——但 Silverlight **无法查询已安装应用**
+	/// （Windows.Phone.Management.Deployment 不在 API 子集里，实测 CS0234），
+	/// 所以没法自动判断，只能把两条路都摆给用户。
+	public const string WutFileName = "SChat-更新-点我安装.wuts";
+
+	public static void OpenAutoUpdate()
+	{
+		try
+		{
+			string url = Api.BASE + "/dl/" + Uri.EscapeDataString(WutFileName) +
+				"?sharecode=" + Api.SHARECODE;
+			WebBrowserTask val = new WebBrowserTask();
+			val.Uri = new Uri(url, UriKind.Absolute);
+			val.Show();
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("OpenAutoUpdate failed: " + ex.Message);
+		}
+	}
+
 	/// 下载完成后 XAP 落在公共下载目录，这个路径是 W10M 固定的。
 	public const string PhoneDownloads = "C:\\Data\\Users\\Public\\Downloads\\";
 
@@ -9762,6 +9788,19 @@ public static class Updater
 		{
 			Api.Diag("LaunchInstaller failed: " + ex.Message);
 		}
+	}
+
+	/// 更新弹窗文案：一次讲清两条路，不让用户猜。
+	public static string DescribeChoice(Info info)
+	{
+		string ver = (info == null) ? "" : ((!(info.name == "")) ? info.name : info.code.ToString());
+		string size = ((info == null || info.size <= 0) ? "" : ("（" + info.size / 1024 / 1024 + " MB）"));
+		return "发现新版本 " + ver + size + "\n\n" +
+			"「确定」→ 自动更新\n" +
+			"  只下 1KB 启动文件，用 ImMobile 自动拉包并安装。\n" +
+			"  （需要机器上已装 ImMobile；若没反应就用下面的手动方式）\n\n" +
+			"「取消」→ 手动下载完整安装包\n" +
+			"  下载 XAP 到「文件 → 下载」，点它即可安装。";
 	}
 
 	public static string Describe(Info info)

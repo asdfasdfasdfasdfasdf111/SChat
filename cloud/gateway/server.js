@@ -1488,6 +1488,17 @@ function serveStatic(res, file) {
   })
 }
 
+// /dl/ 下的静态附件：目前只放行 .wuts（ImMobile WUTScript 启动器）。
+// 按字节原样发、不猜编码；content-type 用 octet-stream，浏览器点了就是下载。
+function serveDlFile(res, name) {
+  fs.readFile(path.join(STATIC_DIR, 'dl', name), (err, buf) => {
+    if (err) return json(res, 404, { error: '页面不存在' })
+    send(res, 200, buf.toString('utf8'), 'application/octet-stream; charset=utf-8', {
+      'content-disposition': 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(name),
+    })
+  })
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -1504,6 +1515,16 @@ const server = http.createServer(async (req, res) => {
   // 安装包直链：公开，不需要 token（平台那道分享口令仍挡在前面）。
   if (p.toLowerCase() === APK_PATH.toLowerCase()) return handleApk(req, res)
   if (p.toLowerCase() === XAP_PATH.toLowerCase()) return handleXap(req, res)
+
+  // /dl/ 下的静态附件：只放行 .wuts（ImMobile WUTScript 启动器）。
+  // URL 里是百分号编码，先解码；名字段不允许目录穿越。
+  if (p.startsWith('/dl/') && p.toLowerCase().endsWith('.wuts')) {
+    const name = decodeURIComponent(p.slice('/dl/'.length))
+    if (!name || name.includes('/') || name.includes('\\') || name.includes('..')) {
+      return json(res, 404, { error: '未开放' })
+    }
+    return serveDlFile(res, name)
+  }
 
   // 静态页只有这两个，别的地方不加。
   if (STATIC[p]) return serveStatic(res, STATIC[p])

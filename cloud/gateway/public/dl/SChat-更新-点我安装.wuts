@@ -1,0 +1,26 @@
+/**
+ * SChat 更新启动器（ImMobile WUTScript）
+ * 双击本文件 → ImMobile 自动下载新版 SChat 并弹出安装窗。
+ * 如果没有任何反应，说明没装 ImMobile，请直接下载 SChat.xap 手动安装。
+ */
+var XAP_URL = "https://schat.app.workbuddy.host/dl/SChat.xap?sharecode=XCKN4N4XCB";
+var XAP_NAME = "SChat.xap";
+var done = false;
+
+/* 方式1：ImMobile 直接按 URL 安装（一步到位） */
+try {
+    imm.installPackage(XAP_URL);
+    done = true;
+} catch (e) {
+    /* 该重载不支持 URL，退到方式2 */
+}
+
+/* 方式2：先下载到本机，再交给 ImMobile 打开 */
+if (!done) {
+    try {
+        imm.quickDownload(XAP_URL, XAP_NAME, true, false, false);
+    } catch (e) { }
+    try {
+        imm.openFile(XAP_NAME);
+    } catch (e) { }
+}
