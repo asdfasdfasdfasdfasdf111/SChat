@@ -3214,6 +3214,9 @@ public static class Notify
 			ShellToast val = new ShellToast();
 			val.Title = "SChat";
 			val.Content = text;
+			// 点击 toast 回到应用（WP8.1 要求 NavigationUri 指向包内页面，
+			// MainPage.xaml 是我们的入口占位，App 的 Navigating 拦截会接管）
+			val.NavigationUri = new Uri("/MainPage.xaml", UriKind.Relative);
 			ShellToast val2 = val;
 			val2.Show();
 		}
@@ -9230,9 +9233,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 6700;
+	public const int LocalCode = 6800;
 
-	public const string LocalName = "Beta 6.7";
+	public const string LocalName = "Beta 6.8";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
