@@ -1787,6 +1787,9 @@ public partial class App : Application
 				tb.Text = first + "\n";
 				sp.Children.Add(tb);
 				ScrollViewer sv = new ScrollViewer();
+		sv.HorizontalScrollMode = ScrollMode.Disabled;
+		sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		sv.VerticalScrollMode = ScrollMode.Auto;
 				sv.Content = sp;
 				p.Content = sv;
 				p.Background = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
@@ -2134,6 +2137,9 @@ public partial class App : Application
 		val2.Foreground = new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue));
 		val2.IsTextSelectionEnabled = true;
 		ScrollViewer val3 = new ScrollViewer();
+		val3.HorizontalScrollMode = ScrollMode.Disabled;
+		val3.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val3.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val3).Content = val2;
 		((UserControl)val).Content = (UIElement)(object)val3;
 		val.Background = new SolidColorBrush(Color.FromArgb(byte.MaxValue, 0, 0, 0));
@@ -2902,6 +2908,9 @@ public static class Metro
 			((Panel)val4).Children.Add(content);
 		}
 		ScrollViewer val6 = new ScrollViewer();
+		val6.HorizontalScrollMode = ScrollMode.Disabled;
+		val6.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val6.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val6).Content = val4;
 		val6.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		((UserControl)val2).Content = (UIElement)(object)val6;
@@ -4323,6 +4332,9 @@ public static class Ui
 		((FrameworkElement)val3).Margin = new Thickness(18.0, 0.0, 18.0, 12.0);
 		body = val3;
 		ScrollViewer val8 = new ScrollViewer();
+		val8.HorizontalScrollMode = ScrollMode.Disabled;
+		val8.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val8.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val8).Content = body;
 		val8.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		((Control)val8).Background = Theme.Bg;
@@ -4753,6 +4765,9 @@ public class LoginPage : Page
 		_status = val2;
 		((Panel)_root).Children.Add((UIElement)(object)_status);
 		ScrollViewer val3 = new ScrollViewer();
+		val3.HorizontalScrollMode = ScrollMode.Disabled;
+		val3.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val3.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val3).Content = _root;
 		val3.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		ScrollViewer content = val3;
@@ -5590,6 +5605,9 @@ public class ChatListPage : Page
 		//IL_0016: Unknown result type (might be due to invalid IL or missing references)
 		//IL_001c: Expected O, but got Unknown
 		ScrollViewer val = new ScrollViewer();
+		val.HorizontalScrollMode = ScrollMode.Disabled;
+		val.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val).Content = body;
 		val.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		// 「最近」的行以头像开头，贴最左是设计上要的；
@@ -6855,6 +6873,9 @@ public class ChatPage : Page
 		Grid.SetRow((FrameworkElement)(object)val5, 0);
 		((Panel)val2).Children.Add((UIElement)(object)val5);
 		ScrollViewer val11 = new ScrollViewer();
+		val11.HorizontalScrollMode = ScrollMode.Disabled;
+		val11.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val11.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val11).Content = _bubbles;
 		val11.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		((Control)val11).Background = Theme.Bg;
@@ -8980,6 +9001,9 @@ public class SettingsPage : Page
 		hdr1.Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
 		val.Header = hdr1;
 		ScrollViewer val2 = new ScrollViewer();
+		val2.HorizontalScrollMode = ScrollMode.Disabled;
+		val2.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		val2.VerticalScrollMode = ScrollMode.Auto;
 		((ContentControl)val2).Content = content;
 		val2.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		((ContentControl)val).Content = val2;
