@@ -6112,6 +6112,11 @@ public class ChatListPage : PhoneApplicationPage
 			{
 				CheckUpdate(manual: true);
 			}));
+			// 第二步入口：XAP 已经下到「下载」文件夹后，这里唤起 ImMobile 安装
+			((PresentationFrameworkCollection<UIElement>)(object)((Panel)_meBody).Children).Add((UIElement)(object)Ui.Ghost("安装已下载的更新", delegate
+			{
+				NavigatingDone();
+			}));
 			((PresentationFrameworkCollection<UIElement>)(object)((Panel)_meBody).Children).Add((UIElement)(object)Ui.Ghost("退出登录", delegate
 			{
 				Api.ClearCookies();
@@ -6119,6 +6124,23 @@ public class ChatListPage : PhoneApplicationPage
 				Nav.To((PhoneApplicationPage)(object)new LoginPage());
 			}));
 		});
+	}
+
+	/// 点「安装已下载的更新」时走这里。
+	/// Silverlight 无法直接调 Windows.Management.Deployment（实测 CS0234），
+	/// 所以只能把 Downloads 里的 XAP 用 file:/// 交给系统，
+	/// 由注册了 .xap 关联的 ImMobile 接管安装。
+	private void NavigatingDone()
+	{
+		MessageBoxResult val = MessageBox.Show(
+			"将打开「下载」文件夹里的 SChat.xap，由系统接管安装。\n\n" +
+			"如果还没下载，请先点「检查更新」。\n" +
+			"文件路径：" + Updater.PhoneXapPath,
+			"安装更新", (MessageBoxButton)1);
+		if ((int)val == 1)
+		{
+			Updater.LaunchInstaller();
+		}
 	}
 
 	private void CheckUpdate(bool manual = false)
@@ -9594,9 +9616,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 7700;
+	public const int LocalCode = 8000;
 
-	public const string LocalName = "Beta 7.7";
+	public const string LocalName = "Beta 8.0";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
@@ -9703,6 +9725,15 @@ public static class Updater
 	/// packageManagement 受限能力），所以 XAP 不能在程序内静默安装。
 	/// 系统里唯一能触发 XAP 安装器的入口就是「浏览器下载 → 点下载项」。
 	/// 所以这里把直链交给浏览器，下载完用户在「文件 → 下载」里点一下即可。
+	/// 下载完成后 XAP 落在公共下载目录，这个路径是 W10M 固定的。
+	public const string PhoneDownloads = "C:\\Data\\Users\\Public\\Downloads\\";
+
+	/// 更新安装包的最终落点（SChat 固定用这个名字，避免每次版本不同找不到）。
+	public const string PhoneXapPath = PhoneDownloads + "SChat.xap";
+
+	/// 第一步：把 XAP 下载到公共下载目录。
+	/// Silverlight 没有「静默安装」的能力（Windows.Management.Deployment 不在
+	/// 它的 API 子集里，实测编译报 CS0234），所以只能让系统浏览器去下载。
 	public static void OpenDownload(Info info)
 	{
 		string abs = AbsoluteUrl((info == null) ? "" : info.url);
@@ -9713,6 +9744,24 @@ public static class Updater
 		WebBrowserTask val = new WebBrowserTask();
 		val.Uri = new Uri(abs, UriKind.Absolute);
 		val.Show();
+	}
+
+	/// 第二步：文件已经在 Downloads 里了，用 file:/// 交给系统打开。
+	/// ImMobile 注册了 .xap 文件关联，系统会把它路由过去，由它完成安装。
+	/// 这是 Silverlight 上唯一能「从应用内唤起安装器」的通道 ——
+	/// WebBrowserTask 是它唯一能启动外部程序的手段。
+	public static void LaunchInstaller()
+	{
+		try
+		{
+			WebBrowserTask val = new WebBrowserTask();
+			val.Uri = new Uri("file:///" + PhoneXapPath.Replace('\\', '/'), UriKind.Absolute);
+			val.Show();
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("LaunchInstaller failed: " + ex.Message);
+		}
 	}
 
 	public static string Describe(Info info)
