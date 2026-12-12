@@ -996,7 +996,46 @@ public static class Api
 	}
 
 	/// 日志总开关：正式版置 false —— 不写文件、不推局域网、不截图。
-	public static bool Verbose = false;
+	private static bool _verbose;
+
+	/// 诊断日志开关：**默认关闭**，在「我」页面可以打开，选择会持久化。
+	/// 关闭时 Diag / MarkStage / PushLog 全部直接返回，不写文件、不发网络。
+	public static bool Verbose
+	{
+		get
+		{
+			return _verbose;
+		}
+		set
+		{
+			_verbose = value;
+			try
+			{
+				AppSettings.ApplicationSettings["diag_log"] = value;
+				AppSettings.ApplicationSettings.Save();
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	/// 启动时读回上次的选择（没有记录就是关闭）
+	public static void LoadVerbose()
+	{
+		try
+		{
+			bool v = false;
+			if (AppSettings.ApplicationSettings.TryGetValue<bool>("diag_log", out v))
+			{
+				_verbose = v;
+			}
+		}
+		catch
+		{
+			_verbose = false;
+		}
+	}
 
 	public static void Diag(string msg)
 	{
@@ -1209,6 +1248,41 @@ public static class Api
 			{
 				StorePair(text2.Substring(0, num).Trim(), text2.Substring(num + 1).Trim());
 			}
+		}
+	}
+
+	/// 取任意资源字节（头像/附件）。必须带和 API 一样的 UA/token/cookie，
+	/// 否则平台层会把静态文件当成"没通过慢速挑战"直接 403。
+	public static async Task<byte[]> FetchBytes(string url)
+	{
+		try
+		{
+			HttpClient h = new HttpClient();
+			try { h.Timeout = TimeSpan.FromSeconds(20.0); } catch { }
+			HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, new Uri(url));
+			req.Headers.TryAddWithoutValidation("User-Agent", "SChat/1.0 (UWP)");
+			req.Headers.TryAddWithoutValidation("X-Client", "schat");
+			if (!string.IsNullOrEmpty(SessionToken))
+			{
+				req.Headers.TryAddWithoutValidation("X-SChat-Token", SessionToken);
+			}
+			string ck = CookieHeader();
+			if (!string.IsNullOrEmpty(ck))
+			{
+				req.Headers.TryAddWithoutValidation("Cookie", ck);
+			}
+			HttpResponseMessage r = await h.SendAsync(req);
+			if (!r.IsSuccessStatusCode)
+			{
+				Diag("fetchBytes " + (int)r.StatusCode + " " + url);
+				return null;
+			}
+			return await r.Content.ReadAsByteArrayAsync();
+		}
+		catch (Exception ex)
+		{
+			Diag("fetchBytes EX " + ex.Message + " " + url);
+			return null;
 		}
 	}
 
@@ -1910,6 +1984,8 @@ public partial class App : Application
 		{
 			// UWP 的 App 构造函数跑在 Window.Current 还不存在的时候，
 			// 所以真正的初始化必须搬到 OnLaunched。这里只挂全局异常钩子。
+			// 最先读回诊断日志开关（默认关闭），后面所有 Diag 才有意义
+			try { Api.LoadVerbose(); } catch { }
 			Log("=== App ctor enter ===");
 			MarkStage("A. App ctor 开始");
 
@@ -3395,52 +3471,82 @@ public static class Metro
 
 	public static Border Avatar(string initials, double size = 48.0, string colorKey = null, string avatarPath = null)
 	{
-		//IL_0095: Unknown result type (might be due to invalid IL or missing references)
-		//IL_009b: Expected O, but got Unknown
-		//IL_00b3: Unknown result type (might be due to invalid IL or missing references)
-		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0011: Expected O, but got Unknown
-		//IL_0029: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00d2: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00d8: Expected O, but got Unknown
-		//IL_0048: Unknown result type (might be due to invalid IL or missing references)
-		//IL_004e: Expected O, but got Unknown
-		//IL_0116: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0120: Expected O, but got Unknown
-		Border val;
-		TextBlock val2;
+		Border box = new Border();
+		((FrameworkElement)box).Width = size;
+		((FrameworkElement)box).Height = size;
+		box.CornerRadius = new CornerRadius(0.0);
+		box.Background = ColorFor(colorKey ?? initials);
+
+		Grid stack = new Grid();
+		TextBlock letters = new TextBlock();
+		letters.Text = ((!string.IsNullOrEmpty(initials)) ? initials : "?");
+		letters.FontSize = size * 0.36;
+		letters.Foreground = Fg;
+		letters.FontFamily = new FontFamily("Segoe UI Light");
+		((FrameworkElement)letters).HorizontalAlignment = HorizontalAlignment.Center;
+		((FrameworkElement)letters).VerticalAlignment = VerticalAlignment.Center;
+		((Panel)stack).Children.Add((UIElement)(object)letters);
+
+		// 有头像地址就叠一层 Image，加载成功才盖住字母，失败自然露出字母
 		if (!string.IsNullOrEmpty(avatarPath))
 		{
-			val = new Border();
-			((FrameworkElement)val).Width = size;
-			((FrameworkElement)val).Height = size;
-			val.CornerRadius = new CornerRadius(0.0);
-			val.Background = ColorFor(colorKey ?? initials);
-			Border obj = val;
-			val2 = new TextBlock();
-			val2.Text = initials ?? "";
-			val2.FontSize = size * 0.36;
-			val2.Foreground = Fg;
-			((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
-			((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
-			obj.Child = (UIElement)(object)val2;
-			return val;
+			Image pic = new Image();
+			pic.Stretch = Stretch.UniformToFill;
+			pic.Visibility = Visibility.Collapsed;
+			((Panel)stack).Children.Add((UIElement)(object)pic);
+			LoadAvatarAsync(pic, avatarPath);
 		}
-		val = new Border();
-		((FrameworkElement)val).Width = size;
-		((FrameworkElement)val).Height = size;
-		val.CornerRadius = new CornerRadius(0.0);
-		val.Background = ColorFor(colorKey ?? initials);
-		Border obj2 = val;
-		val2 = new TextBlock();
-		val2.Text = ((!string.IsNullOrEmpty(initials)) ? initials : "?");
-		val2.FontSize = size * 0.36;
-		val2.Foreground = Fg;
-		val2.FontFamily = new FontFamily("Segoe UI Light");
-		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
-		((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
-		obj2.Child = (UIElement)(object)val2;
-		return val;
+
+		box.Child = (UIElement)(object)stack;
+		return box;
+	}
+
+	private static readonly Dictionary<string, BitmapImage> _avatarCache = new Dictionary<string, BitmapImage>();
+
+	/// 用带鉴权的请求把头像取回来再喂给 Image。
+	/// 不能直接把 Uri 塞给 Image.Source —— 系统自己做请求，不带我们的 UA/cookie，必然 403。
+	public static async void LoadAvatarAsync(Image target, string path)
+	{
+		try
+		{
+			if (target == null || string.IsNullOrEmpty(path))
+			{
+				return;
+			}
+			string url = path;
+			if (url.IndexOf("http", StringComparison.OrdinalIgnoreCase) != 0)
+			{
+				url = Api.BASE + "/" + url.TrimStart('/');
+			}
+			BitmapImage bi;
+			if (_avatarCache.TryGetValue(url, out bi))
+			{
+				target.Source = (ImageSource)(object)bi;
+				target.Visibility = Visibility.Visible;
+				return;
+			}
+			byte[] buf = await Api.FetchBytes(url);
+			if (buf == null || buf.Length < 64)
+			{
+				return;
+			}
+			InMemoryRandomAccessStream ms = new InMemoryRandomAccessStream();
+			await ms.WriteAsync(buf.AsBuffer());
+			ms.Seek(0UL);
+			bi = new BitmapImage();
+			await bi.SetSourceAsync(ms);
+			if (_avatarCache.Count > 200)
+			{
+				_avatarCache.Clear();
+			}
+			_avatarCache[url] = bi;
+			target.Source = (ImageSource)(object)bi;
+			target.Visibility = Visibility.Visible;
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("avatar 失败 " + path + " : " + ex.Message);
+		}
 	}
 
 	public static CommandBar AppBar(params AppBarSpec[] buttons)
@@ -3557,6 +3663,9 @@ public static class Metro
 }
 public class ChatItem
 {
+	/// 头像相对路径或绝对 URL（单聊取 peer_avatar）
+	public string avatar = "";
+
 	public int conv_id;
 
 	public string kind = "single";
@@ -3604,6 +3713,7 @@ public class ChatItem
 			string peerName = PickStr(d, "peer_name");
 			chatItem.title = (peerName != "") ? peerName : ("会话 " + chatItem.conv_id);
 		}
+		chatItem.avatar = PickStr(d, "peer_avatar", "avatar");
 		chatItem.last_text = PickStr(d, "last_text", "last", "preview");
 		chatItem.last_kind = PickStr(d, "last_kind");
 		if (chatItem.last_kind == "")
@@ -3730,6 +3840,9 @@ public class Msg
 }
 public class Friend
 {
+	/// 头像相对路径或绝对 URL
+	public string avatar = "";
+
 	public int user_id;
 
 	public string username = "";
@@ -3769,6 +3882,7 @@ public class Friend
 		friend.user_id = ChatItem.PickInt(d, "user_id", "id", "friend_id");
 		friend.username = ChatItem.PickStr(d, "username", "name");
 		friend.nickname = ChatItem.PickStr(d, "nickname", "display_name");
+		friend.avatar = ChatItem.PickStr(d, "avatar", "peer_avatar");
 		friend.bio = ChatItem.PickStr(d, "bio", "signature");
 		friend.remark = ChatItem.PickStr(d, "remark", "alias");
 		return friend;
@@ -4465,28 +4579,35 @@ public static class Ui
 		return num;
 	}
 
-	public static Border Avatar(string initial, double size = 48.0, Brush bg = null)
+	public static Border Avatar(string initial, double size = 48.0, Brush bg = null, string avatarPath = null)
 	{
-		//IL_0017: Unknown result type (might be due to invalid IL or missing references)
-		//IL_001d: Expected O, but got Unknown
-		//IL_0035: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0076: Unknown result type (might be due to invalid IL or missing references)
-		//IL_007c: Expected O, but got Unknown
-		//IL_0066: Unknown result type (might be due to invalid IL or missing references)
-		//IL_006b: Unknown result type (might be due to invalid IL or missing references)
 		string text = ((!string.IsNullOrEmpty(initial)) ? initial : "?");
 		Border val = new Border();
 		((FrameworkElement)val).Width = size;
 		((FrameworkElement)val).Height = size;
 		val.CornerRadius = new CornerRadius(0.0);
 		val.Background = (Brush)(((object)bg) ?? ((object)new SolidColorBrush(Palette[(JavaHash(text) & 0x7FFFFFFF) % Palette.Length])));
+
+		Grid stack = new Grid();
 		TextBlock val2 = new TextBlock();
 		val2.Text = text;
 		val2.FontSize = size * 0.36;
 		val2.Foreground = Theme.Text;
 		((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)1;
 		((FrameworkElement)val2).VerticalAlignment = (VerticalAlignment)1;
-		val.Child = (UIElement)(object)val2;
+		((Panel)stack).Children.Add((UIElement)(object)val2);
+
+		// 有头像地址就叠一层真实图片，加载失败自然露出首字母
+		if (!string.IsNullOrEmpty(avatarPath))
+		{
+			Image pic = new Image();
+			pic.Stretch = Stretch.UniformToFill;
+			pic.Visibility = Visibility.Collapsed;
+			((Panel)stack).Children.Add((UIElement)(object)pic);
+			Metro.LoadAvatarAsync(pic, avatarPath);
+		}
+
+		val.Child = (UIElement)(object)stack;
 		return val;
 	}
 
@@ -6285,7 +6406,7 @@ public class ChatListPage : Page
 		val4 = new ColumnDefinition();
 		val4.Width = GridLength.Auto;
 		columnDefinitions3.Add(val4);
-		Border val5 = Ui.Avatar(c.Initial(), 61.0);
+		Border val5 = Ui.Avatar(c.Initial(), 61.0, null, c.avatar);
 		Grid.SetColumn((FrameworkElement)(object)val5, 0);
 		((Panel)val3).Children.Add((UIElement)(object)val5);
 		StackPanel val6 = new StackPanel();
@@ -6667,7 +6788,7 @@ public class ChatListPage : Page
 						val7 = new StackPanel();
 						((FrameworkElement)val7).Margin = new Thickness(6.0, 8.0, 6.0, 8.0);
 						StackPanel val11 = val7;
-						Border val12 = Ui.Avatar(ff.Initial(), 86.0);
+						Border val12 = Ui.Avatar(ff.Initial(), 86.0, null, ff.avatar);
 						((FrameworkElement)val12).HorizontalAlignment = (HorizontalAlignment)1;
 						((Panel)val11).Children.Add((UIElement)(object)val12);
 						UIElementCollection children5 = ((Panel)val11).Children;
@@ -10174,7 +10295,7 @@ public class MePage : Page
 		// 之前「我」页根本没有头像 —— 只显示了名字和 #id。
 		string meName = ((me == null || !(me.username != "")) ? "我" : me.username);
 		string meInitial = ((meName.Length > 0) ? meName.Substring(0, 1).ToUpperInvariant() : "?");
-		Border meAvatar = Metro.Avatar(meInitial, 96.0, meName);
+		Border meAvatar = Metro.Avatar(meInitial, 96.0, meName, (me == null) ? null : me.avatar);
 		((FrameworkElement)meAvatar).HorizontalAlignment = HorizontalAlignment.Left;
 		((FrameworkElement)meAvatar).Margin = new Thickness(0.0, 8.0, 0.0, 12.0);
 		((Panel)body).Children.Add((UIElement)(object)meAvatar);
@@ -10253,6 +10374,27 @@ public class MePage : Page
 				});
 			});
 		}, 56.0));
+
+		// ---- 诊断日志开关（默认关闭）----
+		// 排障时打开，开启后所有日志会写 Pictures\schat-diag.txt 并推送到电脑；
+		// 关闭则完全静默。选择会持久化，下次启动沿用。
+		CheckBox diagChk = new CheckBox();
+		diagChk.Content = "记录诊断日志（排障用，默认关闭）";
+		diagChk.FontSize = 18.0;
+		diagChk.Foreground = Theme.Text;
+		diagChk.Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+		diagChk.IsChecked = Api.Verbose;
+		diagChk.Checked += delegate
+		{
+			Api.Verbose = true;
+			Api.Diag("诊断日志已开启");
+		};
+		diagChk.Unchecked += delegate
+		{
+			Api.Verbose = false;
+		};
+		((Panel)body).Children.Add((UIElement)(object)diagChk);
+
 		((UserControl)this).Content = (UIElement)(object)content;
 	}
 }
