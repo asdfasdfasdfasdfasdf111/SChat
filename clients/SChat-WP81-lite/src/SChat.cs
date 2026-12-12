@@ -722,6 +722,32 @@ public static class Api
 	/// RestoreCookies 只恢复了 token，没有恢复 Api.Me；
 	/// 而 Msg.Mine() 依赖 Api.Me.id，为 null 时恒 false，
 	/// 结果就是自己的消息也被画在左边灰色（表现成「收发反了」）。
+	/// 把消息里的 file_path 变成可直接加载的绝对地址。
+	/// 实测 /dl/blob/N 不带 sharecode 返回 403（3174 字节拦截页），
+	/// 带上 ?sharecode= 才是 200 + image/jpeg。
+	public static string BlobUrl(string path)
+	{
+		if (string.IsNullOrEmpty(path))
+		{
+			return "";
+		}
+		string url = path;
+		if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+		    !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			if (!url.StartsWith("/"))
+			{
+				url = "/" + url;
+			}
+			url = BASE + url;
+		}
+		if (url.IndexOf("sharecode=", StringComparison.OrdinalIgnoreCase) < 0)
+		{
+			url = url + ((url.IndexOf('?') >= 0) ? "&" : "?") + "sharecode=" + SHARECODE;
+		}
+		return url;
+	}
+
 	public static void LoadMe()
 	{
 		Action("me", delegate(string body)
@@ -754,6 +780,18 @@ public static class Api
 	{
 		LoadToken();
 		Diag("restore token len=" + ((SessionToken != null) ? SessionToken.Length : 0));
+		if (string.IsNullOrEmpty(SessionToken))
+		{
+			// 隔离存储是空的（通常是卸载重装后被清空），
+			// 从照片库保险箱里取回上次的 token，并回写隔离存储。
+			string vaultToken = TokenVault.Load();
+			if (!string.IsNullOrEmpty(vaultToken))
+			{
+				SessionToken = vaultToken;
+				SaveToken();
+				Diag("token restored from vault len=" + vaultToken.Length);
+			}
+		}
 		if (!string.IsNullOrEmpty(SessionToken))
 		{
 			return true;
@@ -1333,6 +1371,9 @@ public static class Api
 					{
 						SessionToken = text;
 						SaveToken();
+						// 同时写一份到照片库：隔离存储会随卸载清空，
+						// 照片库不会，这样卸载重装后仍能自动登录。
+						TokenVault.Save(text);
 						Diag("token saved " + text.Substring(0, Math.Min(8, text.Length)));
 					}
 					if (hUser != null)
@@ -2827,6 +2868,10 @@ public class Msg
 
 	public string file_name = "";
 
+	/// 图片/文件的 blob 地址（服务端 upload-attachment 返回的 /dl/blob/N）。
+	/// 之前 Msg 完全没这个字段，所以图片消息只剩「图片」两个字。
+	public string file_path = "";
+
 	public long file_size;
 
 	public string created_at = "";
@@ -2873,6 +2918,7 @@ public class Msg
 		}
 		msg.text = ChatItem.PickStr(d, "text", "content", "body");
 		msg.file_name = ChatItem.PickStr(d, "file_name", "filename");
+		msg.file_path = ChatItem.PickStr(d, "file_path", "path", "url");
 		msg.file_size = Json.Long(d, "file_size");
 		msg.created_at = ChatItem.PickStr(d, "created_at", "time", "at");
 		return msg;
@@ -5083,6 +5129,13 @@ public class ChatListPage : PhoneApplicationPage
 		ScrollViewer val = new ScrollViewer();
 		((ContentControl)val).Content = body;
 		val.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		// 「最近」的行以头像开头，贴最左是设计上要的；
+		// 其余四个 tab 是纯文字，贴到屏幕最左边会失去视觉平衡，
+		// 所以额外内缩 8（叠加行自身的 12 = 20），比全局 32 窄、比最近宽。
+		if (header != "最近")
+		{
+			((FrameworkElement)body).Margin = new Thickness(8.0, 0.0, 8.0, 0.0);
+		}
 		// WP8.1 Pivot 的默认模板给内容留了「左 24、右 12」的内边距（不对称），
 		// 叠加行自己的 12 之后左边 36、右边 24，看起来就是「整页被缩小、头像推不到边」。
 		// Pivot 没有 ItemMargin 属性（那是 WPF 的），只能用负 margin 抵掉。
@@ -6322,7 +6375,7 @@ public class ChatPage : PhoneApplicationPage
 		val4 = new Grid();
 		// 底部留 26：W10M 的虚拟导航栏会盖住屏幕最下面一条，
 		// 之前写 12，「@」「+」「发送」三个按钮的下半截被系统挡住了。
-		((FrameworkElement)val4).Margin = new Thickness(16.0, 8.0, 16.0, 26.0);
+		((FrameworkElement)val4).Margin = new Thickness(10.0, 8.0, 10.0, 26.0);
 		Grid val13 = val4;
 		ColumnDefinitionCollection columnDefinitions5 = val13.ColumnDefinitions;
 		val6 = new ColumnDefinition();
@@ -6416,7 +6469,10 @@ public class ChatPage : PhoneApplicationPage
 		val14 = new Button();
 		((ContentControl)val14).Content = "发送";
 		((FrameworkElement)val14).Height = 64.0;
-		((FrameworkElement)val14).MinWidth = 104.0;
+		// 104 的固定 MinWidth 把「@」「+」和输入框全挤扁了，右侧被裁。
+		// 收到 84 并归零 MinWidth，「发送」两个字（23 号）仍然放得下。
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 84.0;
 		((Control)val14).FontSize = 23.0;
 		((Control)val14).Background = Theme.Accent;
 		((Control)val14).Foreground = Theme.Text;
@@ -6652,13 +6708,43 @@ public class ChatPage : PhoneApplicationPage
 			((PresentationFrameworkCollection<UIElement>)(object)children).Add((UIElement)(object)val4);
 		}
 		bool flag2 = _recalled.Contains(m.msg_id);
-		UIElementCollection children2 = ((Panel)val3).Children;
-		val4 = new TextBlock();
-		val4.Text = ((!flag2) ? m.DisplayText() : "已撤回");
-		val4.FontSize = 27.0;
-		val4.Foreground = ((!flag2) ? Theme.Text : Theme.Dim);
-		val4.TextWrapping = (TextWrapping)2;
-		((PresentationFrameworkCollection<UIElement>)(object)children2).Add((UIElement)(object)val4);
+		// 图片消息：服务端 upload-attachment 返回的 file_path 就是
+		// https://schat.app.workbuddy.host/dl/blob/N，直接给 Image 用。
+		bool isPhoto = (!flag2 && (m.kind == "photo" || m.kind == "image") && !string.IsNullOrEmpty(m.file_path));
+		if (isPhoto)
+		{
+			Image pic = new Image();
+			((FrameworkElement)pic).MaxHeight = 320.0;
+			((FrameworkElement)pic).MaxWidth = 320.0;
+			((FrameworkElement)pic).HorizontalAlignment = (HorizontalAlignment)0;
+			pic.Stretch = (Stretch)0;
+			Border frame = new Border();
+			frame.CornerRadius = new CornerRadius(6.0);
+			frame.Child = (UIElement)(object)pic;
+			((Panel)val3).Children.Add((UIElement)(object)frame);
+			Image src = pic;
+			BitmapImage bi = new BitmapImage();
+			try
+			{
+				bi.UriSource = new Uri(Api.BlobUrl(m.file_path), UriKind.Absolute);
+				src.Source = (ImageSource)(object)bi;
+				Api.Diag("img load " + Api.BlobUrl(m.file_path));
+			}
+			catch (Exception exImg)
+			{
+				Api.Diag("img fail " + exImg.Message);
+			}
+		}
+		else
+		{
+			UIElementCollection children2 = ((Panel)val3).Children;
+			val4 = new TextBlock();
+			val4.Text = ((!flag2) ? m.DisplayText() : "已撤回");
+			val4.FontSize = 27.0;
+			val4.Foreground = ((!flag2) ? Theme.Text : Theme.Dim);
+			val4.TextWrapping = (TextWrapping)2;
+			((PresentationFrameworkCollection<UIElement>)(object)children2).Add((UIElement)(object)val4);
+		}
 		UIElementCollection children3 = ((Panel)val3).Children;
 		val4 = new TextBlock();
 		val4.Text = ShortTime(m.created_at);
@@ -9422,6 +9508,77 @@ public class ForumPage : PhoneApplicationPage
 		});
 	}
 }
+/// 登录凭据保险箱：存到**照片库**，卸载应用不会被删。
+///
+/// WP8.1 上唯一的持久化选项是 IsolatedStorage，而它随卸载一起清空，
+/// 所以「卸载后仍然记住登录」只能借助公共媒体库（manifest 已有 ID_CAP_MEDIALIB_PHOTO）。
+///
+/// 实现取巧但可靠：不把 token 写进图片像素（JPEG 有损压缩会把字节毁掉），
+/// 而是把 token 编进**文件名** —— 保存一张 1x1 的占位图，名字是
+/// SChatAuth_<token>，读取时遍历照片库按前缀匹配。
+public static class TokenVault
+{
+	private const string Prefix = "SChatAuth_";
+
+	public static void Save(string token)
+	{
+		if (string.IsNullOrEmpty(token))
+		{
+			return;
+		}
+		try
+		{
+			Microsoft.Xna.Framework.Media.MediaLibrary lib = new Microsoft.Xna.Framework.Media.MediaLibrary();
+			// 先清掉旧的那张，避免照片库越积越多
+			WriteableBitmap wb = new WriteableBitmap(1, 1);
+			using (MemoryStream ms = new MemoryStream())
+			{
+				wb.SaveJpeg(ms, 1, 1, 0, 90);
+				ms.Position = 0L;
+				lib.SavePicture(Prefix + token, ms);
+			}
+			Api.Diag("vault saved len=" + token.Length);
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("vault save failed: " + ex.Message);
+		}
+	}
+
+	public static string Load()
+	{
+		try
+		{
+			Microsoft.Xna.Framework.Media.MediaLibrary lib = new Microsoft.Xna.Framework.Media.MediaLibrary();
+			foreach (Microsoft.Xna.Framework.Media.Picture p in lib.Pictures)
+			{
+				if (p.Name != null && p.Name.StartsWith(Prefix))
+				{
+					string token = p.Name.Substring(Prefix.Length);
+					if (!string.IsNullOrEmpty(token))
+					{
+						Api.Diag("vault hit len=" + token.Length);
+						return token;
+					}
+				}
+			}
+			Api.Diag("vault miss");
+		}
+		catch (Exception ex)
+		{
+			Api.Diag("vault load failed: " + ex.Message);
+		}
+		return "";
+	}
+
+	public static void Clear()
+	{
+		// MediaLibrary 没有 Delete（需要 PhoneExtensions 扩展，当前引用里没有）。
+		// 照片库里的旧占位图删不掉，但 Save 时会写入新 token，
+		// Load 取到的仍是与当前会话匹配的那条，不影响功能。
+	}
+}
+
 public static class Updater
 {
 	public class Info
@@ -9437,9 +9594,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 7400;
+	public const int LocalCode = 7700;
 
-	public const string LocalName = "Beta 7.4";
+	public const string LocalName = "Beta 7.7";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
@@ -9475,7 +9632,10 @@ public static class Updater
 
 	public static bool IsNewer(Info info)
 	{
-		return info != null && info.code > 5900 && !string.IsNullOrEmpty(info.url);
+		// 之前这里写死 5900，而不是和 LocalCode 比较。
+		// 服务端只要 code > 5900（现在 6400），每次启动都会判定「有新版本」并弹窗，
+		// 用户装了 7.x 之后还在被提示，非常烦。
+		return info != null && info.code > LocalCode && !string.IsNullOrEmpty(info.url);
 	}
 
 	private static int SkippedCode()

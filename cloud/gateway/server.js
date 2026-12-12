@@ -61,7 +61,9 @@ const ROUTES = {
 // 走 POST RPC（body 是 JSON），因为 text/title/members[]/boolean 都过不了 buildArgs 的
 // 「只收数字」白名单。args 里的类型只用于把 query 字符串转成上游要的类型。
 const WRITE_ROUTES = {
-  send:     { fn: 'send',        args: { conv_id: 'int', kind: 'str', text: 'str', file_name: 'str', file_size: 'int', file_hash: 'str', client_id: 'str' } },
+  // file_path 之前漏了：客户端上传图片拿到的 /dl/blob/N 传进来会被过滤掉，
+  // 导致 msgs.file_path 恒为空、所有端都渲染不出图片。
+  send:     { fn: 'send',        args: { conv_id: 'int', kind: 'str', text: 'str', file_name: 'str', file_size: 'int', file_hash: 'str', client_id: 'str', file_path: 'str' } },
   start:    { fn: 'conv_start',  args: { user_id: 'int' }, rename: { user_id: 'peer' } },
   group:    { fn: 'group_create', args: { title: 'str', members: 'arr' } },
   leave:    { fn: 'group_leave', args: { conv_id: 'int' } },
