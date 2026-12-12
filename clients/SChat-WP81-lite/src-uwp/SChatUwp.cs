@@ -4980,6 +4980,12 @@ public class LoginPage : Page
 		Button val = new Button();
 		((ContentControl)val).Content = text;
 		((FrameworkElement)val).Height = 72.0;
+		// UWP 里这条链路上（ScrollViewer > StackPanel > Button）
+		// HorizontalAlignment=Stretch 不生效，Button 会退化成内容宽度，
+		// 表现就是按钮只有「登录」两个字那么宽。直接给确定宽度：
+		// 设计画布 480 - 左右各 12 = 456。
+		((FrameworkElement)val).Width = 456.0;
+		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Left;
 		((Control)val).FontSize = 25.0;
 		((Control)val).Background = Theme.Accent;
 		((Control)val).Foreground = Theme.Text;
@@ -5614,7 +5620,7 @@ public class ChatListPage : Page
 		val6.ClosedDisplayMode = AppBarClosedDisplayMode.Minimal;
 		CommandBar val7 = val6;
 		AppBarButton val8 = new AppBarButton();
-			val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-new.png", UriKind.Absolute) };
+			val8.Icon = new SymbolIcon(Symbol.Message);
 			val8.Label = "新消息";
 		AppBarButton val9 = val8;
 		val9.Click += delegate
@@ -5623,7 +5629,7 @@ public class ChatListPage : Page
 		};
 		val7.PrimaryCommands.Add(val9);
 		val8 = new AppBarButton();
-		val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-search.png", UriKind.Absolute) };
+		val8.Icon = new SymbolIcon(Symbol.Find);
 		val8.Label = "搜索";
 		AppBarButton val10 = val8;
 		val10.Click += delegate
@@ -5632,7 +5638,7 @@ public class ChatListPage : Page
 		};
 		val7.PrimaryCommands.Add(val10);
 		val8 = new AppBarButton();
-		val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-settings.png", UriKind.Absolute) };
+		val8.Icon = new SymbolIcon(Symbol.Setting);
 		val8.Label = "设置";
 		AppBarButton val11 = val8;
 		val11.Click += delegate
@@ -5641,7 +5647,7 @@ public class ChatListPage : Page
 		};
 		val7.PrimaryCommands.Add(val11);
 		val8 = new AppBarButton();
-		val8.Icon = new BitmapIcon { UriSource = new Uri("ms-appx:///Assets/appbar-me.png", UriKind.Absolute) };
+		val8.Icon = new SymbolIcon(Symbol.Contact);
 		val8.Label = "我";
 		AppBarButton val12 = val8;
 		val12.Click += delegate
