@@ -4798,7 +4798,8 @@ public class ChatListPage : PhoneApplicationPage
 		_recentRight = val;
 		((Control)this).Background = Theme.Bg;
 		Grid val2 = new Grid();
-		((FrameworkElement)val2).Margin = new Thickness(0.0, 20.0, 0.0, 0.0);
+		// 顶部 20 不足以让开系统状态栏（约 32px），Pivot 大标题会被裁掉一截。
+		((FrameworkElement)val2).Margin = new Thickness(0.0, 32.0, 0.0, 0.0);
 		Grid val3 = val2;
 		RowDefinitionCollection rowDefinitions = val3.RowDefinitions;
 		RowDefinition val4 = new RowDefinition();
@@ -4984,6 +4985,10 @@ public class ChatListPage : PhoneApplicationPage
 		ScrollViewer val = new ScrollViewer();
 		((ContentControl)val).Content = body;
 		val.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
+		// WP8.1 Pivot 的默认模板给内容留了「左 24、右 12」的内边距（不对称），
+		// 叠加行自己的 12 之后左边 36、右边 24，看起来就是「整页被缩小、头像推不到边」。
+		// Pivot 没有 ItemMargin 属性（那是 WPF 的），只能用负 margin 抵掉。
+		((FrameworkElement)val).Margin = new Thickness(-24.0, 0.0, -12.0, 0.0);
 		ScrollViewer content = val;
 		PivotItem val2 = new PivotItem();
 		val2.Header = header;
@@ -5227,10 +5232,12 @@ public class ChatListPage : PhoneApplicationPage
 		UIElementCollection children = ((Panel)val7).Children;
 		TextBlock val8 = new TextBlock();
 		val8.Text = ((!string.IsNullOrEmpty(c.title)) ? c.title : ("会话 " + c.conv_id));
-		val8.FontSize = 30.0;
+		// 安卓 ConversationRow 标题是 17sp，按 360dp->480 的 ×4/3 换算约 22.7。
+		// 之前写 30 号，11 个汉字的用户名在 342px 宽里必然被截断。
+		val8.FontSize = 23.0;
 		val8.Foreground = Theme.Text;
 		val8.TextTrimming = (TextTrimming)2;
-		((FrameworkElement)val8).MaxHeight = 38.0;
+		((FrameworkElement)val8).MaxHeight = 32.0;
 		((PresentationFrameworkCollection<UIElement>)(object)children).Add((UIElement)(object)val8);
 		UIElementCollection children2 = ((Panel)val7).Children;
 		val8 = new TextBlock();
@@ -9272,9 +9279,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 7000;
+	public const int LocalCode = 7100;
 
-	public const string LocalName = "Beta 7.0";
+	public const string LocalName = "Beta 7.1";
 
 	private const string PREF_SKIP = "updater_skip_code";
 

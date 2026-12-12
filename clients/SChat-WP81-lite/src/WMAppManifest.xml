@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Deployment xmlns="http://schemas.microsoft.com/windowsphone/2012/deployment" AppPlatformVersion="8.0">
   <DefaultLanguage xmlns="" code="zh-CN" />
-  <App xmlns="" ProductID="{A7C5F120-6B44-4E1D-9C33-8F0D2B41E5A1}" Title="SChat" RuntimeType="Silverlight" Version="7.0.0.0" Genre="apps.normal" Author="SChat" Description="chat" Publisher="CN=SChatDev" PublisherID="{B8D6E231-7C55-4F2E-AD44-9A1E3C52F6B2}">
+  <App xmlns="" ProductID="{A7C5F120-6B44-4E1D-9C33-8F0D2B41E5A1}" Title="SChat" RuntimeType="Silverlight" Version="7.1.0.0" Genre="apps.normal" Author="SChat" Description="chat" Publisher="CN=SChatDev" PublisherID="{B8D6E231-7C55-4F2E-AD44-9A1E3C52F6B2}">
     <IconPath IsRelative="true" IsResource="false">Assets\ApplicationIcon.png</IconPath>
     <Capabilities>
       <Capability Name="ID_CAP_NETWORKING" />
