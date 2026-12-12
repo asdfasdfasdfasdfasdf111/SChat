@@ -1723,10 +1723,10 @@ public partial class App : Application
 			{
 				StorageFolder lib = KnownFolders.PicturesLibrary;
 				StorageFile f = await lib.CreateFileAsync("schat-stage.txt", CreationCollisionOption.OpenIfExists);
-				string old = "";
-				try { old = await FileIO.ReadTextAsync(f); } catch { }
 				string line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + stage + "\n";
-				await FileIO.WriteTextAsync(f, old + line);
+				// 必须用 AppendTextAsync：之前是「读全文+写回」，
+				// 多个 MarkStage 并发时会互相覆盖，日志只剩最后一行。
+				await FileIO.AppendTextAsync(f, line);
 			}
 			catch (Exception ex)
 			{
@@ -1853,6 +1853,8 @@ public partial class App : Application
 				RootFrame.RenderTransformOrigin = new Point(0.0, 0.0);
 				Log("[scale] window=" + w + "x" + h + " scale=" + scale +
 					" design=" + RootFrame.Width + "x" + RootFrame.Height);
+				MarkStage("[scale] win=" + w + "x" + h + " s=" + scale +
+					" design=" + RootFrame.Width.ToString("F1") + "x" + RootFrame.Height.ToString("F1"));
 			}
 			catch (Exception ex)
 			{
@@ -1871,10 +1873,46 @@ public partial class App : Application
 				AttachScaledContent(RootFrame);
 				Window.Current.Content = _designHost;
 				Window.Current.Activate();
+				// 尺寸可能在多个时机才最终确定，全部挂上重算，
+				// 否则启动时拿到的 Bounds 偏小，缩放算小 → 右边留黑边。
 				Window.Current.SizeChanged += delegate(object sw, WindowSizeChangedEventArgs we)
 				{
 					ApplyDesignScale();
 				};
+				try
+				{
+					if (Window.Current.CoreWindow != null)
+					{
+						// CoreWindow.SizeChanged 是 TypedEventHandler<CoreWindow, WindowSizeChangedEventArgs>，
+						// 参数必须写成强类型，写 object 会被编译器拒绝。
+						Window.Current.CoreWindow.SizeChanged +=
+							delegate(Windows.UI.Core.CoreWindow cw, WindowSizeChangedEventArgs cwe)
+						{
+							ApplyDesignScale();
+						};
+					}
+				}
+				catch (Exception exCw)
+				{
+					Log("CoreWindow.SizeChanged hook failed: " + exCw.Message);
+				}
+				_designHost.Loaded += delegate
+				{
+					ApplyDesignScale();
+				};
+				int[] delays = new int[] { 120, 400, 900, 1800 };
+				for (int di = 0; di < delays.Length; di++)
+				{
+					DispatcherTimer dt = new DispatcherTimer();
+					dt.Interval = TimeSpan.FromMilliseconds((double)delays[di]);
+					DispatcherTimer dtRef = dt;
+					dt.Tick += delegate(object ts2, object te2)
+					{
+						dtRef.Stop();
+						ApplyDesignScale();
+					};
+					dt.Start();
+				}
 				Log("[boot] window activated");
 			}
 			catch (Exception exW)
