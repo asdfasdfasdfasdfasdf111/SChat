@@ -7714,7 +7714,8 @@ public class ChatPage : Page
 		((Control)val14).Foreground = Theme.Accent;
 		((Control)val14).BorderThickness = new Thickness(0.0);
 		Button val16 = val14;
-		((ButtonBase)val16).Click += (RoutedEventHandler)delegate
+		// 同「发送」：软键盘开着时第一次点会被当收键盘手势吞掉，改用 PointerPressed
+		((UIElement)val16).PointerPressed += (PointerEventHandler)delegate
 		{
 			chatPage.PickPhoto();
 		};
@@ -7764,6 +7765,9 @@ public class ChatPage : Page
 			// 同 MField.Sync 的错：(!IsNullOrEmpty) 时反而显示占位符，
 			// 表现就是「打字时提示文字一直压在上面不消失」。
 			((UIElement)ph).Visibility = string.IsNullOrEmpty(chatPage._input.Text) ? Visibility.Visible : Visibility.Collapsed;
+			// 输入框是多行自适应的：发完消息清空后它会从 4 行缩回 1 行，
+			// 消息区可视高度一下变大，滚动位置不跟着变就会看起来"往上滑了一点"。
+			chatPage.ScrollToBottomSoon();
 		};
 		((Panel)val19).Children.Add((UIElement)(object)ph);
 		val18.Child = (UIElement)(object)val19;
@@ -7782,7 +7786,10 @@ public class ChatPage : Page
 		((Control)val14).BorderThickness = new Thickness(0.0);
 		((FrameworkElement)val14).Margin = new Thickness(10.0, 0.0, 0.0, 0.0);
 		Button val22 = val14;
-		((ButtonBase)val22).Click += (RoutedEventHandler)delegate
+		// 输入法（软键盘）开着时，第一次点「发送」会被键盘当成"收起键盘"
+		// 的手势吃掉，Click 不触发 —— 必须退出输入法才能再点。
+		// 用 PointerPressed 直接抢在键盘处理之前发送，就不会被吞了。
+		((UIElement)val22).PointerPressed += (PointerEventHandler)delegate
 		{
 			chatPage.DoSend();
 		};
@@ -8156,6 +8163,35 @@ public class ChatPage : Page
 		});
 	}
 
+	/// 把消息视图贴到底部。输入框变矮/来新消息之后都要补一次，
+	/// 否则可视高度变了但滚动位置没变，看起来就是"自己往上滑了一点"。
+	private void ScrollToBottomSoon()
+	{
+		try
+		{
+			_scroll.UpdateLayout();
+			_scroll.ScrollToVerticalOffset(double.MaxValue);
+			DispatcherTimer t = new DispatcherTimer();
+			t.Interval = TimeSpan.FromMilliseconds(60.0);
+			t.Tick += delegate(object ts, object te)
+			{
+				t.Stop();
+				try
+				{
+					_scroll.UpdateLayout();
+					_scroll.ScrollToVerticalOffset(double.MaxValue);
+				}
+				catch
+				{
+				}
+			};
+			t.Start();
+		}
+		catch
+		{
+		}
+	}
+
 	private void BubbleMenu(Msg m)
 	{
 		// 【只允许撤回自己的、且 2 分钟内的消息】
@@ -8297,6 +8333,7 @@ public class ChatPage : Page
 			return;
 		}
 		_input.Text = "";
+		ScrollToBottomSoon();
 		_status.Text = "发送中…";
 		Api.ActionPost("send", new Dictionary<string, object>
 		{
