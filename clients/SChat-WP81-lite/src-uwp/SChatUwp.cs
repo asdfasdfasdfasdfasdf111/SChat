@@ -922,6 +922,9 @@ public static class Api
 			}
 			AppSettings.ApplicationSettings["schat_token"] = SessionToken;
 			AppSettings.ApplicationSettings.Save();
+			// LocalSettings 落盘是延迟的，进程被强杀会丢。
+			// 再同步写一份文件，确保立即持久化。
+			WriteTokenFile(SessionToken);
 
 			// 立刻回读，确认真的写进去了（不再静默失败）
 			string back;
@@ -936,6 +939,57 @@ public static class Api
 		}
 	}
 
+	/// token 落盘路径：LocalFolder\schat_token.txt（同步 IO，立即持久化）
+	private static string TokenFilePath()
+	{
+		try
+		{
+			return System.IO.Path.Combine(
+				Windows.Storage.ApplicationData.Current.LocalFolder.Path, "schat_token.txt");
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static void WriteTokenFile(string token)
+	{
+		try
+		{
+			string path = TokenFilePath();
+			if (path == null)
+			{
+				return;
+			}
+			System.IO.File.WriteAllText(path, token, Encoding.UTF8);
+			string back = System.IO.File.ReadAllText(path, Encoding.UTF8);
+			App.MarkStage("tokenfile write=" + token.Length + " readback=" + back.Length);
+		}
+		catch (Exception ex)
+		{
+			App.MarkStage("tokenfile FAILED " + ex.GetType().Name + ":" + ex.Message);
+		}
+	}
+
+	private static string ReadTokenFile()
+	{
+		try
+		{
+			string path = TokenFilePath();
+			if (path != null && System.IO.File.Exists(path))
+			{
+				string t = System.IO.File.ReadAllText(path, Encoding.UTF8);
+				return (t == null) ? "" : t.Trim();
+			}
+		}
+		catch (Exception ex)
+		{
+			App.MarkStage("tokenfile read FAILED " + ex.Message);
+		}
+		return "";
+	}
+
 	private static void LoadToken()
 	{
 		try
@@ -945,6 +999,16 @@ public static class Api
 			if (hit)
 			{
 				SessionToken = text ?? "";
+			}
+			// 设置里没有就去文件里找（文件是同步写入的，更可靠）
+			if (string.IsNullOrEmpty(SessionToken))
+			{
+				string fromFile = ReadTokenFile();
+				if (!string.IsNullOrEmpty(fromFile))
+				{
+					SessionToken = fromFile;
+					App.MarkStage("LoadToken: 从文件恢复 len=" + fromFile.Length);
+				}
 			}
 			App.MarkStage("LoadToken: hit=" + hit + " len=" + ((SessionToken == null) ? -1 : SessionToken.Length));
 		}
@@ -1828,7 +1892,8 @@ public partial class App : Application
 					"host " + cW.ToString("F0") + "x" + cH.ToString("F0") + "\n" +
 					"canvas " + cvW.ToString("F0") + "x" + cvH.ToString("F0") + "\n" +
 					"scale " + _scaleRef.ToString("F3") + "  canvasH " + _canvasHRef.ToString("F0") + "\n" +
-					"pxPerView " + di.RawPixelsPerViewPixel;
+					"pxPerView " + di.RawPixelsPerViewPixel + "\n" +
+					"token " + ((Api.SessionToken == null) ? -1 : Api.SessionToken.Length);
 			}
 			catch (Exception ex)
 			{
@@ -1949,9 +2014,17 @@ public partial class App : Application
 				// 诊断叠层持续刷新，保证截图里是布局稳定后的数值
 				DispatcherTimer diagTimer = new DispatcherTimer();
 				diagTimer.Interval = TimeSpan.FromMilliseconds(600.0);
+				int diagTicks = 0;
 				diagTimer.Tick += delegate(object dts, object dte)
 				{
+					diagTicks++;
 					RefreshDiag();
+					// 诊断红字只在启动后 8 秒内显示，之后自动隐藏，不污染正常界面
+					if (diagTicks > 13 && _diagText != null)
+					{
+						_diagText.Visibility = Visibility.Collapsed;
+						((DispatcherTimer)dts).Stop();
+					}
 				};
 				diagTimer.Start();
 			}
@@ -2998,6 +3071,12 @@ public static class Metro
 		Button val = new Button();
 		((ContentControl)val).Content = text;
 		((FrameworkElement)val).Height = 72.0;
+		// UWP 里 Button 靠 HorizontalAlignment=Stretch 在这条链路上不生效
+		// （父级是 ScrollViewer > StackPanel），会退化成内容宽度，
+		// 表现就是按钮只有「登录」两个字那么宽。直接给确定宽度：
+		// 设计画布 480 - 左右各 12 = 456。
+		((FrameworkElement)val).Width = 456.0;
+		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Left;
 		((Control)val).FontSize = 25.0;
 		((Control)val).Background = ((!enabled) ? Card : Accent);
 		((Control)val).Foreground = Fg;
@@ -4271,7 +4350,8 @@ public static class Ui
 		//IL_00a5: Unknown result type (might be due to invalid IL or missing references)
 		//IL_00af: Expected O, but got Unknown
 		Button val = new Button();
-		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Stretch;
+		((FrameworkElement)val).HorizontalAlignment = HorizontalAlignment.Left;
+		((FrameworkElement)val).Width = 444.0;
 		((ContentControl)val).Content = text;
 		((FrameworkElement)val).Height = height;
 		((Control)val).FontSize = 20.0;
