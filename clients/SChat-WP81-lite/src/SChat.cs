@@ -2189,7 +2189,8 @@ public static class Metro
 
 		private void Sync()
 		{
-			((UIElement)_ph).Visibility = (!string.IsNullOrEmpty(Value)) ? Visibility.Visible : Visibility.Collapsed;
+			// 与前两处同源错误：有内容时应当隐藏占位符
+			((UIElement)_ph).Visibility = string.IsNullOrEmpty(Value) ? Visibility.Visible : Visibility.Collapsed;
 		}
 	}
 
@@ -2314,7 +2315,7 @@ public static class Metro
 		((Control)val).Background = Bg;
 		PhoneApplicationPage val2 = val;
 		StackPanel val3 = new StackPanel();
-		((FrameworkElement)val3).Margin = new Thickness(32.0, 14.0, 32.0, 0.0);
+		((FrameworkElement)val3).Margin = new Thickness(12.0, 14.0, 12.0, 0.0);
 		StackPanel val4 = val3;
 		if (!string.IsNullOrEmpty(title))
 		{
@@ -2710,7 +2711,14 @@ public class ChatItem
 		{
 			chatItem.kind = "single";
 		}
+		// 后端对单聊返回 title=""，真正的对方名字在 peer_name 里；
+		// 群聊才有 title。只读 title 会导致单聊行和聊天页标题都空白/显示"会话 N"。
 		chatItem.title = PickStr(d, "title", "name");
+		if (chatItem.title == "")
+		{
+			string peerName = PickStr(d, "peer_name");
+			chatItem.title = (peerName != "") ? peerName : ("会话 " + chatItem.conv_id);
+		}
 		chatItem.last_text = PickStr(d, "last_text", "last", "preview");
 		chatItem.last_kind = PickStr(d, "last_kind");
 		if (chatItem.last_kind == "")
@@ -3669,7 +3677,7 @@ public static class Ui
 		val2.Height = new GridLength(1.0, (GridUnitType)2);
 		((PresentationFrameworkCollection<RowDefinition>)(object)rowDefinitions2).Add(val2);
 		StackPanel val3 = new StackPanel();
-		((FrameworkElement)val3).Margin = new Thickness(10.0, 26.0, 18.0, 6.0);
+		((FrameworkElement)val3).Margin = new Thickness(12.0, 32.0, 12.0, 0.0);
 		StackPanel val4 = val3;
 		val3 = new StackPanel();
 		val3.Orientation = (Orientation)1;
@@ -3941,7 +3949,7 @@ public static class Ui
 		//IL_015f: Expected O, but got Unknown
 		//IL_01b9: Unknown result type (might be due to invalid IL or missing references)
 		Grid val = new Grid();
-		((FrameworkElement)val).Margin = new Thickness(32.0, 12.0, 32.0, 12.0);
+		((FrameworkElement)val).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
 		Grid val2 = val;
 		ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
 		ColumnDefinition val3 = new ColumnDefinition();
@@ -4123,7 +4131,7 @@ public class LoginPage : PhoneApplicationPage
 		//IL_00fc: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0102: Expected O, but got Unknown
 		StackPanel val = new StackPanel();
-		((FrameworkElement)val).Margin = new Thickness(32.0, 62.0, 32.0, 0.0);
+		((FrameworkElement)val).Margin = new Thickness(12.0, 62.0, 12.0, 0.0);
 		_root = val;
 		((Control)this).Background = Theme.Bg;
 		UIElementCollection children = ((Panel)_root).Children;
@@ -4698,6 +4706,10 @@ public class ChatListPage : PhoneApplicationPage
 {
 	private readonly Pivot _pivot = new Pivot();
 
+	/// 会话列表缓存：进页面先用它立刻渲染一帧，避免每次都白屏等网络。
+	/// 网络回来后再覆盖。这样「最近」不会再隔几秒才出现。
+	private static List<ChatItem> _chatsCache;
+
 	private readonly StackPanel _chatsBody = new StackPanel();
 
 	private readonly StackPanel _hotBody = new StackPanel();
@@ -5001,8 +5013,104 @@ public class ChatListPage : PhoneApplicationPage
 		}
 	}
 
+	/// 渲染会话列表（网络回来、缓存命中都用这一条路径，保证表现一致）
+	private void RenderChats(List<ChatItem> list, string err3)
+	{
+		Ui.Swap(_chatsBody, delegate(StackPanel host)
+		{
+			//IL_0032: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0038: Expected O, but got Unknown
+			//IL_005d: Unknown result type (might be due to invalid IL or missing references)
+			//IL_006f: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0076: Expected O, but got Unknown
+			//IL_0082: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0099: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00a0: Expected O, but got Unknown
+			//IL_00a2: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00b3: Unknown result type (might be due to invalid IL or missing references)
+			//IL_00ba: Expected O, but got Unknown
+			//IL_0113: Unknown result type (might be due to invalid IL or missing references)
+			//IL_011a: Expected O, but got Unknown
+			//IL_01a2: Unknown result type (might be due to invalid IL or missing references)
+			//IL_01a9: Expected O, but got Unknown
+			//IL_020a: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0232: Unknown result type (might be due to invalid IL or missing references)
+			//IL_0239: Expected O, but got Unknown
+			//IL_0287: Unknown result type (might be due to invalid IL or missing references)
+			int num = 0;
+			for (int i = 0; i < list.Count; i++)
+			{
+				num += list[i].unread;
+			}
+			Grid val2 = new Grid();
+			((FrameworkElement)val2).Margin = new Thickness(0.0, 0.0, 0.0, 8.0);
+			Grid val3 = val2;
+			ColumnDefinitionCollection columnDefinitions = val3.ColumnDefinitions;
+			ColumnDefinition val4 = new ColumnDefinition();
+			val4.Width = new GridLength(1.0, (GridUnitType)2);
+			((PresentationFrameworkCollection<ColumnDefinition>)(object)columnDefinitions).Add(val4);
+			ColumnDefinitionCollection columnDefinitions2 = val3.ColumnDefinitions;
+			val4 = new ColumnDefinition();
+			val4.Width = GridLength.Auto;
+			((PresentationFrameworkCollection<ColumnDefinition>)(object)columnDefinitions2).Add(val4);
+			TextBlock val5 = new TextBlock();
+			val5.Text = ((num <= 0) ? "全部已读" : (num + " 条未读"));
+			val5.FontSize = 12.0;
+			val5.Foreground = ((num <= 0) ? Theme.Dim : Theme.Accent);
+			TextBlock val6 = val5;
+			val5 = new TextBlock();
+			val5.Text = list.Count + " 个会话";
+			val5.FontSize = 12.0;
+			val5.Foreground = Theme.Dim;
+			TextBlock val7 = val5;
+			Grid.SetColumn((FrameworkElement)(object)val6, 0);
+			((PresentationFrameworkCollection<UIElement>)(object)((Panel)val3).Children).Add((UIElement)(object)val6);
+			Grid.SetColumn((FrameworkElement)(object)val7, 1);
+			((PresentationFrameworkCollection<UIElement>)(object)((Panel)val3).Children).Add((UIElement)(object)val7);
+			((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add((UIElement)(object)val3);
+			// 关键：Json.Str 在没有 error 字段时返回 ""（空串），不是 null。
+			// 写成 err3 != null 恒为真，于是永远走「载入失败」分支并 return，
+			// 会话列表一条都渲染不出来 —— 日志里 err= 空、count=8 就是这个原因。
+			if (!string.IsNullOrEmpty(err3))
+			{
+				UIElementCollection children2 = ((Panel)host).Children;
+				val5 = new TextBlock();
+				val5.Text = "载入失败：" + err3;
+				val5.FontSize = 13.0;
+				val5.Foreground = Theme.Danger;
+				val5.TextWrapping = (TextWrapping)2;
+				((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+				((PresentationFrameworkCollection<UIElement>)(object)children2).Add((UIElement)(object)val5);
+			}
+			else if (list.Count == 0)
+			{
+				UIElementCollection children3 = ((Panel)host).Children;
+				val5 = new TextBlock();
+				val5.Text = "还没有会话";
+				val5.FontSize = 13.0;
+				val5.Foreground = Theme.Dim;
+				((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+				((PresentationFrameworkCollection<UIElement>)(object)children3).Add((UIElement)(object)val5);
+			}
+			else
+			{
+				List<ChatItem> list2 = new List<ChatItem>(list);
+				list2.Sort((ChatItem a, ChatItem b) => (b.pinned ? 1 : 0).CompareTo(a.pinned ? 1 : 0));
+				for (int j = 0; j < list2.Count; j++)
+				{
+					((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add(ChatRowUi(list2[j]));
+				}
+			}
+		}, _chatsStatus);
+	}
+
 	private void ReloadChats()
 	{
+		// 先用上次的结果渲染一帧（缓存命中时页面立刻有内容）
+		if (_chatsCache != null && _chatsCache.Count > 0)
+		{
+			RenderChats(_chatsCache, null);
+		}
 		Api.LoadRemarks();
 		Api.Action("chats", delegate(string body)
 		{
@@ -5024,95 +5132,15 @@ public class ChatListPage : PhoneApplicationPage
 			{
 				err3 = ex.Message;
 			}
+			// 只在成功且非空时更新缓存，避免把一次失败写进缓存
+			if (string.IsNullOrEmpty(err3) && list.Count > 0)
+			{
+				_chatsCache = list;
+			}
 			((DependencyObject)this).Dispatcher.BeginInvoke((Action)delegate
 			{
 				Api.Diag("ReloadChats: err=" + (err3 ?? "(null)") + " count=" + list.Count);
-				Ui.Swap(_chatsBody, delegate(StackPanel host)
-				{
-					//IL_0032: Unknown result type (might be due to invalid IL or missing references)
-					//IL_0038: Expected O, but got Unknown
-					//IL_005d: Unknown result type (might be due to invalid IL or missing references)
-					//IL_006f: Unknown result type (might be due to invalid IL or missing references)
-					//IL_0076: Expected O, but got Unknown
-					//IL_0082: Unknown result type (might be due to invalid IL or missing references)
-					//IL_0099: Unknown result type (might be due to invalid IL or missing references)
-					//IL_00a0: Expected O, but got Unknown
-					//IL_00a2: Unknown result type (might be due to invalid IL or missing references)
-					//IL_00b3: Unknown result type (might be due to invalid IL or missing references)
-					//IL_00ba: Expected O, but got Unknown
-					//IL_0113: Unknown result type (might be due to invalid IL or missing references)
-					//IL_011a: Expected O, but got Unknown
-					//IL_01a2: Unknown result type (might be due to invalid IL or missing references)
-					//IL_01a9: Expected O, but got Unknown
-					//IL_020a: Unknown result type (might be due to invalid IL or missing references)
-					//IL_0232: Unknown result type (might be due to invalid IL or missing references)
-					//IL_0239: Expected O, but got Unknown
-					//IL_0287: Unknown result type (might be due to invalid IL or missing references)
-					int num = 0;
-					for (int i = 0; i < list.Count; i++)
-					{
-						num += list[i].unread;
-					}
-					Grid val2 = new Grid();
-					((FrameworkElement)val2).Margin = new Thickness(0.0, 0.0, 0.0, 8.0);
-					Grid val3 = val2;
-					ColumnDefinitionCollection columnDefinitions = val3.ColumnDefinitions;
-					ColumnDefinition val4 = new ColumnDefinition();
-					val4.Width = new GridLength(1.0, (GridUnitType)2);
-					((PresentationFrameworkCollection<ColumnDefinition>)(object)columnDefinitions).Add(val4);
-					ColumnDefinitionCollection columnDefinitions2 = val3.ColumnDefinitions;
-					val4 = new ColumnDefinition();
-					val4.Width = GridLength.Auto;
-					((PresentationFrameworkCollection<ColumnDefinition>)(object)columnDefinitions2).Add(val4);
-					TextBlock val5 = new TextBlock();
-					val5.Text = ((num <= 0) ? "全部已读" : (num + " 条未读"));
-					val5.FontSize = 12.0;
-					val5.Foreground = ((num <= 0) ? Theme.Dim : Theme.Accent);
-					TextBlock val6 = val5;
-					val5 = new TextBlock();
-					val5.Text = list.Count + " 个会话";
-					val5.FontSize = 12.0;
-					val5.Foreground = Theme.Dim;
-					TextBlock val7 = val5;
-					Grid.SetColumn((FrameworkElement)(object)val6, 0);
-					((PresentationFrameworkCollection<UIElement>)(object)((Panel)val3).Children).Add((UIElement)(object)val6);
-					Grid.SetColumn((FrameworkElement)(object)val7, 1);
-					((PresentationFrameworkCollection<UIElement>)(object)((Panel)val3).Children).Add((UIElement)(object)val7);
-					((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add((UIElement)(object)val3);
-					// 关键：Json.Str 在没有 error 字段时返回 ""（空串），不是 null。
-					// 写成 err3 != null 恒为真，于是永远走「载入失败」分支并 return，
-					// 会话列表一条都渲染不出来 —— 日志里 err= 空、count=8 就是这个原因。
-					if (!string.IsNullOrEmpty(err3))
-					{
-						UIElementCollection children2 = ((Panel)host).Children;
-						val5 = new TextBlock();
-						val5.Text = "载入失败：" + err3;
-						val5.FontSize = 13.0;
-						val5.Foreground = Theme.Danger;
-						val5.TextWrapping = (TextWrapping)2;
-						((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
-						((PresentationFrameworkCollection<UIElement>)(object)children2).Add((UIElement)(object)val5);
-					}
-					else if (list.Count == 0)
-					{
-						UIElementCollection children3 = ((Panel)host).Children;
-						val5 = new TextBlock();
-						val5.Text = "还没有会话";
-						val5.FontSize = 13.0;
-						val5.Foreground = Theme.Dim;
-						((FrameworkElement)val5).Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
-						((PresentationFrameworkCollection<UIElement>)(object)children3).Add((UIElement)(object)val5);
-					}
-					else
-					{
-						List<ChatItem> list2 = new List<ChatItem>(list);
-						list2.Sort((ChatItem a, ChatItem b) => (b.pinned ? 1 : 0).CompareTo(a.pinned ? 1 : 0));
-						for (int j = 0; j < list2.Count; j++)
-						{
-							((PresentationFrameworkCollection<UIElement>)(object)((Panel)host).Children).Add(ChatRowUi(list2[j]));
-						}
-					}
-				}, _chatsStatus);
+				RenderChats(list, err3);
 			});
 		}, delegate(string err2)
 		{
@@ -5175,7 +5203,7 @@ public class ChatListPage : PhoneApplicationPage
 		((FrameworkElement)val).Margin = new Thickness(0.0);
 		Grid val2 = val;
 		val = new Grid();
-		((FrameworkElement)val).Margin = new Thickness(32.0, 12.0, 32.0, 12.0);
+		((FrameworkElement)val).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
 		Grid val3 = val;
 		ColumnDefinitionCollection columnDefinitions = val3.ColumnDefinitions;
 		ColumnDefinition val4 = new ColumnDefinition();
@@ -5349,14 +5377,14 @@ public class ChatListPage : PhoneApplicationPage
 					val.Text = "还没有热门帖子";
 					val.FontSize = 20.0;
 					val.Foreground = Theme.Dim;
-					((FrameworkElement)val).Margin = new Thickness(32.0, 16.0, 32.0, 0.0);
+					((FrameworkElement)val).Margin = new Thickness(12.0, 16.0, 12.0, 0.0);
 					((PresentationFrameworkCollection<UIElement>)(object)children).Add((UIElement)(object)val);
 					return;
 				}
 				foreach (HotItem item2 in list)
 				{
 					StackPanel val2 = new StackPanel();
-					((FrameworkElement)val2).Margin = new Thickness(32.0, 12.0, 32.0, 12.0);
+					((FrameworkElement)val2).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
 					StackPanel val3 = val2;
 					UIElementCollection children2 = ((Panel)val3).Children;
 					TextBlock val = new TextBlock();
@@ -5462,7 +5490,7 @@ public class ChatListPage : PhoneApplicationPage
 				Ui.ClearKeep(_peopleBody, _peopleStatus);
 				_peopleStatus.Text = "";
 				Grid val = new Grid();
-				((FrameworkElement)val).Margin = new Thickness(32.0, 12.0, 32.0, 12.0);
+				((FrameworkElement)val).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
 				Grid val2 = val;
 				ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
 				ColumnDefinition val3 = new ColumnDefinition();
@@ -5525,7 +5553,7 @@ public class ChatListPage : PhoneApplicationPage
 				val5.Text = "好友 · " + list.Count;
 				val5.FontSize = 16.0;
 				val5.Foreground = Theme.Dim;
-				((FrameworkElement)val5).Margin = new Thickness(32.0, 18.0, 32.0, 8.0);
+				((FrameworkElement)val5).Margin = new Thickness(12.0, 18.0, 12.0, 8.0);
 				((PresentationFrameworkCollection<UIElement>)(object)children3).Add((UIElement)(object)val5);
 				if (list.Count == 0)
 				{
@@ -5534,7 +5562,7 @@ public class ChatListPage : PhoneApplicationPage
 					val5.Text = "还没有好友";
 					val5.FontSize = 20.0;
 					val5.Foreground = Theme.Dim;
-					((FrameworkElement)val5).Margin = new Thickness(32.0, 8.0, 32.0, 0.0);
+					((FrameworkElement)val5).Margin = new Thickness(12.0, 8.0, 12.0, 0.0);
 					((PresentationFrameworkCollection<UIElement>)(object)children4).Add((UIElement)(object)val5);
 				}
 				else
@@ -5652,7 +5680,7 @@ public class ChatListPage : PhoneApplicationPage
 				Ui.ClearKeep(_feedBody, _feedStatus);
 				_feedStatus.Text = "";
 				Grid val = new Grid();
-				((FrameworkElement)val).Margin = new Thickness(32.0, 4.0, 32.0, 8.0);
+				((FrameworkElement)val).Margin = new Thickness(12.0, 4.0, 12.0, 8.0);
 				Grid val2 = val;
 				ColumnDefinitionCollection columnDefinitions = val2.ColumnDefinitions;
 				ColumnDefinition val3 = new ColumnDefinition();
@@ -5692,14 +5720,14 @@ public class ChatListPage : PhoneApplicationPage
 					val4.Text = "还没有动态";
 					val4.FontSize = 20.0;
 					val4.Foreground = Theme.Dim;
-					((FrameworkElement)val4).Margin = new Thickness(32.0, 16.0, 32.0, 0.0);
+					((FrameworkElement)val4).Margin = new Thickness(12.0, 16.0, 12.0, 0.0);
 					((PresentationFrameworkCollection<UIElement>)(object)children2).Add((UIElement)(object)val4);
 					return;
 				}
 				foreach (Post item2 in list)
 				{
 					StackPanel val7 = new StackPanel();
-					((FrameworkElement)val7).Margin = new Thickness(32.0, 12.0, 32.0, 12.0);
+					((FrameworkElement)val7).Margin = new Thickness(12.0, 12.0, 12.0, 12.0);
 					StackPanel val8 = val7;
 					UIElementCollection children3 = ((Panel)val8).Children;
 					val4 = new TextBlock();
@@ -5780,7 +5808,7 @@ public class ChatListPage : PhoneApplicationPage
 		//IL_0397: Expected O, but got Unknown
 		Grid val = new Grid();
 		StackPanel val2 = new StackPanel();
-		((FrameworkElement)val2).Margin = new Thickness(32.0, 24.0, 32.0, 24.0);
+		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
 		StackPanel val3 = val2;
 		UIElementCollection children = ((Panel)val3).Children;
 		TextBlock val4 = new TextBlock();
@@ -5892,7 +5920,7 @@ public class ChatListPage : PhoneApplicationPage
 			val.Text = ((me == null || !(me.username != "")) ? "我" : me.username);
 			val.FontSize = 53.0;
 			val.Foreground = Theme.Text;
-			((FrameworkElement)val).Margin = new Thickness(32.0, 8.0, 32.0, 0.0);
+			((FrameworkElement)val).Margin = new Thickness(12.0, 8.0, 12.0, 0.0);
 			val.TextWrapping = (TextWrapping)2;
 			((PresentationFrameworkCollection<UIElement>)(object)children).Add((UIElement)(object)val);
 			UIElementCollection children2 = ((Panel)_meBody).Children;
@@ -5900,7 +5928,7 @@ public class ChatListPage : PhoneApplicationPage
 			val.Text = ((me == null || me.id <= 0) ? "" : ("#" + me.id));
 			val.FontSize = 17.0;
 			val.Foreground = Theme.Dim;
-			((FrameworkElement)val).Margin = new Thickness(32.0, 2.0, 32.0, 0.0);
+			((FrameworkElement)val).Margin = new Thickness(12.0, 2.0, 12.0, 0.0);
 			((PresentationFrameworkCollection<UIElement>)(object)children2).Add((UIElement)(object)val);
 			Button val2 = new Button();
 			((ContentControl)val2).Content = "个人资料";
@@ -5911,7 +5939,7 @@ public class ChatListPage : PhoneApplicationPage
 			((Control)val2).BorderThickness = new Thickness(0.0);
 			((FrameworkElement)val2).HorizontalAlignment = (HorizontalAlignment)0;
 			((Control)val2).Padding = new Thickness(28.0, 0.0, 28.0, 0.0);
-			((FrameworkElement)val2).Margin = new Thickness(32.0, 20.0, 32.0, 0.0);
+			((FrameworkElement)val2).Margin = new Thickness(12.0, 20.0, 12.0, 0.0);
 			Button val3 = val2;
 			((ButtonBase)val3).Click += (RoutedEventHandler)delegate
 			{
@@ -6253,7 +6281,9 @@ public class ChatPage : PhoneApplicationPage
 		TextBlock ph = val21;
 		_input.TextChanged += (TextChangedEventHandler)delegate
 		{
-			((UIElement)ph).Visibility = (!string.IsNullOrEmpty(chatPage._input.Text)) ? Visibility.Visible : Visibility.Collapsed;
+			// 同 MField.Sync 的错：(!IsNullOrEmpty) 时反而显示占位符，
+			// 表现就是「打字时提示文字一直压在上面不消失」。
+			((UIElement)ph).Visibility = string.IsNullOrEmpty(chatPage._input.Text) ? Visibility.Visible : Visibility.Collapsed;
 		};
 		((PresentationFrameworkCollection<UIElement>)(object)((Panel)val19).Children).Add((UIElement)(object)ph);
 		val18.Child = (UIElement)(object)val19;
@@ -6352,7 +6382,12 @@ public class ChatPage : PhoneApplicationPage
 		{
 			return;
 		}
-		Api.Action("messages&conv_id=" + _convId, delegate(string body)
+		// 接口说明（实测，2026-12-12）：
+		//   网关只有 sync / poll 两个拉消息的 action，**没有 messages**。
+		//   sync 是全局同步，不接受 conv 参数；poll 的 conv 参数服务端直接忽略，
+		//   返回的是「我这个账号所有会话」的消息（实测一次 43 条，覆盖 conv 9/10/11/13/17）。
+		//   所以会话过滤必须在客户端自己做，否则聊天页会把别的会话的消息全画进来。
+		Api.Action("sync&since=0", delegate(string body)
 		{
 			List<Msg> list = new List<Msg>();
 			try
@@ -6363,7 +6398,11 @@ public class ChatPage : PhoneApplicationPage
 				{
 					if (item is Dictionary<string, object> d2)
 					{
-						list.Add(Msg.FromJson(d2));
+						Msg msg = Msg.FromJson(d2);
+						if (msg.conv_id == _convId)
+						{
+							list.Add(msg);
+						}
 					}
 				}
 			}
@@ -7381,7 +7420,7 @@ public class GroupInfoPage : PhoneApplicationPage
 		//IL_022d: Expected O, but got Unknown
 		Grid val = new Grid();
 		StackPanel val2 = new StackPanel();
-		((FrameworkElement)val2).Margin = new Thickness(32.0, 24.0, 32.0, 24.0);
+		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
 		StackPanel val3 = val2;
 		UIElementCollection children = ((Panel)val3).Children;
 		TextBlock val4 = new TextBlock();
@@ -7516,7 +7555,7 @@ public class GroupInfoPage : PhoneApplicationPage
 		//IL_022d: Expected O, but got Unknown
 		Grid val = new Grid();
 		StackPanel val2 = new StackPanel();
-		((FrameworkElement)val2).Margin = new Thickness(32.0, 24.0, 32.0, 24.0);
+		((FrameworkElement)val2).Margin = new Thickness(12.0, 24.0, 12.0, 24.0);
 		StackPanel val3 = val2;
 		UIElementCollection children = ((Panel)val3).Children;
 		TextBlock val4 = new TextBlock();
@@ -8159,7 +8198,7 @@ public class SettingsPage : PhoneApplicationPage
 		val2.Height = GridLength.Auto;
 		((PresentationFrameworkCollection<RowDefinition>)(object)rowDefinitions3).Add(val2);
 		StackPanel val3 = new StackPanel();
-		((FrameworkElement)val3).Margin = new Thickness(32.0, 26.0, 32.0, 4.0);
+		((FrameworkElement)val3).Margin = new Thickness(12.0, 26.0, 12.0, 4.0);
 		StackPanel val4 = val3;
 		UIElementCollection children = ((Panel)val4).Children;
 		TextBlock val5 = new TextBlock();
@@ -9233,9 +9272,9 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 6800;
+	public const int LocalCode = 7000;
 
-	public const string LocalName = "Beta 6.8";
+	public const string LocalName = "Beta 7.0";
 
 	private const string PREF_SKIP = "updater_skip_code";
 
