@@ -551,6 +551,60 @@ public static class Aes128
 		return array;
 	}
 }
+/// 响应缓存：按 action 缓存原始 JSON。
+/// 进页面先用缓存渲染一帧（立刻有内容），再后台拉新数据覆盖。
+/// 之前只有聊表有缓存，好友/动态/公共频道每次进页面都要等网络，
+/// 所以切页看起来是"全都在转圈"。
+public static class Cache
+{
+	private static readonly Dictionary<string, string> _d = new Dictionary<string, string>();
+	private static readonly Dictionary<string, long> _t = new Dictionary<string, long>();
+
+	public static bool Has(string k)
+	{
+		string v;
+		return _d.TryGetValue(k, out v) && !string.IsNullOrEmpty(v);
+	}
+
+	public static string Get(string k)
+	{
+		string v;
+		return _d.TryGetValue(k, out v) ? v : null;
+	}
+
+	public static void Put(string k, string v)
+	{
+		if (string.IsNullOrEmpty(v))
+		{
+			return;
+		}
+		// 出错响应不写缓存，免得把一次失败固化下来
+		if (v.IndexOf("\"error\"", StringComparison.Ordinal) >= 0 && v.Length < 300)
+		{
+			return;
+		}
+		_d[k] = v;
+		try { _t[k] = DateTime.Now.Ticks; } catch { }
+	}
+
+	/// 缓存是否过期（秒）
+	public static bool Stale(string k, int seconds)
+	{
+		long t;
+		if (!_t.TryGetValue(k, out t))
+		{
+			return true;
+		}
+		return (DateTime.Now.Ticks - t) > (long)seconds * 10000000L;
+	}
+
+	public static void Clear()
+	{
+		_d.Clear();
+		_t.Clear();
+	}
+}
+
 public static class Json
 {
 	public static Dictionary<string, object> ParseObject(string s)
@@ -942,7 +996,7 @@ public static class Api
 	}
 
 	/// 日志总开关：正式版置 false —— 不写文件、不推局域网、不截图。
-	public static bool Verbose = true;
+	public static bool Verbose = false;
 
 	public static void Diag(string msg)
 	{
@@ -6101,6 +6155,7 @@ public class ChatListPage : Page
 		Api.LoadRemarks();
 		Api.Action("chats", delegate(string body)
 		{
+			Cache.Put("chats", body);
 			List<ChatItem> list = new List<ChatItem>();
 			string err3 = null;
 			try
@@ -6322,8 +6377,7 @@ public class ChatListPage : Page
 
 	private void ReloadHot()
 	{
-		_hotStatus.Text = "正在加载…";
-		Api.Action("hot", delegate(string body)
+		Action<string> handleHot = delegate(string body)
 		{
 			List<HotItem> list = new List<HotItem>();
 			try
@@ -6398,6 +6452,11 @@ public class ChatListPage : Page
 					}));
 				}
 			});
+		};
+		Api.Action("hot", delegate(string body)
+		{
+			Cache.Put("hot", body);
+			handleHot(body);
 		}, delegate(string err)
 		{
 			UwpCompat.UiPost(delegate
@@ -6405,12 +6464,16 @@ public class ChatListPage : Page
 				_hotStatus.Text = "载入失败：" + err;
 			});
 		});
+		// 缓存优先：命中就先渲染一帧，再让上面的网络结果覆盖
+		if (Cache.Has("hot"))
+		{
+			handleHot(Cache.Get("hot"));
+		}
 	}
 
 	private void ReloadPeople()
 	{
-		_peopleStatus.Text = "正在加载…";
-		Api.Action("friends", delegate(string body)
+		Action<string> handlePeople = delegate(string body)
 		{
 			List<Friend> list = new List<Friend>();
 			try
@@ -6605,6 +6668,11 @@ public class ChatListPage : Page
 					}
 				}
 			});
+		};
+		Api.Action("friends", delegate(string body)
+		{
+			Cache.Put("friends", body);
+			handlePeople(body);
 		}, delegate(string err)
 		{
 			UwpCompat.UiPost(delegate
@@ -6612,12 +6680,16 @@ public class ChatListPage : Page
 				_peopleStatus.Text = "载入失败：" + err;
 			});
 		});
+		// 缓存优先：命中就先渲染一帧，再让上面的网络结果覆盖
+		if (Cache.Has("friends"))
+		{
+			handlePeople(Cache.Get("friends"));
+		}
 	}
 
 	private void ReloadFeed()
 	{
-		_feedStatus.Text = "正在加载…";
-		Api.Action("posts", delegate(string body)
+		Action<string> handleFeed = delegate(string body)
 		{
 			List<Post> list = new List<Post>();
 			try
@@ -6761,21 +6833,56 @@ public class ChatListPage : Page
 						return;
 					}
 					cerr.Text = "";
+
+					// ---- 乐观插入：先把这条动态放到列表最上面，再发请求 ----
+					// 之前是等服务器返回才 ReloadFeed()，所以按了「发送」之后
+					// 要等一下才看到内容。
+					Border tempRow = new Border();
+					tempRow.Background = Theme.Card;
+					tempRow.Padding = new Thickness(12.0);
+					tempRow.Margin = new Thickness(12.0, 0.0, 12.0, 10.0);
+					StackPanel tcol = new StackPanel();
+					TextBlock tauthor = new TextBlock();
+					tauthor.Text = ((Api.Me == null) || string.IsNullOrEmpty(Api.Me.username)) ? "我" : Api.Me.username;
+					tauthor.FontSize = 17.0;
+					tauthor.Foreground = Theme.Accent;
+					tcol.Children.Add(tauthor);
+					TextBlock ttext = new TextBlock();
+					ttext.Text = body;
+					ttext.FontSize = 23.0;
+					ttext.Foreground = Theme.Text;
+					ttext.TextWrapping = TextWrapping.Wrap;
+					ttext.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+					tcol.Children.Add(ttext);
+					TextBlock tmeta = new TextBlock();
+					tmeta.Text = "刚刚   ·   ★ 0   ·   0 条评论   ·   发送中…";
+					tmeta.FontSize = 16.0;
+					tmeta.Foreground = Theme.Dim;
+					tmeta.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+					tcol.Children.Add(tmeta);
+					tempRow.Child = tcol;
+
+					((Panel)_feedBody).Children.Insert(
+						Math.Min(1, ((Panel)_feedBody).Children.Count), tempRow);
+					box.Text = "";
+					composer.Visibility = Visibility.Collapsed;
+
 					// 网关里创建动态是 action=post（post_create），posts 是列表接口
-					Api.ActionPost("post", new Dictionary<string, object> { { "text", body } }, delegate
+					Api.ActionPost("post", new Dictionary<string, object> { { "text", body } }, delegate(string okBody)
 					{
 						UwpCompat.UiPost(delegate
 						{
-							box.Text = "";
-							composer.Visibility = Visibility.Collapsed;
+							tmeta.Text = "刚刚   ·   ★ 0   ·   0 条评论   ·   已发布";
 							ReloadFeed();
 						});
 					}, delegate(string e2)
 					{
 						UwpCompat.UiPost(delegate
 						{
+							try { ((Panel)_feedBody).Children.Remove(tempRow); } catch { }
 							cerr.Text = "发布失败：" + e2;
 						});
+						Api.Diag("post 失败回滚: " + e2);
 					});
 				};
 				if (list.Count == 0)
@@ -6816,19 +6923,84 @@ public class ChatListPage : Page
 					((FrameworkElement)val4).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
 					children5.Add((UIElement)(object)val4);
 					Post pp = item2;
-					((Panel)val8).Children.Add((UIElement)(object)Ui.Ghost("赞", delegate
+
+					// ---- 乐观更新（前端先动，后端后动）----
+					// 之前是：点「赞」-> 等服务器返回 -> ReloadFeed() 整页重拉，
+					// 所以点了之后要等一下才有反应。
+					// 现在：先立刻改本地状态和 UI，再发请求；失败则回滚。
+					TextBlock metaTb = val4;
+					Button likeBtn = null;
+					Action<bool> applyLike = delegate(bool likedNow)
 					{
-						Api.ActionPost("like", new Dictionary<string, object> { { "post_id", pp.post_id } }, delegate
+						if (likeBtn != null)
+						{
+							likeBtn.Content = likedNow ? "已赞" : "赞";
+							((Control)likeBtn).Foreground = likedNow ? Theme.Accent : Theme.Dim;
+						}
+						metaTb.Text = ShortTime(pp.created_at) + "   ·   ★ " + pp.likes +
+							"   ·   " + pp.comments + " 条评论";
+					};
+					likeBtn = Ui.Ghost(pp.liked ? "已赞" : "赞", delegate
+					{
+						bool next = !pp.liked;
+						int oldLikes = pp.likes;
+						bool oldLiked = pp.liked;
+
+						// 1) 先改本地数据与界面
+						pp.liked = next;
+						pp.likes = oldLikes + (next ? 1 : -1);
+						applyLike(next);
+
+						// 2) 再发请求；失败回滚
+						Api.ActionPost("like", new Dictionary<string, object> { { "post_id", pp.post_id } }, delegate(string body)
+						{
+							try
+							{
+								Dictionary<string, object> d = Json.ParseObject(body);
+								if (Json.Str(d, "error") != "")
+								{
+									throw new Exception(Json.Str(d, "error"));
+								}
+								// 服务端给了权威计数就对齐一下
+								int svLikes = Json.Int(d, "likes");
+								bool svLiked = Json.Str(d, "liked") == "true" || Json.Str(d, "liked") == "True";
+								UwpCompat.UiPost(delegate
+								{
+									pp.likes = svLikes;
+									pp.liked = svLiked;
+									applyLike(svLiked);
+								});
+							}
+							catch
+							{
+								UwpCompat.UiPost(delegate
+								{
+									pp.likes = oldLikes;
+									pp.liked = oldLiked;
+									applyLike(oldLiked);
+								});
+							}
+						}, delegate(string e2)
 						{
 							UwpCompat.UiPost(delegate
 							{
-								ReloadFeed();
+								pp.likes = oldLikes;
+								pp.liked = oldLiked;
+								applyLike(oldLiked);
 							});
-						}, null);
-					}));
+							Api.Diag("like 失败回滚: " + e2);
+						});
+					});
+					((Control)likeBtn).Foreground = pp.liked ? Theme.Accent : Theme.Dim;
+					((Panel)val8).Children.Add((UIElement)(object)likeBtn);
 					((Panel)_feedBody).Children.Add((UIElement)(object)val8);
 				}
 			});
+		};
+		Api.Action("posts", delegate(string body)
+		{
+			Cache.Put("posts", body);
+			handleFeed(body);
 		}, delegate(string err)
 		{
 			UwpCompat.UiPost(delegate
@@ -6836,6 +7008,11 @@ public class ChatListPage : Page
 				_feedStatus.Text = "载入失败：" + err;
 			});
 		});
+		// 缓存优先：命中就先渲染一帧，再让上面的网络结果覆盖
+		if (Cache.Has("posts"))
+		{
+			handleFeed(Cache.Get("posts"));
+		}
 	}
 
 	private void ShowCompose()
@@ -7072,13 +7249,13 @@ public class ChatListPage : Page
 				//IL_0036: Unknown result type (might be due to invalid IL or missing references)
 				if (manual && info != null && info.code == 0)
 				{
-					UwpCompat.Alert("检查更新", "这一版没有发布 WP8.1 包。");
+					UwpCompat.Alert("检查更新", "这一版没有发布 UWP 安装包。");
 				}
 				else if (!Updater.ShouldPrompt(info))
 				{
 					if (manual)
 					{
-						UwpCompat.Alert("检查更新", "已经是最新版本（Beta 5.9）。");
+						UwpCompat.Alert("检查更新", "已经是最新版本（" + Updater.AppVersionText() + "）。");
 					}
 				}
 				else
@@ -7509,7 +7686,7 @@ public class ChatPage : Page
 		//   sync 是全局同步，不接受 conv 参数；poll 的 conv 参数服务端直接忽略，
 		//   返回的是「我这个账号所有会话」的消息（实测一次 43 条，覆盖 conv 9/10/11/13/17）。
 		//   所以会话过滤必须在客户端自己做，否则聊天页会把别的会话的消息全画进来。
-		Api.Action("sync&since=0", delegate(string body)
+		Action<string> handleSync = delegate(string body)
 		{
 			List<Msg> list = new List<Msg>();
 			try
@@ -7571,6 +7748,11 @@ public class ChatPage : Page
 					_scroll.ScrollToVerticalOffset(double.MaxValue);
 				}
 			});
+		};
+		Api.Action("sync&since=0", delegate(string body)
+		{
+			Cache.Put("sync", body);
+			handleSync(body);
 		}, delegate(string err)
 		{
 			UwpCompat.UiPost(delegate
@@ -7578,6 +7760,11 @@ public class ChatPage : Page
 				_status.Text = "同步失败：" + err;
 			});
 		});
+		// 缓存优先：先把上次的消息渲染出来，再让网络结果覆盖
+		if (Cache.Has("sync"))
+		{
+			handleSync(Cache.Get("sync"));
+		}
 	}
 
 	/// 气泡底部的小尖角（安卓 MessageBubble 下沿那个小三角）。
@@ -8831,8 +9018,7 @@ public class GroupInfoPage : Page
 
 	private void Load()
 	{
-		_st.Text = "载入中…";
-		Api.Action("chats", delegate(string b2)
+		Action<string> handleChats = delegate(string b2)
 		{
 			UwpCompat.UiPost(delegate
 			{
@@ -8913,6 +9099,10 @@ public class GroupInfoPage : Page
 				{
 				}
 			});
+		};
+		Api.Action("chats", delegate(string b2)
+		{
+			handleChats(b2);
 		}, delegate(string err)
 		{
 			UwpCompat.UiPost(delegate
@@ -8920,6 +9110,11 @@ public class GroupInfoPage : Page
 				_st.Text = "载入失败：" + err;
 			});
 		});
+		// 缓存优先：先把上次的会话信息/成员渲染出来
+		if (Cache.Has("chats"))
+		{
+			handleChats(Cache.Get("chats"));
+		}
 	}
 }
 public class SearchPage : Page
@@ -10521,7 +10716,26 @@ public static class Updater
 		public string sha256 = "";
 	}
 
-	public const int LocalCode = 8100;
+	/// 本机安装的包版本号，编码规则和服务端 public/SChat-UWP.json 一致：
+	/// major*10000 + minor*100 + build。例：9.3.1 -> 90301。
+	/// 原来是写死的 8100（WP8.1 的版本号），和 appx 版本毫无关系，
+	/// 导致服务端只要 code > 8100 就永远判"有新版本"，或者永远判"没有"。
+	public static int LocalCode
+	{
+		get
+		{
+			try
+			{
+				Windows.ApplicationModel.PackageVersion v =
+					Windows.ApplicationModel.Package.Current.Id.Version;
+				return v.Major * 10000 + v.Minor * 100 + v.Build;
+			}
+			catch
+			{
+				return 0;
+			}
+		}
+	}
 
 	public const string LocalName = "Beta 8.1";
 
@@ -10534,14 +10748,16 @@ public static class Updater
 			try
 			{
 				Dictionary<string, object> d = Json.ParseObject(body);
+				// UWP 版读 uwp* 六项（原来是读 wp81*，那是 WP8.1 的 XAP）
 				Info obj = new Info
 				{
-					code = Json.Int(d, "wp81Code"),
-					name = Json.Str(d, "wp81Name"),
-					url = Json.Str(d, "wp81Url"),
-					size = Json.Long(d, "wp81Size"),
-					sha256 = Json.Str(d, "wp81Sha256")
+					code = Json.Int(d, "uwpCode"),
+					name = Json.Str(d, "uwpName"),
+					url = Json.Str(d, "uwpUrl"),
+					size = Json.Long(d, "uwpSize"),
+					sha256 = Json.Str(d, "uwpSha256")
 				};
+				LastInfo = obj;
 				if (ok != null)
 				{
 					ok(obj);
@@ -10556,6 +10772,9 @@ public static class Updater
 			}
 		}, fail);
 	}
+
+	/// 最后一次检查到的版本信息，OpenAutoUpdate 要用
+	public static Info LastInfo = null;
 
 	public static bool IsNewer(Info info)
 	{
@@ -10691,17 +10910,72 @@ public static class Updater
 		}
 	}
 
+	/// 自动更新（UWP）：下载 appx 到本地，然后调 PackageManager 自装。
+	/// 原来这里是打开 .wuts 让 ImMobile 去装 XAP —— 那是 WP8.1 的包，
+	/// 对 UWP 完全无意义。失败时退回浏览器手动下载。
 	public static void OpenAutoUpdate()
 	{
+		Info info = LastInfo;
+		if (info == null || string.IsNullOrEmpty(info.url))
+		{
+			UwpCompat.Alert("自动更新", "没有拿到安装包地址，请改用手动下载。");
+			return;
+		}
+		DownloadAndInstall(info);
+	}
+
+	private static async void DownloadAndInstall(Info info)
+	{
+		string path = "";
 		try
 		{
-			string url = Api.BASE + "/dl/" + Uri.EscapeDataString(WutFileName) +
-				"?sharecode=" + Api.SHARECODE;
-			UwpCompat.OpenUrl(url);
+			string url = info.url;
+			if (url.IndexOf("http", StringComparison.OrdinalIgnoreCase) != 0)
+			{
+				url = Api.BASE + url + "?sharecode=" + Api.SHARECODE;
+			}
+			string mb = (info.size > 0) ? ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）") : "";
+			UwpCompat.Alert("开始更新", "正在下载安装包" + mb + "，请保持联网，不要退出。");
+
+			path = System.IO.Path.Combine(
+				Windows.Storage.ApplicationData.Current.LocalFolder.Path, "update.appx");
+
+			HttpClient h = new HttpClient();
+			try { h.Timeout = TimeSpan.FromMinutes(10); } catch { }
+			HttpResponseMessage r = await h.GetAsync(url);
+			if (!r.IsSuccessStatusCode)
+			{
+				throw new Exception("HTTP " + (int)r.StatusCode);
+			}
+			byte[] buf = await r.Content.ReadAsByteArrayAsync();
+			System.IO.File.WriteAllBytes(path, buf);
+			Api.Diag("update 下载完成 " + buf.Length + " / 期望 " + info.size);
+			if (info.size > 0 && buf.Length != info.size)
+			{
+				throw new Exception("大小不符 " + buf.Length + " != " + info.size);
+			}
+			InstallAppx(path);
 		}
 		catch (Exception ex)
 		{
-			Api.Diag("OpenAutoUpdate failed: " + ex.Message);
+			Api.Diag("DownloadAndInstall failed: " + ex.Message);
+			// 退回手动：直接把直链丢给浏览器
+			try
+			{
+				string url2 = info.url;
+				if (url2.IndexOf("http", StringComparison.OrdinalIgnoreCase) != 0)
+				{
+					url2 = Api.BASE + url2 + "?sharecode=" + Api.SHARECODE;
+				}
+				UwpCompat.OpenUrl(url2);
+			}
+			catch
+			{
+			}
+			UwpCompat.Alert("自动更新失败",
+				"原因：" + ex.Message + "\n\n" +
+				"已改为手动下载，下载完点一下那个 appx 即可安装。" +
+				(string.IsNullOrEmpty(path) ? "" : ("\n\n本地路径：\n" + path)));
 		}
 	}
 
@@ -10744,13 +11018,28 @@ public static class Updater
 	public static string DescribeChoice(Info info)
 	{
 		string ver = (info == null) ? "" : ((!(info.name == "")) ? info.name : info.code.ToString());
-		string size = ((info == null || info.size <= 0) ? "" : ("（" + info.size / 1024 / 1024 + " MB）"));
+		string size = ((info == null || info.size <= 0) ? "" : ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）"));
 		return "发现新版本 " + ver + size + "\n\n" +
 			"「确定」→ 自动更新\n" +
-			"  只下 1KB 启动文件，用 ImMobile 自动拉包并安装。\n" +
-			"  （需要机器上已装 ImMobile；若没反应就用下面的手动方式）\n\n" +
-			"「取消」→ 手动下载完整安装包\n" +
-			"  下载 XAP 到「文件 → 下载」，点它即可安装。";
+			"  应用内直接下载并安装，装完自动重启。\n" +
+			"  （若系统不允许应用自装，会弹出安装包让你手动点一下）\n\n" +
+			"「取消」→ 手动下载\n" +
+			"  浏览器下载 appx，在「下载」里点它即可安装。";
+	}
+
+	/// 当前安装包版本，形如 9.3.1
+	public static string AppVersionText()
+	{
+		try
+		{
+			Windows.ApplicationModel.PackageVersion v =
+				Windows.ApplicationModel.Package.Current.Id.Version;
+			return v.Major + "." + v.Minor + "." + v.Build;
+		}
+		catch
+		{
+			return "未知版本";
+		}
 	}
 
 	public static string Describe(Info info)
