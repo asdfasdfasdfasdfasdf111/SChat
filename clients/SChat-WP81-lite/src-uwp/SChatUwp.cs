@@ -3573,11 +3573,18 @@ public static class Metro
 		// 有头像地址就叠一层 Image，加载成功才盖住字母，失败自然露出字母
 		if (!string.IsNullOrEmpty(avatarPath))
 		{
-			Image pic = new Image();
-			pic.Stretch = Stretch.UniformToFill;
-			pic.Visibility = Visibility.Collapsed;
-			((Panel)stack).Children.Add((UIElement)(object)pic);
-			LoadAvatarAsync(pic, avatarPath);
+			try
+			{
+				Image pic = new Image();
+				pic.Stretch = Stretch.UniformToFill;
+				pic.Visibility = Visibility.Collapsed;
+				((Panel)stack).Children.Add((UIElement)(object)pic);
+				LoadAvatarAsync(pic, avatarPath);
+			}
+			catch (Exception exAv)
+			{
+				Api.Diag("avatar cell 失败: " + exAv.Message);
+			}
 		}
 
 		box.Child = (UIElement)(object)stack;
@@ -4589,8 +4596,9 @@ public static class Ui
 			try
 			{
 				TextBlock err = new TextBlock();
-				err.Text = "渲染失败：" + ex.Message;
-				err.FontSize = 14.0;
+				err.Text = "渲染失败：" + ex.Message + "\n" +
+					(ex.StackTrace ?? "").Replace("   at ", "").Replace("\r", "");
+				err.FontSize = 11.0;
 				err.Foreground = Theme.Danger;
 				err.TextWrapping = TextWrapping.Wrap;
 				err.Margin = new Thickness(12.0, 24.0, 12.0, 0.0);
@@ -4697,11 +4705,18 @@ public static class Ui
 		// 有头像地址就叠一层真实图片，加载失败自然露出首字母
 		if (!string.IsNullOrEmpty(avatarPath))
 		{
-			Image pic = new Image();
-			pic.Stretch = Stretch.UniformToFill;
-			pic.Visibility = Visibility.Collapsed;
-			((Panel)stack).Children.Add((UIElement)(object)pic);
-			Metro.LoadAvatarAsync(pic, avatarPath);
+			try
+			{
+				Image pic = new Image();
+				pic.Stretch = Stretch.UniformToFill;
+				pic.Visibility = Visibility.Collapsed;
+				((Panel)stack).Children.Add((UIElement)(object)pic);
+				Metro.LoadAvatarAsync(pic, avatarPath);
+			}
+			catch (Exception exAv)
+			{
+				Api.Diag("avatar cell 失败: " + exAv.Message);
+			}
 		}
 
 		val.Child = (UIElement)(object)stack;
