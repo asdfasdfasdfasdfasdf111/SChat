@@ -7310,6 +7310,9 @@ public class ChatPage : Page
 
 	private readonly HashSet<long> _recalled;
 
+	/// 上一次渲染的消息内容签名：没变化就不重建，避免轮询时整页闪烁
+	private long _lastSig;
+
 	public ChatPage()
 	{
 		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
@@ -7554,10 +7557,16 @@ public class ChatPage : Page
 		((Control)val20).Background = Theme.Transparent;
 		((Control)val20).BorderThickness = new Thickness(0.0);
 		((Control)val20).Foreground = Theme.Text;
-		((FrameworkElement)val20).Height = 44.0;
+		// 【输入框自适应高度】原来是 Height=44 且 AcceptsReturn=false，
+		// 多行文字会直接溢出框外。改成多行 + MinHeight/MaxHeight：
+		// 一行时是 44，随内容长高，到 132（约 4 行）后内部滚动。
+		// 回车仍然发送（KeyDown 里拦掉并 DoSend），所以不会插入换行。
+		((FrameworkElement)val20).MinHeight = 44.0;
+		((FrameworkElement)val20).MaxHeight = 132.0;
+		((FrameworkElement)val20).VerticalAlignment = VerticalAlignment.Bottom;
+		val20.TextWrapping = TextWrapping.Wrap;
 		_input = val20;
-		// 单行输入：AcceptsReturn=false 才会把回车当作提交而不是换行
-		_input.AcceptsReturn = false;
+		_input.AcceptsReturn = true;
 		_input.KeyDown += delegate(object sender, KeyRoutedEventArgs e)
 		{
 			if (e.Key == Windows.System.VirtualKey.Enter)
@@ -7711,6 +7720,30 @@ public class ChatPage : Page
 			UwpCompat.UiPost(delegate
 			{
 				int lastRenderedMax = _lastRenderedMax;
+
+				// 【闪烁】每次轮询都 Clear + 重建整页气泡，视觉上就是闪一下；
+				// 下面又无条件 ScrollToVerticalOffset(MaxValue)，会把人拉回最底部。
+				// 先算内容签名，没变化就什么都不做。
+				long sig = 17L;
+				for (int i = 0; i < list.Count; i++)
+				{
+					sig = sig * 31 + list[i].msg_id;
+				}
+				sig = sig * 31 + list.Count;
+				if (sig == _lastSig && ((Panel)_bubbles).Children.Count > 0)
+				{
+					return;
+				}
+				_lastSig = sig;
+
+				// 记下滚动位置：本来在底部就跟着到底，否则原地不动
+				double prevOffset = _scroll.VerticalOffset;
+				bool wasAtBottom = prevOffset >= (_scroll.ScrollableHeight - 8.0);
+				// 首次进入（还没有渲染过任何消息）必须直接落到底部。
+				// 不加这条的话 prevOffset 是 0，会被当成"用户停在顶部"而恢复，
+				// 于是点进聊天看到的是最上面 —— 正常聊天应该停在最新消息。
+				bool firstLoad = (lastRenderedMax <= 0);
+
 				((Panel)_bubbles).Children.Clear();
 				if (list.Count == 0)
 				{
@@ -7745,7 +7778,30 @@ public class ChatPage : Page
 							_lastRenderedMax = item2.msg_id;
 						}
 					}
-					_scroll.ScrollToVerticalOffset(double.MaxValue);
+					bool anyNew = (lastRenderedMax > 0) && (_lastRenderedMax > lastRenderedMax);
+					if (firstLoad || wasAtBottom || anyNew)
+					{
+						_scroll.ScrollToVerticalOffset(double.MaxValue);
+						// 布局还没算完时直接滚到底会落空，补一次延迟修正
+						try
+						{
+							DispatcherTimer fix = new DispatcherTimer();
+							fix.Interval = TimeSpan.FromMilliseconds(120.0);
+							fix.Tick += delegate(object fs, object fe)
+							{
+								fix.Stop();
+								try { _scroll.ScrollToVerticalOffset(double.MaxValue); } catch { }
+							};
+							fix.Start();
+						}
+						catch
+						{
+						}
+					}
+					else
+					{
+						_scroll.ScrollToVerticalOffset(prevOffset);
+					}
 				}
 			});
 		};
@@ -7901,6 +7957,20 @@ public class ChatPage : Page
 
 	private void BubbleMenu(Msg m)
 	{
+		// 【只允许撤回自己的、且 2 分钟内的消息】
+		// 之前不管是谁的消息、多久以前的，点一下都弹「要撤回吗」，
+		// 点了却失败 —— 服务端本来就只认自己的消息。
+		// 现在：不是自己的 -> 点了完全不反应；超过 2 分钟 -> 也不反应。
+		if (m == null || !m.Mine())
+		{
+			return;
+		}
+		double ageSec = MsgAgeSeconds(m);
+		if (ageSec > 120.0)
+		{
+			Api.Diag("recall 超时忽略 msg=" + m.msg_id + " age=" + (int)ageSec);
+			return;
+		}
 		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0010: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0011: Unknown result type (might be due to invalid IL or missing references)
@@ -7922,6 +7992,27 @@ public class ChatPage : Page
 				});
 			});
 		});
+	}
+
+	/// 消息距今多少秒。服务端时间形如 "2026-12-13 00:14:09"。
+	/// 解析失败返回 0（放行），避免格式意外把撤回功能锁死。
+	private static double MsgAgeSeconds(Msg m)
+	{
+		try
+		{
+			if (m == null || string.IsNullOrEmpty(m.created_at))
+			{
+				return 0.0;
+			}
+			DateTime t = DateTime.ParseExact(m.created_at, "yyyy-MM-dd HH:mm:ss",
+				System.Globalization.CultureInfo.InvariantCulture);
+			double age = (DateTime.Now - t).TotalSeconds;
+			return (age < 0.0) ? 0.0 : age;
+		}
+		catch
+		{
+			return 0.0;
+		}
 	}
 
 	private static string ShortTime(string s)
