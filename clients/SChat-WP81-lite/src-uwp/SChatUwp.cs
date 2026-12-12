@@ -2080,24 +2080,9 @@ public partial class App : Application
 			host.VerticalAlignment = VerticalAlignment.Top;
 			host.Children.Add(canvas);
 
-			TextBlock diag = new TextBlock();
-			diag.FontSize = 9.0;
-			diag.TextWrapping = TextWrapping.Wrap;
-			diag.Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 80, 80));
-			diag.Margin = new Thickness(2.0);
-			diag.IsHitTestVisible = false;
-			diag.VerticalAlignment = VerticalAlignment.Top;
-			diag.HorizontalAlignment = HorizontalAlignment.Left;
-			// 半透明黑底，压在任意页面上都读得清
-			Border diagBg = new Border();
-			diagBg.Background = new SolidColorBrush(Color.FromArgb(210, 0, 0, 0));
-			diagBg.HorizontalAlignment = HorizontalAlignment.Left;
-			diagBg.VerticalAlignment = VerticalAlignment.Top;
-			diagBg.Padding = new Thickness(2.0);
-			diagBg.Child = diag;
-			diagBg.IsHitTestVisible = false;
-			host.Children.Add(diagBg);
-			_diagText = diag;
+			// 屏幕红字叠层已移除：日志改走局域网推送到电脑（见 Api.PushLog）,
+			// 不再需要在界面上叠加调试文字。
+			_diagText = null;
 
 			Window.Current.Content = host;
 			_contentHost = host;
@@ -2147,14 +2132,7 @@ public partial class App : Application
 				}
 
 				// 诊断叠层持续刷新，保证截图里是布局稳定后的数值
-				// 诊断叠层永久显示，不自动隐藏：随时都能截图取证
-				DispatcherTimer diagTimer = new DispatcherTimer();
-				diagTimer.Interval = TimeSpan.FromMilliseconds(600.0);
-				diagTimer.Tick += delegate(object dts, object dte)
-				{
-					RefreshDiag();
-				};
-				diagTimer.Start();
+
 			}
 			catch (Exception exW)
 			{
