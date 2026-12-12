@@ -894,10 +894,24 @@ public static class Api
 		return "网络错误：" + (m.Length > 80 ? m.Substring(0, 80) : m);
 	}
 
+	/// 最近几条 Diag，供屏幕诊断叠层显示（这样截图就能看到 HTTP 到底发生了什么）
+	public static readonly StringBuilder DiagTail = new StringBuilder();
+
 	public static void Diag(string msg)
 	{
 		try
 		{
+			try
+			{
+				DiagTail.Append(msg).Append("\n");
+				if (DiagTail.Length > 600)
+				{
+					DiagTail.Remove(0, DiagTail.Length - 600);
+				}
+			}
+			catch
+			{
+			}
 			using (FileStream stream = AppFs.Open("crash.txt", FileMode.Append))
 			using (StreamWriter streamWriter = new StreamWriter(stream))
 			{
@@ -1893,7 +1907,8 @@ public partial class App : Application
 					"canvas " + cvW.ToString("F0") + "x" + cvH.ToString("F0") + "\n" +
 					"scale " + _scaleRef.ToString("F3") + "  canvasH " + _canvasHRef.ToString("F0") + "\n" +
 					"pxPerView " + di.RawPixelsPerViewPixel + "\n" +
-					"token " + ((Api.SessionToken == null) ? -1 : Api.SessionToken.Length);
+					"token " + ((Api.SessionToken == null) ? -1 : Api.SessionToken.Length) + "\n" +
+					"--- diag ---\n" + Api.DiagTail.ToString();
 			}
 			catch (Exception ex)
 			{
@@ -1977,7 +1992,8 @@ public partial class App : Application
 			host.Children.Add(canvas);
 
 			TextBlock diag = new TextBlock();
-			diag.FontSize = 10.0;
+			diag.FontSize = 9.0;
+			diag.TextWrapping = TextWrapping.Wrap;
 			diag.Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 80, 80));
 			diag.IsHitTestVisible = false;
 			diag.VerticalAlignment = VerticalAlignment.Top;
