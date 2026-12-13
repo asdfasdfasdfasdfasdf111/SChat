@@ -2647,7 +2647,11 @@ public partial class App : Application
 				{
 					bool _edgeDown = false;
 					Point _edgeStart = new Point(0.0, 0.0);
-					RootFrame.PointerPressed += delegate(object gs, PointerRoutedEventArgs ge)
+					// 绑在最外层 Window.Content：绑在 RootFrame 上会被页面内部
+					// 控件（ScrollViewer/气泡）抢先处理，边缘滑动到不了这里。
+					UIElement gestureHost = (UIElement)Window.Current.Content;
+					if (gestureHost == null) { gestureHost = RootFrame; }
+					gestureHost.PointerPressed += delegate(object gs, PointerRoutedEventArgs ge)
 					{
 						try
 						{
@@ -2664,13 +2668,13 @@ public partial class App : Application
 						}
 						catch { }
 					};
-					RootFrame.PointerReleased += delegate(object gs, PointerRoutedEventArgs ge)
+					gestureHost.PointerReleased += delegate(object gs, PointerRoutedEventArgs ge)
 					{
 						try
 						{
 							if (!_edgeDown) { return; }
 							_edgeDown = false;
-							Point pt = ge.GetCurrentPoint(RootFrame).Position;
+							Point pt = ge.GetCurrentPoint(gestureHost).Position;
 							double dx = pt.X - _edgeStart.X;
 							double dy = Math.Abs(pt.Y - _edgeStart.Y);
 							// 横向位移够大、纵向别太偏，才当成返回手势
@@ -6891,11 +6895,43 @@ public class ChatListPage : Page
 
 			// 好友申请入口 + 数量：之前申请只能去联系人页碰运气，
 			// 用户根本不知道有人发了申请（"收不到好友申请"）。
+			Action<string> renderReqEntry = delegate(string bootJson)
+			{
+				try
+				{
+					if (string.IsNullOrEmpty(bootJson)) { return; }
+					Dictionary<string, object> bd = Json.ParseObject(bootJson);
+					int reqCount = Json.Arr(bd, "requests").Count;
+					if (reqCount <= 0) { return; }
+					Button reqBtn = new Button();
+					((ContentControl)reqBtn).Content = reqCount + " 条好友申请待处理（点击查看）";
+					((FrameworkElement)reqBtn).Height = 46.0;
+					((FrameworkElement)reqBtn).HorizontalAlignment = HorizontalAlignment.Stretch;
+					((Control)reqBtn).FontSize = 16.0;
+					((Control)reqBtn).Background = Theme.Accent;
+					((Control)reqBtn).Foreground = Theme.Text;
+					((Control)reqBtn).BorderThickness = new Thickness(0.0);
+					((FrameworkElement)reqBtn).Margin = new Thickness(0.0, 8.0, 0.0, 4.0);
+					reqBtn.Click += delegate
+					{
+						Nav.To((Page)(object)new RequestsPage());
+					};
+					((Panel)host).Children.Add((UIElement)(object)reqBtn);
+				}
+				catch { }
+			};
+			// 缓存有就先画一版，再拉一次最新的
+			string cachedBoot = Cache.Get("boot");
+			if (!string.IsNullOrEmpty(cachedBoot)) { renderReqEntry(cachedBoot); }
+			Api.Action("boot&since=0", delegate(string bootBody)
+			{
+				Cache.Put("boot", bootBody);
+				UwpCompat.UiPost(delegate { renderReqEntry(bootBody); });
+			}, delegate { });
 			try
 			{
 				Dictionary<string, object> rd = Json.ParseObject(Cache.Get("friends") ?? "{}");
 				int reqCount = 0;
-				// requests 数量从 boot 里取（boot.requests 与 pending 相同）
 				try
 				{
 					Dictionary<string, object> bd = Json.ParseObject(Cache.Get("boot") ?? "{}");
@@ -9414,9 +9450,13 @@ public class ChatPage : Page
 		if (cacheHit)
 		{
 			long t0 = DateTime.Now.Ticks;
-			handleSync(Cache.Get("sync"));
+			string cachedBody = Cache.Get("sync");
+			long t1 = DateTime.Now.Ticks;
+			handleSync(cachedBody);
 			long ms = (DateTime.Now.Ticks - t0) / 10000L;
-			Api.Diag("ChatPage 缓存首帧 " + ms + "ms");
+			// 拆分：Get 耗时 vs 渲染耗时（渲染里含解析判断、气泡构建、布局）
+			Api.Diag("ChatPage 缓存首帧 " + ms + "ms (取缓存 " +
+				((t1 - t0) / 10000L) + "ms + 渲染 " + ((DateTime.Now.Ticks - t1) / 10000L) + "ms)");
 		}
 		Api.Action("sync&since=0", delegate(string body)
 		{
