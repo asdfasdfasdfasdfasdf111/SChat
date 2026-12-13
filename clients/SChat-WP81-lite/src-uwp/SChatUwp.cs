@@ -6704,6 +6704,7 @@ public class ChatListPage : Page
 					}
 				}
 				catch { }
+				HashSet<int> havePeer = new HashSet<int>();
 				foreach (object item in Json.Arr(d, "chats"))
 				{
 					if (item is Dictionary<string, object> d2)
@@ -6715,9 +6716,38 @@ public class ChatListPage : Page
 						{
 							continue;
 						}
+						if (!isGroup && ci.peer_id > 0) { havePeer.Add(ci.peer_id); }
 						list.Add(ci);
 					}
 				}
+				// 【好友必须在列表里】之前只显示「已有会话」，好友没聊过就永远不出现，
+				// 必须去联系人→好友点一下才有 —— 用户报的就是这个。
+				// 这里给没有会话的好友合成一条：conv_id=0，点开时再调 start 建会话。
+				try
+				{
+					string fj2 = Cache.Get("friends");
+					if (!string.IsNullOrEmpty(fj2))
+					{
+						Dictionary<string, object> fd2 = Json.ParseObject(fj2);
+						foreach (object it in Json.Arr(fd2, "friends"))
+						{
+							if (!(it is Dictionary<string, object> f3)) { continue; }
+							Friend fr = Friend.FromJson(f3);
+							if (fr.user_id <= 0 || havePeer.Contains(fr.user_id)) { continue; }
+							ChatItem ghost = new ChatItem();
+							ghost.conv_id = 0;
+							ghost.kind = "single";
+							ghost.peer_id = fr.user_id;
+							ghost.title = fr.DisplayName();
+							ghost.avatar = fr.avatar;
+							ghost.last_text = "";
+							ghost.last_kind = "text";
+							ghost.last_at = "";
+							list.Add(ghost);
+						}
+					}
+				}
+				catch { }
 			}
 			catch (Exception ex)
 			{
@@ -6877,19 +6907,58 @@ public class ChatListPage : Page
 		((Panel)val3).Children.Add((UIElement)(object)val9);
 		((Panel)val2).Children.Add((UIElement)(object)val3);
 		int convId = c.conv_id;
+		int peerId = c.peer_id;
 		string title = c.title;
 		bool pinned = c.pinned;
 		bool muted = c.muted;
 		int unread = c.unread;
 		Action onTap = delegate
 		{
-			Api.Diag("CHATTAP conv=" + convId + " title=" + title);
+			Api.Diag("CHATTAP conv=" + convId + " peer=" + peerId + " title=" + title);
+			// conv_id=0 是「好友还没有会话」的合成条目：先 start 建会话再进页面。
+			if (convId <= 0 && peerId > 0)
+			{
+				ChatPage.CurrentConv = 0;
+				ChatPage.CurrentPeer = peerId;
+				ChatPage.CurrentTitle = title;
+				Api.ActionPost("start", new Dictionary<string, object> { { "user_id", peerId } },
+					delegate(string body2)
+					{
+						int nc = 0;
+						try
+						{
+							Dictionary<string, object> d3 = Json.ParseObject(body2);
+							nc = ChatItem.PickInt(d3, "conv_id");
+						}
+						catch { }
+						UwpCompat.UiPost(delegate
+						{
+							ChatPage.CurrentConv = (nc > 0) ? nc : 0;
+							ChatPage.CurrentPeer = peerId;
+							ChatPage.CurrentTitle = title;
+							Nav.To((Page)(object)new ChatPage());
+						});
+					}, delegate(string err5)
+					{
+						UwpCompat.UiPost(delegate
+						{
+							_chatsStatus.Text = "打开会话失败：" + err5;
+						});
+					});
+				return;
+			}
 			ChatPage.CurrentConv = convId;
+			ChatPage.CurrentPeer = peerId;
 			ChatPage.CurrentTitle = ((!string.IsNullOrEmpty(title)) ? title : ("会话 " + convId));
 			Nav.To((Page)(object)new ChatPage());
 		};
 		Action onHold = delegate
 		{
+			// 合成条目（好友还没会话，conv_id=0）没有可操作对象，直接忽略长按
+			if (convId <= 0)
+			{
+				return;
+			}
 			string[] items = new string[4]
 			{
 				(!pinned) ? "置顶" : "取消置顶",
@@ -8343,11 +8412,18 @@ public class ChatPage : Page
 		ppanel.Background = Theme.Card;
 		ppanel.Padding = new Thickness(12.0, 14.0, 12.0, 14.0);
 		ppanel.Visibility = Visibility.Collapsed;
-		WrapGrid pg = new WrapGrid();
-		pg.Orientation = Orientation.Horizontal;
-		pg.MaximumRowsOrColumns = 4;
+		// 【不能用 WrapGrid】它只能当 ItemsControl 的 ItemsPanel，直接塞进 Border
+		// 会在渲染时崩溃（点 + 就闪退）。改用 Grid 固定 4 列。
+		Grid pg = new Grid();
+		for (int ci = 0; ci < 4; ci++)
+		{
+			ColumnDefinition cd = new ColumnDefinition();
+			cd.Width = new GridLength(1.0, GridUnitType.Star);
+			pg.ColumnDefinitions.Add(cd);
+		}
 		ppanel.Child = (UIElement)(object)pg;
 		_plusPanel = ppanel;
+		int _optCol = 0;
 		Action<string, Action> addOpt = delegate(string label, Action act)
 		{
 			StackPanel cell = new StackPanel();
@@ -8374,7 +8450,9 @@ public class ChatPage : Page
 					_plusPanel.Visibility = Visibility.Collapsed;
 					if (act != null) { act(); }
 				}, true);
+			Grid.SetColumn((FrameworkElement)(object)cell, _optCol % 4);
 			((Panel)pg).Children.Add((UIElement)(object)cell);
+			_optCol++;
 		};
 		addOpt("照片", delegate { PickPhoto(); });
 		addOpt("文件", delegate { PickFile(); });
