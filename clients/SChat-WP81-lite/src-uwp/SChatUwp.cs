@@ -87,30 +87,87 @@ public static class UwpCompat
 		_dialogBusy = true;
 		try
 		{
-			ContentDialog dlg = new ContentDialog();
-			dlg.Title = (title == null) ? "" : title;
-			dlg.Content = (msg == null) ? "" : msg;
-			dlg.PrimaryButtonText = okText;
+			// ---- WP 原生确认框 ----
+			// 之前用 ContentDialog：桌面 UWP 的灰底大圆角对话框，在手机上非常突兀。
+			// WP 的样式：全屏遮罩 + 中央白底黑字面板，标题居中加粗，
+			// 按钮横排铺满、无边框，主按钮 Accent 底白字。
+			Popup popup = new Popup();
+			Grid shade = new Grid();
+			shade.Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0));
+
+			Grid panel = new Grid();
+			panel.Background = Theme.Bg;
+			panel.VerticalAlignment = VerticalAlignment.Center;
+			panel.Margin = new Thickness(24.0, 0.0, 24.0, 0.0);
+			panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Auto) });
+			panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Auto) });
+			panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Auto) });
+
+			TextBlock t = new TextBlock();
+			t.Text = title ?? "";
+			t.FontSize = 25.0;
+			t.FontWeight = Windows.UI.Text.FontWeights.SemiBold;
+			t.Foreground = Theme.Text;
+			t.HorizontalAlignment = HorizontalAlignment.Center;
+			t.TextWrapping = (TextWrapping)2;
+			t.Margin = new Thickness(24.0, 28.0, 24.0, 0.0);
+			Grid.SetRow((FrameworkElement)(object)t, 0);
+			((Panel)panel).Children.Add((UIElement)(object)t);
+
+			TextBlock m = new TextBlock();
+			m.Text = msg ?? "";
+			m.FontSize = 17.0;
+			m.Foreground = Theme.Text;
+			m.TextWrapping = (TextWrapping)2;
+			m.Margin = new Thickness(24.0, 12.0, 24.0, 0.0);
+			Grid.SetRow((FrameworkElement)(object)m, 1);
+			((Panel)panel).Children.Add((UIElement)(object)m);
+
+			Grid btns = new Grid();
+			btns.Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
+			btns.ColumnDefinitions.Add(new ColumnDefinition());
 			if (cancelText != null)
 			{
-				dlg.SecondaryButtonText = cancelText;
+				btns.ColumnDefinitions.Add(new ColumnDefinition());
 			}
-			else
+			Button ok = new Button();
+			ok.Content = okText ?? "确定";
+			ok.Height = 62.0;
+			ok.FontSize = 19.0;
+			ok.Background = Theme.Accent;
+			ok.Foreground = Theme.Text;
+			ok.BorderThickness = new Thickness(0.0);
+			Grid.SetColumn((FrameworkElement)(object)ok, cancelText != null ? 1 : 0);
+			ok.Click += delegate
 			{
-				dlg.SecondaryButtonText = "";
-			}
-			ContentDialogResult r = await dlg.ShowAsync();
-			if (r == ContentDialogResult.Primary)
+				popup.IsOpen = false;
+				if (onOk != null) { onOk(); }
+			};
+			((Panel)btns).Children.Add((UIElement)(object)ok);
+			if (cancelText != null)
 			{
-				if (onOk != null)
+				Button cc = new Button();
+				cc.Content = cancelText;
+				cc.Height = 62.0;
+				cc.FontSize = 19.0;
+				cc.Background = Theme.Transparent;
+				cc.Foreground = Theme.Accent;
+				cc.BorderThickness = new Thickness(0.0);
+				Grid.SetColumn((FrameworkElement)(object)cc, 0);
+				cc.Click += delegate
 				{
-					onOk();
-				}
+					popup.IsOpen = false;
+					if (onCancel != null) { onCancel(); }
+				};
+				((Panel)btns).Children.Add((UIElement)(object)cc);
 			}
-			else if (onCancel != null)
-			{
-				onCancel();
-			}
+			Grid.SetRow((FrameworkElement)(object)btns, 2);
+			((Panel)panel).Children.Add((UIElement)(object)btns);
+
+			((Panel)shade).Children.Add((UIElement)(object)panel);
+			// 遮罩点击不关闭（WP 行为：必须显式选择）
+			popup.Child = (UIElement)(object)shade;
+			popup.IsOpen = true;
 		}
 		catch (Exception ex)
 		{
@@ -122,7 +179,7 @@ public static class UwpCompat
 		}
 	}
 
-	/// 缓存 UI 线程的 CoreDispatcher。
+	/// 缓存 UI 线程的 CoreDispatcher。	/// 缓存 UI 线程的 CoreDispatcher。
 	///
 	/// 注意：这里**不能**用 DispatcherQueue.GetForCurrentThread()。
 	/// 实测这台 W10M 上它直接抛：
@@ -5382,12 +5439,9 @@ public static class Ui
 		// 一个贴在标题左侧（把 overline 挤到右边），另一个外层的还往上飘到状态栏，
 		// 表现就是「公共帖子 / 帖子」上下错位 + 两个返回箭头。
 		TextBlock val6 = null;
-		// 【不再重复标题】overline 是标题上方的小字（面包屑）。
-		// 但多处调用把它和 title 写成同一个词（如 Scaffold("公共频道","公共频道")），
-		// 于是页面上"公共频道"出现两次：上面小字一次、下面大字一次，
-		// 看起来就是抬头被复制了一份。
-		// 规则：只有 overline 非空且与 title 不同时才画。
-		if (!string.IsNullOrEmpty(overline) && overline != title)
+		// 【overline 一律不画】用户明确要求去掉返回键上面那行小字（面包屑）。
+		// WP 风格：返回键 + 大标题，没有第二行。参数保留只是兼容既有调用。
+		if (false && !string.IsNullOrEmpty(overline) && overline != title)
 		{
 		UIElementCollection children = ((Panel)val5).Children;
 		val6 = new TextBlock();
