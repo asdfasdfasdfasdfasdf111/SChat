@@ -74,7 +74,7 @@ const ROUTES = {
 const WRITE_ROUTES = {
   // file_path 之前漏了：客户端上传图片拿到的 /dl/blob/N 传进来会被过滤掉，
   // 导致 msgs.file_path 恒为空、所有端都渲染不出图片。
-  send:     { fn: 'send',        args: { conv_id: 'int', kind: 'str', text: 'str', file_name: 'str', file_size: 'int', file_hash: 'str', client_id: 'str', file_path: 'str' } },
+  send:     { fn: 'send',        args: { conv_id: 'int', kind: 'str', text: 'str', file_name: 'str', file_size: 'int', file_hash: 'str', client_id: 'str', file_path: 'str', quote_id: 'int' } },
   start:    { fn: 'conv_start',  args: { user_id: 'int' }, rename: { user_id: 'peer' } },
   group:    { fn: 'group_create', args: { title: 'str', members: 'arr' } },
   leave:    { fn: 'group_leave', args: { conv_id: 'int' } },
@@ -1107,6 +1107,31 @@ async function handleAdminRelease(req, res, url) {
 
   const q = url.searchParams
   const kind = String(q.get('kind') || 'status')
+
+  // 连通性探测（排查老站迁移失败用）：只读、只测这两个固定地址，不接受外部传入 URL。
+  if (kind === 'netcheck') {
+    const out = []
+    for (const target of ['https://h-plus.gt.tc/auth.php', 'https://h-plus.gt.tc/backend/auth.php']) {
+      const t0 = Date.now()
+      try {
+        const r = await httpsGetText(target, '')
+        out.push({
+          url: target,
+          status: r.status,
+          ms: Date.now() - t0,
+          head: r.text.slice(0, 100),
+          challenge: /slowAES|toNumbers/.test(r.text),
+        })
+      } catch (e) {
+        out.push({ url: target, status: 0, ms: Date.now() - t0, error: String((e && e.message) || e).slice(0, 200) })
+      }
+    }
+    // 网关登录流程真正依赖的一步：能否解出老站的 __test 挑战 cookie
+    let cookieOk = false
+    let cookieErr = ''
+    try { cookieOk = !!(await ensureOldCookie()) } catch (e) { cookieErr = String((e && e.message) || e).slice(0, 200) }
+    return json(res, 200, { ok: true, oldAuthUrl: String(process.env.SCHAT_OLD_AUTH_URL || ''), oldAuthMode: String(process.env.SCHAT_OLD_AUTH_MODE || ''), challengeCookie: cookieOk, challengeError: cookieErr, results: out })
+  }
 
   if (kind === 'status') {
     let writable = true
