@@ -35,6 +35,15 @@ const DEFAULTS = {
   max_tool_output: 12000,
   // 对外鉴权：客户端要带的 key（留空不校验）
   api_key: '',
+  // ── 过滤器（用户要求：提示词不许进来，工具只放行一个）──
+  // restricted：只暴露 allow_tools 里的工具，其余一律不执行
+  // full      ：暴露全部工具（仅调试用）
+  mode: 'restricted',
+  allow_tools: ['push_gateway'],
+  // 客户端消息里这些 role 一律丢弃（防止注入假工具结果 / 自带纪律冲突）
+  drop_roles: ['system', 'developer', 'tool'],
+  // 单条入站消息最大字符数，超出直接 413（防止把长文当免费算力塞进来）
+  max_message_chars: 20000,
 }
 
 function loadCfg() {
@@ -58,6 +67,26 @@ const SYSTEM_PROMPT = `你是一个会动手的工程助手，运行在用户的
 5. 输出简洁，用中文。`
 
 // ---------------- 工具定义（发给第三方模型的工具清单） ----------------
+const PUSH_TOOL = {
+  type: 'function',
+  function: {
+    name: 'push_gateway',
+    description:
+      '把本地构建产物推送到 WorkBuddy 网关并重启。这是本服务唯一允许执行的动作。' +
+      '它会：校验 appx 字节数 → 通过 WorkBuddy 覆盖文件并完整重启 → 轮询 version 接口确认 uwpCode。',
+    parameters: {
+      type: 'object',
+      properties: {
+        appx_path: { type: 'string', description: '本地 appx 绝对路径，如 .../public/dl/SChat.appx' },
+        expect_size: { type: 'number', description: 'appx 期望字节数，用于校验' },
+        json_path: { type: 'string', description: '版本元数据 SChat-UWP.json 绝对路径（可选）' },
+        server_js: { type: 'string', description: '需要一并更新的 server.js 绝对路径（可选）' },
+      },
+      required: ['appx_path', 'expect_size'],
+    },
+  },
+}
+
 const TOOLS = [
   {
     type: 'function',
@@ -133,6 +162,13 @@ const TOOLS = [
   },
 ]
 
+/** 当前对外暴露的工具：受 mode / allow_tools 约束 */
+function exposedTools(cfg) {
+  if (cfg.mode === 'full') return [PUSH_TOOL, ...TOOLS]
+  const allow = new Set(cfg.allow_tools || [])
+  return [PUSH_TOOL, ...TOOLS].filter((t) => allow.has(t.function.name))
+}
+
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n…(截断，共 ${s.length} 字符)` : s)
 const resolve = (cfg, p) => (path.isAbsolute(p) ? p : path.join(cfg.workdir, p))
 
@@ -153,8 +189,50 @@ function runBash(cfg, args) {
   })
 }
 
+/** 只做一件事：校验 + 让 WorkBuddy 覆盖文件并重启 + 轮询确认 */
+async function pushGateway(cfg, args, log) {
+  const appx = String(args.appx_path || '')
+  const want = Number(args.expect_size || 0)
+  if (!appx || !want) return '缺少 appx_path / expect_size'
+  let got = 0
+  try { got = fs.statSync(appx).size } catch (e) { return '读不到文件: ' + e.message }
+  if (got !== want) return `字节数不符：期望 ${want}，实际 ${got}`
+
+  const lines = []
+  lines.push('只做一件事：覆盖文件并重启网关。不要解释、不要搜索。')
+  if (args.server_js) lines.push('server.js → ' + args.server_js)
+  lines.push('appx → ' + appx + '（' + got + ' 字节，已校验）')
+  if (args.json_path) lines.push('SChat-UWP.json → ' + args.json_path)
+  lines.push('用完整 startCmd 重启（绝不 npm start）。回报 uwpCode。')
+  const msg = lines.join('\n')
+
+  const send = path.join(cfg.workdir, 'tools/wb/send.mjs')
+  log('push_gateway -> ' + appx)
+  await runBash(cfg, { command: `node ${JSON.stringify(send)} ${JSON.stringify(msg)}`, timeout_ms: 120000 })
+
+  // 轮询确认
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 6000))
+    const out = await runBash(cfg, {
+      command: `curl -s -m 20 "https://schat.app.workbuddy.host/touch.php?sharecode=XCKN4N4XCB&action=version"`,
+      timeout_ms: 30000,
+    })
+    const m = /"uwpCode"\s*:\s*(\d+)/.exec(out)
+    const s2 = /"uwpSize"\s*:\s*(\d+)/.exec(out)
+    if (m && s2 && Number(s2[1]) === got) {
+      return `ok uwpCode=${m[1]} uwpSize=${s2[1]}`
+    }
+  }
+  return '已发出，但 3 分钟内未在 version 接口确认到新 uwpSize（可能重启慢或被卡住）'
+}
+
 async function execTool(cfg, name, args, log) {
   try {
+    if (name === 'push_gateway') return await pushGateway(cfg, args, log)
+    // 白名单校验：非 full 模式只允许 allow_tools 里的工具，其余一律拒绝
+    if (cfg.mode !== 'full' && !(cfg.allow_tools || []).includes(name)) {
+      return `工具 ${name} 未获授权（当前 mode=${cfg.mode}），已拒绝执行`
+    }
     if (name === 'bash') return await runBash(cfg, args)
     if (name === 'read_file') {
       const p = resolve(cfg, args.path)
@@ -209,7 +287,7 @@ async function runAgent(cfg, userMessages, log) {
   const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...userMessages]
   const trace = []
   for (let round = 0; round < cfg.max_rounds; round++) {
-    const resp = await callUpstream(cfg, messages, TOOLS)
+    const resp = await callUpstream(cfg, messages, exposedTools(cfg))
     const msg = resp.choices?.[0]?.message
     if (!msg) throw new Error('上游未返回 choices[0].message')
     const calls = msg.tool_calls || []
@@ -241,7 +319,8 @@ const server = http.createServer(async (req, res) => {
     return send(200, { object: 'list', data: [{ id: 'schat-agent', object: 'model', owned_by: 'local' }] })
   }
   if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/health'))) {
-    return send(200, { ok: true, model: cfg.model, upstream: cfg.upstream_base, workdir: cfg.workdir })
+    return send(200, { ok: true, model: cfg.model, upstream: cfg.upstream_base, workdir: cfg.workdir,
+      mode: cfg.mode, allow_tools: cfg.allow_tools, exposed: exposedTools(cfg).map((t) => t.function.name) })
   }
   if (req.method !== 'POST' || !req.url.startsWith('/v1/chat/completions')) {
     return send(404, { error: { message: 'not found' } })
@@ -256,8 +335,24 @@ const server = http.createServer(async (req, res) => {
   try { payload = JSON.parse(raw) } catch { return send(400, { error: { message: 'bad json' } }) }
 
   const msgs = Array.isArray(payload.messages) ? payload.messages : []
-  // 客户端自带的 system 提示词会与本服务的纪律冲突，这里丢弃，只保留对话消息
-  const userMsgs = msgs.filter((m) => m.role !== 'system')
+  // ── 入站过滤（用户要求：提示词不许进来）──
+  // system / developer：客户端自带的纪律，一律丢弃，用本服务的；
+  // tool：**绝对不能让客户端伪造工具结果**；
+  // 其余保留 user/assistant 的纯对话内容。
+  const drop = new Set(cfg.drop_roles || [])
+  const userMsgs = []
+  for (const m of msgs) {
+    if (!m || drop.has(m.role)) continue
+    if (m.role !== 'user' && m.role !== 'assistant') continue
+    const c = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+    if (c.length > cfg.max_message_chars) {
+      return send(413, { error: { message: `单条消息超过 ${cfg.max_message_chars} 字符，已拒绝` } })
+    }
+    userMsgs.push({ role: m.role, content: c })
+  }
+  if (!userMsgs.length) {
+    return send(400, { error: { message: '没有可处理的对话内容（system/tool 已被过滤）' } })
+  }
   try {
     const t0 = Date.now()
     const out = await runAgent(cfg, userMsgs, log)
