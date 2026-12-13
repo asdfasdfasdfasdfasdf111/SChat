@@ -6212,7 +6212,7 @@ public class ChatListPage : Page
 
 	/// 会话列表缓存：进页面先用它立刻渲染一帧，避免每次都白屏等网络。
 	/// 网络回来后再覆盖。这样「最近」不会再隔几秒才出现。
-	private static List<ChatItem> _chatsCache;
+	internal static List<ChatItem> _chatsCache;
 
 	private readonly StackPanel _chatsBody = new StackPanel();
 
@@ -8160,6 +8160,64 @@ public class ChatPage : Page
 		((Control)val14).Foreground = Theme.Accent;
 		((Control)val14).BorderThickness = new Thickness(0.0);
 		Button val15 = val14;
+		// 【根因修复】@ 按钮从来没绑过点击事件——建完控件就完事了，
+		// 所以"用不了"（点了没任何反应）。补上：弹出群成员列表供选人。
+		// 与「+」同理用 PointerPressed + handled=true（软键盘开着时 Click 会被吞）。
+		((UIElement)val15).AddHandler(UIElement.PointerPressedEvent,
+			(PointerEventHandler)delegate
+			{
+				try
+				{
+					List<string> names = new List<string>();
+					List<int> ids = new List<int>();
+					// 数据源：最近会话（peer）+ 好友列表。ChatItem 只有 peer_id/title，
+					// 群成员列表客户端拿不到（boot.chats[].members 未解析），先给可@的人。
+					// 去重：同名同 id 只进一次。
+					Action<int, string> add = (int uid, string nm) =>
+					{
+						if (uid <= 0 || uid == Api.Me.id) { return; }
+						if (ids.Contains(uid)) { return; }
+						ids.Add(uid);
+						names.Add(nm);
+					};
+					foreach (ChatItem c in ChatListPage._chatsCache ?? new List<ChatItem>())
+					{
+						if (c == null) { continue; }
+						add(c.peer_id, c.title);
+					}
+					// 好友列表在 Cache（"friends" 是 boot/action 缓存的原始 JSON）
+					try
+					{
+						string fj = Cache.Get("friends");
+						Dictionary<string, object> fd = Json.ParseObject(fj);
+						foreach (object it in Json.Arr(fd, "friends"))
+						{
+							if (it is Dictionary<string, object> d2)
+							{
+								Friend f = Friend.FromJson(d2);
+								add(f.user_id, f.DisplayName());
+							}
+						}
+					}
+					catch { }
+					if (names.Count == 0)
+					{
+						_status.Text = "还没有可 @ 的人";
+						return;
+					}
+					Ui.ShowMenu(names.ToArray(), delegate(int idx)
+					{
+						string at = "@" + names[idx] + " ";
+						_input.Text = _input.Text.Insert(_input.SelectionStart, at);
+						_input.Focus(Windows.UI.Xaml.FocusState.Programmatic);
+						_input.SelectionStart = _input.Text.Length;
+					});
+				}
+				catch (Exception exAt)
+				{
+					Api.Err("@ 菜单失败: " + exAt.Message);
+				}
+			}, true);
 		Grid.SetColumn((FrameworkElement)(object)val15, 0);
 		((Panel)val13).Children.Add((UIElement)(object)val15);
 		val14 = new Button();
