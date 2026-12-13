@@ -556,6 +556,47 @@ public static class Aes128
 /// 进页面先用缓存渲染一帧（立刻有内容），再后台拉新数据覆盖。
 /// 之前只有聊表有缓存，好友/动态/公共频道每次进页面都要等网络，
 /// 所以切页看起来是"全都在转圈"。
+/// 磁盘缓存：把关键列表落到 LocalFolder，冷启动时先读它渲染一帧。
+/// 原来的 Cache 只是内存字典，进程一死就没了 —— 所以「第一次启动」永远白屏等网络。
+public static class DiskCache
+{
+	private static string PathOf(string key)
+	{
+		return key + ".cache.json";
+	}
+
+	/// 异步写（失败不影响功能）
+	public static async void Save(string key, string json)
+	{
+		if (string.IsNullOrEmpty(json)) { return; }
+		try
+		{
+			Windows.Storage.StorageFile f = await Windows.Storage.ApplicationData.Current.LocalFolder
+				.CreateFileAsync(PathOf(key), Windows.Storage.CreationCollisionOption.ReplaceExisting);
+			await Windows.Storage.FileIO.WriteTextAsync(f, json);
+		}
+		catch
+		{
+		}
+	}
+
+	/// 异步读；没有缓存或读失败回调 null
+	public static async void Load(string key, Action<string> done)
+	{
+		string text = null;
+		try
+		{
+			Windows.Storage.StorageFile f = await Windows.Storage.ApplicationData.Current.LocalFolder
+				.GetFileAsync(PathOf(key));
+			text = await Windows.Storage.FileIO.ReadTextAsync(f);
+		}
+		catch
+		{
+		}
+		try { if (done != null) { done(text); } } catch { }
+	}
+}
+
 public static class Cache
 {
 	private static readonly Dictionary<string, string> _d = new Dictionary<string, string>();
@@ -573,8 +614,45 @@ public static class Cache
 		return _d.TryGetValue(k, out v) ? v : null;
 	}
 
+	/// 冷启动预加载：把磁盘缓存读回内存，让所有页面的 `Cache.Has(...)` 首次即可命中。
+	/// 不预加载的话，进程刚起时内存字典是空的，每个页面第一次进来都得等网络。
+	private static readonly string[] _keys = new string[] { "chats", "friends", "hot", "posts", "sync" };
+	private static int _preloadLeft;
+
+	public static void PreloadAll(Action done)
+	{
+		_preloadLeft = _keys.Length;
+		if (_preloadLeft == 0)
+		{
+			if (done != null) { done(); }
+			return;
+		}
+		Action one = delegate
+		{
+			_preloadLeft--;
+			if (_preloadLeft <= 0 && done != null) { done(); }
+		};
+		foreach (string k in _keys)
+		{
+			string key = k;
+			DiskCache.Load(key, delegate(string json)
+			{
+				try
+				{
+					if (!string.IsNullOrEmpty(json)) { _d[key] = json; }
+				}
+				catch
+				{
+				}
+				one();
+			});
+		}
+	}
+
 	public static void Put(string k, string v)
 	{
+		// 落盘：冷启动靠它恢复，否则进程一死缓存就没了
+		DiskCache.Save(k, v);
 		if (string.IsNullOrEmpty(v))
 		{
 			return;
@@ -2481,6 +2559,38 @@ public partial class App : Application
 				Boot("restore=" + flag);
 				if (flag)
 				{
+					// 【冷启动预加载】先把磁盘缓存读回内存再建首页。
+					// 不预加载的话：首页和聊天页第一次进来都只能等网络（白屏/黑屏），
+					// 用户看到的"第一次没缓存、第二次才有"就是这个原因。
+					try
+					{
+						Boot("preloading disk cache");
+						Cache.PreloadAll(delegate
+						{
+							try
+							{
+								UwpCompat.UiPost(delegate
+								{
+									Log("building ChatListPage (after preload)");
+									_start = (Page)(object)new ChatListPage();
+									Api.LoadMe();
+									RootFrame.Content = _start;
+									CurrentPage = _start;
+									Boot("content set OK -> 启动完成");
+								});
+							}
+							catch (Exception exPl)
+							{
+								Log("preload page build failed: " + exPl.Message);
+							}
+						});
+						// 预加载是异步的，首页在上面回调里建，这里提前返回
+						return;
+					}
+					catch (Exception exPr)
+					{
+						Log("preload failed, fallback: " + exPr.Message);
+					}
 					Log("building ChatListPage");
 					Boot("building ChatListPage");
 					_start = (Page)(object)new ChatListPage();
@@ -6669,15 +6779,45 @@ public class ChatListPage : Page
 
 	private void ReloadChats()
 	{
-		// 先用上次的结果渲染一帧（缓存命中时页面立刻有内容）
+		// 先用内存缓存渲染一帧（同一进程内二次进入时命中）
 		if (_chatsCache != null && _chatsCache.Count > 0)
 		{
 			RenderChats(_chatsCache, null);
+		}
+		else
+		{
+			// 【冷启动】内存缓存是空的（进程刚起），读磁盘缓存先画一帧，
+			// 否则第一次启动必然是白屏等网络 —— 用户报的就是这个。
+			DiskCache.Load("chats", delegate(string json)
+			{
+				if (string.IsNullOrEmpty(json)) { return; }
+				try
+				{
+					Dictionary<string, object> dc = Json.ParseObject(json);
+					List<ChatItem> cached = new List<ChatItem>();
+					foreach (object it in Json.Arr(dc, "chats"))
+					{
+						if (it is Dictionary<string, object> d2c) { cached.Add(ChatItem.FromJson(d2c)); }
+					}
+					if (cached.Count == 0) { return; }
+					_chatsCache = cached;
+					UwpCompat.UiPost(delegate
+					{
+						Api.Diag("冷启动：磁盘缓存渲染 " + cached.Count + " 条");
+						RenderChats(cached, null);
+					});
+				}
+				catch (Exception exDc)
+				{
+					Api.Err("读磁盘缓存失败: " + exDc.Message);
+				}
+			});
 		}
 		Api.LoadRemarks();
 		Api.Action("chats", delegate(string body)
 		{
 			Cache.Put("chats", body);
+			DiskCache.Save("chats", body);
 			List<ChatItem> list = new List<ChatItem>();
 			string err3 = null;
 			try
@@ -6804,9 +6944,21 @@ public class ChatListPage : Page
 				};
 				// 缓存里有就先用（快），同时后台刷新一次
 				if (Cache.Has("friends")) { mergeFriends(Cache.Get("friends")); }
+				else
+				{
+					DiskCache.Load("friends", delegate(string fj3)
+					{
+						if (!string.IsNullOrEmpty(fj3))
+						{
+							Cache.Put("friends", fj3);
+							mergeFriends(fj3);
+						}
+					});
+				}
 				Api.Action("friends", delegate(string fbody)
 				{
 					Cache.Put("friends", fbody);
+					DiskCache.Save("friends", fbody);
 					if (!Cache.Has("friends") || !string.IsNullOrEmpty(err3)) { mergeFriends(fbody); }
 					else if (!string.IsNullOrEmpty(fbody))
 					{
