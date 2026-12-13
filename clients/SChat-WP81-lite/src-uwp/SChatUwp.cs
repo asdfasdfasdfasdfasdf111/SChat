@@ -8972,6 +8972,13 @@ public class ChatPage : Page
 	/// 加闸门：同一时刻只允许一个 sync，其余直接跳过。
 	private static bool _syncInFlight;
 
+	/// 解析缓存：sync 返回的是**所有会话**的消息（实测 312 条 / 84KB），
+	/// 而打开一个会话只需要其中几十条。之前每次都把整包重新解析一遍
+	/// （312 次 Msg.FromJson），实测占掉首帧 166ms 里的大头。
+	/// 这里按会话分组缓存，body 没变就直接复用。
+	private static Dictionary<int, List<Msg>> _parsedByConv = new Dictionary<int, List<Msg>>();
+	private static string _lastSyncBody;
+
 	private void Poll()
 	{
 		if (_convId <= 0)
@@ -8990,25 +8997,42 @@ public class ChatPage : Page
 		//   所以会话过滤必须在客户端自己做，否则聊天页会把别的会话的消息全画进来。
 		Action<string> handleSync = delegate(string body)
 		{
-			List<Msg> list = new List<Msg>();
-			try
+			List<Msg> list;
+			if (ReferenceEquals(body, _lastSyncBody) && _parsedByConv.ContainsKey(_convId))
 			{
-				Dictionary<string, object> d = Json.ParseObject(body);
-				List<object> list2 = Json.Arr(d, "messages");
-				foreach (object item in list2)
+				// 同一份 payload 已解析过：直接取本会话那一段，零解析开销
+				list = _parsedByConv[_convId];
+			}
+			else
+			{
+				list = new List<Msg>();
+				try
 				{
-					if (item is Dictionary<string, object> d2)
+					Dictionary<int, List<Msg>> grouped = new Dictionary<int, List<Msg>>();
+					Dictionary<string, object> d = Json.ParseObject(body);
+					List<object> list2 = Json.Arr(d, "messages");
+					foreach (object item in list2)
 					{
-						Msg msg = Msg.FromJson(d2);
-						if (msg.conv_id == _convId)
+						if (item is Dictionary<string, object> d2)
 						{
-							list.Add(msg);
+							Msg msg = Msg.FromJson(d2);
+							List<Msg> bucket;
+							if (!grouped.TryGetValue(msg.conv_id, out bucket))
+							{
+								bucket = new List<Msg>();
+								grouped[msg.conv_id] = bucket;
+							}
+							bucket.Add(msg);
 						}
 					}
+					_parsedByConv = grouped;
+					_lastSyncBody = body;
+					List<Msg> mine;
+					list = grouped.TryGetValue(_convId, out mine) ? mine : new List<Msg>();
 				}
-			}
-			catch
-			{
+				catch
+				{
+				}
 			}
 			UwpCompat.UiPost(delegate
 			{
@@ -9135,9 +9159,20 @@ public class ChatPage : Page
 							});
 						}
 					}, null);
-					string prevTime = "";
-					foreach (Msg item2 in list)
+					// 【渲染上限】长会话（实测 conv=38 有 200 条）全量建气泡要几秒，
+					// 而且每次轮询都重建一遍。只画最近 MaxRender 条，往上翻再加载。
+					const int MaxRender = 80;
+					int skip = (list.Count > MaxRender) ? (list.Count - MaxRender) : 0;
+					if (skip > 0)
 					{
+						((Panel)_bubbles).Children.Add(Ui.Label(
+							"上面还有 " + skip + " 条更早的消息（暂只显示最近 " + MaxRender + " 条）",
+							12.0, Theme.Dim));
+					}
+					string prevTime = "";
+					for (int _i = skip; _i < list.Count; _i++)
+					{
+						Msg item2 = list[_i];
 						// 间隔超过 5 分钟插一条居中的时间分隔（QQ 那样）
 						if (NeedTimeSeparator(prevTime, item2.created_at, 5))
 						{
