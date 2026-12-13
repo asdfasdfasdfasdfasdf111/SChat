@@ -8499,7 +8499,10 @@ public class ChatPage : Page
 
 	public static string CurrentTitle = "";
 
-	private readonly StackPanel _bubbles;
+	/// 气泡容器：ListView + ItemsStackPanel（UI 虚拟化，借鉴 Unigram）。
+	/// 之前用 StackPanel 全量创建所有气泡 —— 长会话 200 条要几百毫秒。
+	/// ListView 只实例化可视区域内的项，滚动时回收复用。
+	private readonly ListView _bubbles;
 
 	private readonly ScrollViewer _scroll;
 
@@ -8667,8 +8670,32 @@ public class ChatPage : Page
 		//IL_0845: Unknown result type (might be due to invalid IL or missing references)
 		//IL_084f: Expected O, but got Unknown
 		StackPanel val = new StackPanel();
-		((FrameworkElement)val).Margin = new Thickness(14.0, 0.0, 14.0, 10.0);
-		_bubbles = val;
+		((FrameworkElement)val).Margin = new Thickness(0.0, 0.0, 0.0, 0.0);
+		// 【Unigram 方案】ListView + ItemsStackPanel = UI 虚拟化（气泡容器）
+		ListView lview = new ListView();
+		lview.Margin = new Thickness(14.0, 0.0, 14.0, 10.0);
+		lview.IsTabStop = false;
+		((Panel)val).Children.Add((UIElement)(object)lview);
+		lview.SelectionMode = ListViewSelectionMode.None;
+		lview.IsSwipeEnabled = true;
+		// 关闭默认的项间距（气泡自己控制边距）
+		ItemsStackPanel isp = new ItemsStackPanel();
+		isp.Orientation = Orientation.Vertical;
+		isp.AreStickyGroupHeadersEnabled = false;
+		lview.ItemsPanel = (ItemsPanelTemplate)Windows.UI.Xaml.Markup.XamlReader.Load(
+			"<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>"
+			+ "<ItemsStackPanel Orientation='Vertical'/>"
+			+ "</ItemsPanelTemplate>");
+		// 气泡右对齐/左对齐由每项自身 Margin 控制
+		lview.ItemContainerStyle = (Style)Windows.UI.Xaml.Markup.XamlReader.Load(
+			"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ListViewItem'>"
+			+ "<Setter Property='HorizontalContentAlignment' Value='Stretch'/>"
+			+ "<Setter Property='Padding' Value='0'/>"
+			+ "<Setter Property='Margin' Value='0'/>"
+			+ "<Setter Property='MinHeight' Value='0'/>"
+			+ "<Setter Property='MinWidth' Value='0'/>"
+			+ "</Style>");
+		_bubbles = lview;
 		_timer = new DispatcherTimer();
 		_recalled = new HashSet<long>();
 		ChatPage chatPage = this;
@@ -9265,7 +9292,7 @@ public class ChatPage : Page
 				{
 					sig = sig * 31 + (_pendingPhotos[i].failed ? 97531L : 13579L);
 				}
-				if (sig == _lastSig && ((Panel)_bubbles).Children.Count > 0)
+				if (sig == _lastSig && _bubbles.Items.Count > 0)
 				{
 					return;
 				}
@@ -9289,10 +9316,10 @@ public class ChatPage : Page
 						string prevT = (i > 0) ? list[i - 1].created_at : "";
 						if (NeedTimeSeparator(prevT, nm.created_at, 5))
 						{
-							((Panel)_bubbles).Children.Add(TimeSeparator(nm.created_at));
+							_bubbles.Items.Add(TimeSeparator(nm.created_at));
 						}
 						UIElement nv = Bubble(nm);
-						((Panel)_bubbles).Children.Add(nv);
+						_bubbles.Items.Add(nv);
 						// 这条若是"刚发出去那条"的落地版，就不要再弹一次
 						if (_suppressPop > 0)
 						{
@@ -9339,7 +9366,7 @@ public class ChatPage : Page
 					_scroll.Opacity = 0.0;
 				}
 
-				((Panel)_bubbles).Children.Clear();
+				_bubbles.Items.Clear();
 				if (list.Count == 0)
 				{
 					_status.Text = "还没有消息";
@@ -9366,7 +9393,7 @@ public class ChatPage : Page
 					int skip = (list.Count > MaxRender) ? (list.Count - MaxRender) : 0;
 					if (skip > 0)
 					{
-						((Panel)_bubbles).Children.Add(Ui.Label(
+						_bubbles.Items.Add(Ui.Label(
 							"上面还有 " + skip + " 条更早的消息（暂只显示最近 " + MaxRender + " 条）",
 							12.0, Theme.Dim));
 					}
@@ -9377,11 +9404,11 @@ public class ChatPage : Page
 						// 间隔超过 5 分钟插一条居中的时间分隔（QQ 那样）
 						if (NeedTimeSeparator(prevTime, item2.created_at, 5))
 						{
-							((Panel)_bubbles).Children.Add(TimeSeparator(item2.created_at));
+							_bubbles.Items.Add(TimeSeparator(item2.created_at));
 						}
 						prevTime = item2.created_at;
 						UIElement val = Bubble(item2);
-						((Panel)_bubbles).Children.Add(val);
+						_bubbles.Items.Add(val);
 						if (lastRenderedMax > 0 && item2.msg_id > lastRenderedMax)
 						{
 							if (_suppressPop > 0)
@@ -9449,9 +9476,9 @@ public class ChatPage : Page
 							{
 								pp.ui = PendingPhotoBubble(pp);
 							}
-							if (!((Panel)_bubbles).Children.Contains(pp.ui))
+							if (!_bubbles.Items.Contains(pp.ui))
 							{
-								((Panel)_bubbles).Children.Add(pp.ui);
+								_bubbles.Items.Add(pp.ui);
 							}
 						}
 						catch
@@ -9467,9 +9494,9 @@ public class ChatPage : Page
 							{
 								pt.ui = PendingBubble(pt);
 							}
-							if (!((Panel)_bubbles).Children.Contains(pt.ui))
+							if (!_bubbles.Items.Contains(pt.ui))
 							{
-								((Panel)_bubbles).Children.Add(pt.ui);
+								_bubbles.Items.Add(pt.ui);
 							}
 						}
 						catch
@@ -10050,7 +10077,7 @@ public class ChatPage : Page
 			}
 			if (pt.ui != null)
 			{
-				try { ((Panel)_bubbles).Children.Remove(pt.ui); } catch { }
+				try { _bubbles.Items.Remove(pt.ui); } catch { }
 				pt.ui = null;
 			}
 			_pendingText.RemoveAt(i);
@@ -10350,7 +10377,7 @@ public class ChatPage : Page
 					_pendingPhotos.Remove(pp);
 					if (pp.ui != null)
 					{
-						try { ((Panel)_bubbles).Children.Remove(pp.ui); } catch { }
+						try { _bubbles.Items.Remove(pp.ui); } catch { }
 						pp.ui = null;
 					}
 					_status.Text = "";
@@ -10825,7 +10852,7 @@ public class ChatPage : Page
 			try
 			{
 				pp.ui = PendingPhotoBubble(pp);
-				((Panel)_bubbles).Children.Add(pp.ui);
+				_bubbles.Items.Add(pp.ui);
 			}
 			catch (Exception exUi)
 			{
@@ -10877,7 +10904,7 @@ public class ChatPage : Page
 		try
 		{
 			pt.ui = PendingBubble(pt);
-			((Panel)_bubbles).Children.Add(pt.ui);
+			_bubbles.Items.Add(pt.ui);
 			// 【不要在这里重置 _lastSig】
 			// 置 0 会让紧接着的 Poll 全量重建（Children.Clear），
 			// 把刚挂上、正在播 PopIn 动画的气泡当场清掉重画 —— 动画等于没播。
