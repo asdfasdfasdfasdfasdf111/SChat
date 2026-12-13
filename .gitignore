@@ -31,3 +31,4 @@ clients/SChat-WP/Gen/
 
 # WP8.1 签名私钥，绝不入库
 signing/*.pfx
+tools/agent-api/config.json

@@ -1,0 +1,11 @@
+{
+  "port": 7870,
+  "upstream_base": "http://127.0.0.1:7863/v1",
+  "upstream_key": "",
+  "model": "cn:glm-5.3-flash",
+  "max_rounds": 12,
+  "tool_timeout_ms": 120000,
+  "workdir": "/Users/apple/Downloads/111/mangochat",
+  "max_tool_output": 12000,
+  "api_key": ""
+}
