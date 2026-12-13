@@ -34,7 +34,10 @@
     <!-- 关键：开启 .NET Native，编译期把 IL 编成原生码。
          这样产物不再需要 Microsoft.NET.CoreRuntime 框架包（Debug 版才需要），
          启动更快、内存更省。 -->
-    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
+    <!-- .NET Native 的 ILTransform 在本工程稳定崩：
+         Internal compiler error: 值对于 UInt32 太大或太小
+         所以永久关闭。产物是 7.6MB 带散装 System.*.dll 的形态，这是有意的。 -->
+    <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
     <UseDotNetNativeSharedAssemblyFrameworkPackage>false</UseDotNetNativeSharedAssemblyFrameworkPackage>
   </PropertyGroup>
 
@@ -91,6 +94,12 @@
     <Content Include="Assets\WideLogo.png" />
     <Content Include="Assets\StoreLogo.png" />
     <Content Include="Assets\SplashScreen.png" />
+    <!-- LogicalName 必须显式写成 Default.rd.xml：
+         否则资源名会变成 SChat.Default.rd.xml，.NET Native 按固定名查找，
+         找不到就会报 ILT0027「缺少 rd.xml」并把它当外来清单处理。 -->
+    <EmbeddedResource Include="Default.rd.xml">
+      <LogicalName>Default.rd.xml</LogicalName>
+    </EmbeddedResource>
     <Content Include="Assets\appbar-me.png" />
     <Content Include="Assets\appbar-new.png" />
     <Content Include="Assets\appbar-search.png" />
