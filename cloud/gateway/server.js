@@ -27,6 +27,11 @@ const KEY = process.env.SCHAT_CLOUD_KEY || ''
 // 迁移口令：auth_migrate 会建用户、会往 users.pass_hash 里写值，绝不能裸奔在公网。
 // 老站（PHP）调它时带这个头；APK 永远拿不到，也不需要。
 const MIGRATE_KEY = process.env.SCHAT_MIGRATE_KEY || ''
+// 发版口令：admin_release 能覆盖 public/dl/SChat.appx 与 public/SChat-UWP.json，
+// 等于能决定所有 UWP 用户装到什么包，同样不能裸奔。只给网页发版工具
+// （tools/release-console/index.html）用；没配这个变量时接口整体关闭。
+const ADMIN_KEY = process.env.SCHAT_ADMIN_KEY || ''
+const ADMIN_MAX_BYTES = 32 * 1024 * 1024
 
 const GITHUB_REPO = process.env.SCHAT_GH_REPO || 'asdfasdfasdfasdfasdf111/SChat'
 const GITHUB_TOKEN = process.env.SCHAT_GH_TOKEN || ''
@@ -1071,6 +1076,119 @@ async function handleApk(req, res) {
 
 // ---------------------------------------------------------------- 其它路由
 
+/**
+ * admin_release：网页发版工具的上传口（tools/release-console/index.html）。
+ *
+ * 用途：不经过任何部署工具，直接把新的 appx 写到线上，覆盖后立即生效
+ * （readUwp 按文件的 size+mtime 判断是否重读，handleAppx 每次请求都重新 stat，
+ * 所以不需要重启）。请求体是安装包原始字节，其余参数放 query。
+ *
+ *   GET  kind=status                         当前线上版本 + 目录是否可写
+ *   POST kind=appx&code=&name=&notes=&size=&sha256=
+ *
+ * 口令走 X-Schat-Admin-Key 请求头，不放 query —— query 会进各级访问日志。
+ */
+async function handleAdminRelease(req, res, url) {
+  if (!ADMIN_KEY) return json(res, 503, { error: '发版接口未启用（缺少 SCHAT_ADMIN_KEY）' })
+
+  const given = String(req.headers['x-schat-admin-key'] || '')
+  // 先各自算 sha256 再定长比较：口令长度不外泄
+  const keyOk =
+    given.length > 0 &&
+    crypto.timingSafeEqual(
+      crypto.createHash('sha256').update(given, 'utf8').digest(),
+      crypto.createHash('sha256').update(ADMIN_KEY, 'utf8').digest(),
+    )
+  if (!keyOk) {
+    // 没通过也要把请求体读掉，否则对方看到的是连接被重置而不是 403
+    req.resume()
+    return json(res, 403, { error: '发版口令不对' })
+  }
+
+  const q = url.searchParams
+  const kind = String(q.get('kind') || 'status')
+
+  if (kind === 'status') {
+    let writable = true
+    try {
+      fs.accessSync(path.dirname(LOCAL_APPX), fs.constants.W_OK)
+      fs.accessSync(path.dirname(UWP_META), fs.constants.W_OK)
+    } catch { writable = false }
+    const u = readUwp()
+    return json(res, 200, {
+      ok: true,
+      code: u ? u.code : 0,
+      name: u ? u.name : '',
+      notes: u ? (u.notes || '') : '',
+      size: u ? u.size : 0,
+      sha256: u ? u.sha256 : '',
+      writable,
+      maxBytes: ADMIN_MAX_BYTES,
+    })
+  }
+
+  if (kind !== 'appx') return json(res, 400, { error: '未知的 kind' })
+  if (req.method !== 'POST') return json(res, 405, { error: '只接受 POST' })
+
+  try {
+    const code = Number(q.get('code'))
+    if (!Number.isInteger(code) || code <= 0 || code > 9999999) {
+      req.resume()
+      return json(res, 400, { error: '版本号 code 不对' })
+    }
+    const name = String(q.get('name') || '').trim().slice(0, 80)
+    if (!name) {
+      req.resume()
+      return json(res, 400, { error: '缺少版本名 name' })
+    }
+    const notes = String(q.get('notes') || '').slice(0, 2000)
+
+    let buf
+    try {
+      buf = await readBuffer(req, ADMIN_MAX_BYTES)
+    } catch {
+      return json(res, 413, { error: '安装包超过 32MB，或上传中途断开' })
+    }
+    // appx 就是 zip，必须以 PK 开头
+    if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
+      return json(res, 400, { error: '这不是 appx（缺少 PK 文件头）' })
+    }
+    // 工具端算好的 size/sha256 必须与实际收到的一致，防止代理截断或传输出错
+    const wantSize = Number(q.get('size') || 0)
+    if (wantSize && wantSize !== buf.length) {
+      return json(res, 400, { error: '文件大小与工具端不一致（' + buf.length + ' / ' + wantSize + '），上传可能被截断' })
+    }
+    const sha = crypto.createHash('sha256').update(buf).digest('hex')
+    const wantSha = String(q.get('sha256') || '').trim().toLowerCase()
+    if (wantSha && wantSha !== sha) {
+      return json(res, 400, { error: 'sha256 与工具端不一致，文件在传输中损坏' })
+    }
+
+    // 先写临时文件再 rename：任何时刻线上的 SChat.appx 都是完整的包
+    const tmp = LOCAL_APPX + '.uploading'
+    fs.writeFileSync(tmp, buf)
+    fs.renameSync(tmp, LOCAL_APPX)
+
+    // 只改 code/name/notes，JSON 里若有别的字段原样保留
+    let meta = {}
+    try { meta = JSON.parse(fs.readFileSync(UWP_META, 'utf8')) || {} } catch { /* 原来没有就新建 */ }
+    meta.code = code
+    meta.name = name
+    meta.notes = notes
+    const tmpJson = UWP_META + '.uploading'
+    fs.writeFileSync(tmpJson, JSON.stringify(meta, null, 2) + '\n')
+    fs.renameSync(tmpJson, UWP_META)
+    // 缓存按 appx 的 size+mtime 命中；mtime 精度有限，强制下一次读版本时重读
+    uwpCache.stamp = ''
+
+    console.log('[schat] admin_release: appx code=' + code + ' size=' + buf.length + ' sha256=' + sha.slice(0, 12))
+    return json(res, 200, { ok: true, code, name, size: buf.length, sha256: sha })
+  } catch (e) {
+    console.error('[schat] admin_release 失败:', e && e.message)
+    return json(res, 500, { error: '写入失败', detail: String((e && e.message) || e).slice(0, 200) })
+  }
+}
+
 async function handleApi(req, res, url) {
   if (req.headers['x-schat-hop']) {
     return json(res, 200, {
@@ -1081,6 +1199,8 @@ async function handleApi(req, res, url) {
 
   // 两种写法都认：/api?action=boot 与 /api/boot
   const seg = url.pathname.replace(/^\/api\/?/, '').replace(/\/$/, '')
+  // 发版上传的请求体是安装包二进制，不能走下面按文本读、上限 256KB 的 readBody，必须在它之前分流
+  if ((url.searchParams.get('action') || seg || '').trim() === 'admin_release') return handleAdminRelease(req, res, url)
   const body = req.method === 'POST' ? await readBody(req) : {}
   const action = (url.searchParams.get('action') || seg || '').trim()
 

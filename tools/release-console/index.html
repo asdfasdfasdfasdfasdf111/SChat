@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SChat 发版控制台</title>
+<style>
+  :root { --line:#e3e6ea; --txt:#1f2329; --dim:#6b7280; --bg:#f6f7f9; --ok:#0f8a4b; --bad:#c0392b; --acc:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:20px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:18px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px 16px; }
+  .row > label { flex:1 1 220px; display:flex; flex-direction:column; font-size:13px; color:var(--dim); }
+  input[type=text], input[type=password], input[type=number], textarea {
+    margin-top:4px; padding:8px 10px; font:inherit; color:var(--txt); border:1px solid var(--line); border-radius:6px; background:#fff; width:100%; }
+  textarea { min-height:96px; resize:vertical; }
+  input:focus, textarea:focus { outline:2px solid #bfd3ff; border-color:var(--acc); }
+  table { border-collapse:collapse; font-size:13px; width:100%; }
+  td { padding:3px 12px 3px 0; vertical-align:top; }
+  td:first-child { color:var(--dim); white-space:nowrap; }
+  td.mono { font:13px/1.5 ui-monospace, Menlo, monospace; word-break:break-all; }
+  button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.danger { color:#fff; background:var(--bad); border-color:var(--bad); }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  .actions { display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap; }
+  .hint { color:var(--dim); font-size:13px; margin-top:8px; }
+  .msg { margin-top:12px; padding:10px 12px; border-radius:6px; font-size:13px; white-space:pre-wrap; word-break:break-all; display:none; }
+  .msg.show { display:block; }
+  .msg.ok { background:#e9f7ef; color:var(--ok); }
+  .msg.bad { background:#fdeeec; color:var(--bad); }
+  .msg.info { background:#eef4ff; color:#1d4ed8; }
+  progress { width:100%; height:10px; display:none; margin-top:12px; }
+  progress.show { display:block; }
+  .check { display:flex; gap:6px; align-items:center; font-size:13px; color:var(--dim); margin-top:8px; }
+  .check input { width:auto; margin:0; }
+  ol { padding-left:20px; margin:8px 0 0; font-size:13px; color:var(--dim); }
+  code { font:13px ui-monospace, Menlo, monospace; background:#eef0f3; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SChat 发版控制台</h1>
+  <div class="sub">直接把 UWP 安装包交给线上网关，覆盖后立即生效，不需要重启，也不需要部署工具。</div>
+
+  <section>
+    <h2>1. 连接</h2>
+    <div class="row">
+      <label>网关地址<input type="text" id="base" value="https://schat.app.workbuddy.host"></label>
+      <label>分享口令<input type="text" id="sharecode" value="XCKN4N4XCB"></label>
+      <label>发版口令<input type="password" id="adminKey" placeholder="SCHAT_ADMIN_KEY 的值" autocomplete="off"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="remember" checked>在这台电脑的浏览器里记住发版口令</label>
+    <div class="actions"><button id="btnStatus">读取线上当前版本</button></div>
+    <div class="msg" id="statusMsg"></div>
+  </section>
+
+  <section>
+    <h2>2. 线上当前版本（UWP）</h2>
+    <table id="statusTable"><tr><td>状态</td><td>尚未读取</td></tr></table>
+  </section>
+
+  <section>
+    <h2>3. 上传新版</h2>
+    <div class="row">
+      <label style="flex-basis:100%">安装包（.appx）<input type="file" id="file" accept=".appx"></label>
+      <label>版本号 code<input type="text" id="code" inputmode="numeric" placeholder="例如 90609"></label>
+      <label>版本名<input type="text" id="name" placeholder="例如 UWP 9.6.9"></label>
+      <label style="flex-basis:100%">更新内容（显示在用户的更新弹窗里）<textarea id="notes" placeholder="9.6.9 更新内容&#10;· ..."></textarea></label>
+    </div>
+    <table id="fileTable" style="margin-top:12px"></table>
+    <progress id="progress" max="100" value="0"></progress>
+    <div class="actions">
+      <button class="danger" id="btnUpload" disabled>上传并发布</button>
+      <span class="hint" id="uploadHint">先选择安装包</span>
+      <a id="jsonLink" class="hint" style="display:none" download="SChat-UWP.json" href="#">下载 SChat-UWP.json（放回仓库 public/）</a>
+    </div>
+    <div class="msg" id="uploadMsg"></div>
+  </section>
+
+  <section>
+    <h2>使用说明</h2>
+    <ol>
+      <li>选好安装包、填好版本号与更新内容，点「上传并发布」。工具会先校验文件大小和 sha256，再交给网关；网关落盘后再校验一次，任何一步不一致都不会改动线上文件。</li>
+      <li>发布成功的标志：本页重新读取线上版本后，版本号、大小、sha256 与你上传的文件一致。</li>
+      <li>发完请点「下载 SChat-UWP.json」，连同同一份 appx 放回仓库的 <code>cloud/gateway/public/dl/</code> 和 <code>cloud/gateway/public/</code>。否则下次部署 server.js 时，仓库里的旧包会把线上覆盖回旧版本。</li>
+      <li>这个工具只能发安装包。<code>server.js</code> 有改动时仍需要走部署。</li>
+    </ol>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict'
+  var $ = function (id) { return document.getElementById(id) }
+  var LS = { base: 'schat-release.base', share: 'schat-release.sharecode', key: 'schat-release.adminKey' }
+  var live = null      // 最近一次读到的线上版本
+  var picked = null    // { file, size, sha256 }
+  var busy = false
+
+  // ---- 本机记住的设置
+  function loadSaved() {
+    ['base', 'sharecode'].forEach(function (k) { try { if (localStorage.getItem(LS[k])) $(k).value = localStorage.getItem(LS[k]) } catch (e) {} })
+    try { if (localStorage.getItem(LS.key)) $('adminKey').value = localStorage.getItem(LS.key) } catch (e) {}
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(LS.base, $('base').value.trim())
+      localStorage.setItem(LS.share, $('sharecode').value.trim())
+      if ($('remember').checked) localStorage.setItem(LS.key, $('adminKey').value)
+      else localStorage.removeItem(LS.key)
+    } catch (e) { /* 浏览器不允许本地存储时，只是不记住，不影响使用 */ }
+  }
+  $('remember').addEventListener('change', saveSettings)
+
+  function cfg() {
+    var base = $('base').value.trim().replace(/\/+$/, '')
+    var sharecode = $('sharecode').value.trim()
+    var key = $('adminKey').value.trim()
+    if (!/^https?:\/\//.test(base)) throw new Error('网关地址要以 http:// 或 https:// 开头')
+    if (!sharecode) throw new Error('请填写分享口令')
+    if (!key) throw new Error('请填写发版口令')
+    return { base: base, sharecode: sharecode, key: key }
+  }
+
+  function show(id, kind, text) {
+    var el = $(id)
+    el.className = 'msg show ' + kind
+    el.textContent = text
+  }
+  function rows(pairs) {
+    return pairs.map(function (p) {
+      return '<tr><td>' + p[0] + '</td><td class="' + (p[2] || '') + '">' + p[1] + '</td></tr>'
+    }).join('')
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] }) }
+  function short(s) { return s ? s.slice(0, 16) + '…' : '—' }
+
+  // ---- 统一的请求入口：带口令、处理网关 JSON 与平台返回的纯文本
+  function request(c, query, body, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var q = new URLSearchParams(query)
+      q.set('sharecode', c.sharecode)
+      var xhr = new XMLHttpRequest()
+      xhr.open(body ? 'POST' : 'GET', c.base + '/api?' + q.toString())
+      xhr.setRequestHeader('X-Schat-Admin-Key', c.key)
+      if (body) xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+      xhr.timeout = body ? 180000 : 20000
+      if (onProgress && xhr.upload) xhr.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(Math.round(e.loaded / e.total * 100)) }
+      xhr.onload = function () {
+        var text = xhr.responseText || ''
+        var data
+        try { data = JSON.parse(text) } catch (e) { data = null }
+        if (xhr.status === 403) return reject(new Error(data && data.error ? data.error + '' : '请求被拒绝（403）。常见原因：发版口令不对，或分享口令失效。' + (data ? '' : '\n' + text.slice(0, 200))))
+        if (!data) return reject(new Error('网关返回了无法识别的内容（HTTP ' + xhr.status + '）：\n' + text.slice(0, 300)))
+        if (xhr.status !== 200 || data.error) return reject(new Error((data.error || '请求失败') + (data.detail ? '：' + data.detail : '') + '（HTTP ' + xhr.status + '）'))
+        resolve(data)
+      }
+      xhr.onerror = function () { reject(new Error('网络错误：请求没有到达网关，或网关拒绝了这次连接。')) }
+      xhr.ontimeout = function () { reject(new Error('请求超时。')) }
+      xhr.send(body || null)
+    })
+  }
+
+  // ---- 线上状态
+  function renderStatus(u, note) {
+    var t = $('statusTable')
+    if (!u) { t.innerHTML = rows([['状态', esc(note || '未读取')]]); return }
+    t.innerHTML = rows([
+      ['版本号 code', String(u.code)],
+      ['版本名', esc(u.name || '—')],
+      ['安装包大小', String(u.size) + ' 字节'],
+      ['sha256', '<span class="mono">' + esc(u.sha256 || '—') + '</span>', 'mono'],
+      ['更新内容', esc(u.notes || '（空）').replace(/\n/g, '<br>')],
+      ['网关可写', u.writable ? '是' : '<b style="color:#c0392b">否</b>（线上目录不可写，上传会失败）'],
+    ])
+  }
+  function loadStatus() {
+    var c
+    try { c = cfg(); saveSettings() } catch (e) { show('statusMsg', 'bad', e.message); live = null; renderStatus(null, '未连接'); return Promise.resolve() }
+    $('btnStatus').disabled = true
+    show('statusMsg', 'info', '读取中…')
+    return request(c, { action: 'admin_release', kind: 'status' }).then(function (u) {
+      live = u
+      renderStatus(u)
+      show('statusMsg', 'ok', '已读取线上当前版本。')
+    }, function (e) {
+      live = null
+      renderStatus(null, '读取失败')
+      show('statusMsg', 'bad', '读取失败：' + e.message)
+      throw e
+    }).then(noop, noop).then(function () { $('btnStatus').disabled = false })
+  }
+  function noop() {}
+
+  // ---- 选择文件：算大小与 sha256，尽量从文件名带出版本号
+  function nameToCode(filename) {
+    var m = /SChat(\d{4,7})\.appx$/i.exec(filename)
+    return m ? m[1] : ''
+  }
+  function codeToName(code) {
+    if (!/^\d{5}$/.test(code)) return ''
+    return 'UWP ' + code.charAt(0) + '.' + Number(code.substr(1, 2)) + '.' + Number(code.substr(3))
+  }
+  function renderFile() {
+    var t = $('fileTable')
+    if (!picked) { t.innerHTML = ''; return }
+    t.innerHTML = rows([
+      ['文件名', esc(picked.file.name)],
+      ['大小', picked.size + ' 字节'],
+      ['sha256', picked.sha256 ? '<span class="mono">' + picked.sha256 + '</span>' : '（当前浏览器无法计算，将只由网关校验）', 'mono'],
+    ])
+  }
+  function refreshUploadState() {
+    var ok = picked && picked.sha256 !== null && /^\d{4,7}$/.test($('code').value.trim()) && $('name').value.trim() && !busy
+    $('btnUpload').disabled = !ok
+    $('uploadHint').textContent = busy ? '正在上传…' : ok ? '可以发布' : '还需要：' + [!picked && '选择安装包', picked && picked.sha256 === null && '换一个能计算 sha256 的浏览器（如 Chrome）', !/^\d{4,7}$/.test($('code').value.trim()) && '填写 4–7 位数字的版本号', !$('name').value.trim() && '填写版本名'].filter(Boolean).join('、')
+  }
+  $('file').addEventListener('change', function () {
+    var f = $('file').files && $('file').files[0]
+    picked = null
+    renderFile()
+    if (!f) { refreshUploadState(); return }
+    var code = nameToCode(f.name)
+    if (code) { $('code').value = code; $('name').value = codeToName(code) }
+    refreshUploadState()
+    if (!window.crypto || !window.crypto.subtle) {
+      picked = { file: f, size: f.size, sha256: null }
+      renderFile(); refreshUploadState(); return
+    }
+    f.arrayBuffer().then(function (buf) {
+      return window.crypto.subtle.digest('SHA-256', buf)
+    }).then(function (dig) {
+      var hex = []
+      new Uint8Array(dig).forEach(function (b) { hex.push((b < 16 ? '0' : '') + b.toString(16)) })
+      if ($('file').files[0] !== f) return   // 用户在计算期间又换了一个文件
+      picked = { file: f, size: f.size, sha256: hex.join('') }
+      renderFile(); refreshUploadState()
+    }, function () {
+      picked = { file: f, size: f.size, sha256: null }
+      renderFile(); refreshUploadState()
+    })
+  })
+  ;['code', 'name'].forEach(function (id) { $(id).addEventListener('input', refreshUploadState) })
+
+  // ---- 上传
+  function resetAfter(last) {
+    $('file').value = ''
+    picked = null
+    renderFile()
+    $('jsonLink').style.display = ''
+    $('jsonLink').href = URL.createObjectURL(new Blob([JSON.stringify({ code: last.code, name: last.name, notes: last.notes }, null, 2) + '\n'], { type: 'application/json' }))
+    refreshUploadState()
+  }
+  $('btnUpload').addEventListener('click', function () {
+    if (busy || !picked) return
+    var c, code, name, notes
+    try { c = cfg(); saveSettings() } catch (e) { show('uploadMsg', 'bad', e.message); return }
+    code = $('code').value.trim(); name = $('name').value.trim(); notes = $('notes').value
+    if (live && Number(code) <= Number(live.code)) {
+      if (!confirm('线上的版本号是 ' + live.code + '，你要发布的 ' + code + ' 不比它大。\n用户端只有在版本号变大时才会收到更新提示。仍要继续吗？')) return
+    } else if (!confirm('发布到线上：\n版本号 ' + code + '\n版本名 ' + name + '\n大小 ' + picked.size + ' 字节\nsha256 ' + short(picked.sha256) + '\n\n确认后所有用户都会收到更新提示。')) return
+    busy = true
+    refreshUploadState()
+    $('progress').className = 'show'; $('progress').value = 0
+    show('uploadMsg', 'info', '正在上传 ' + (picked.size / 1048576).toFixed(2) + ' MB …')
+    var payload = { file: picked.file, size: picked.size, sha256: picked.sha256 }
+    request(c, { action: 'admin_release', kind: 'appx', code: code, name: name, notes: notes, size: String(payload.size), sha256: payload.sha256 }, payload.file, function (p) { $('progress').value = p })
+      .then(function (r) {
+        var same = r.code === Number(code) && r.size === payload.size && r.sha256 === payload.sha256
+        show('uploadMsg', same ? 'ok' : 'bad',
+          '网关已接收并写入：版本号 ' + r.code + '，' + r.size + ' 字节，sha256 ' + short(r.sha256) + (same ? '（与本地文件一致）' : '（注意：与本地文件不一致）') + '\n正在重新读取线上版本以确认…')
+        return loadStatus().then(function () {
+          if (!live) { throw { afterWrite: true } }
+          var okLive = live.code === Number(code) && live.size === payload.size && live.sha256 === payload.sha256
+          show('uploadMsg', okLive ? 'ok' : 'bad',
+            (okLive ? '发布成功。' : '发布后线上版本与上传的不一致，请检查：') + '线上现在报告 版本号 ' + live.code + '，' + live.size + ' 字节，sha256 ' + short(live.sha256))
+          resetAfter({ code: Number(code), name: name, notes: notes })
+        })
+      }, function (e) {
+        if (e && e.afterWrite) {
+          // 走到这里说明网关已经回复"已写入"，只是之后的确认读取失败了，不能说成"没有发布"
+          show('uploadMsg', 'info', '网关已回复写入成功，但随后读取线上版本失败（' + (live === null ? '见上方连接区的错误' : '未知原因') + '）。\n请点「读取线上当前版本」确认后再下结论。')
+          resetAfter({ code: Number(code), name: name, notes: notes })
+        } else {
+          show('uploadMsg', 'bad', '没有发布：' + e.message + '\n线上文件未被改动。')
+          loadStatus()
+        }
+      })
+      .then(function () {
+        busy = false
+        $('progress').className = ''
+        refreshUploadState()
+      })
+  })
+
+  $('btnStatus').addEventListener('click', loadStatus)
+
+  loadSaved()
+  loadStatus()
+  refreshUploadState()
+})()
+</script>
+</body>
+</html>
