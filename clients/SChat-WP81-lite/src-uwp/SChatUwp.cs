@@ -8857,7 +8857,10 @@ public class ChatPage : Page
 		stxt.Visibility = Visibility.Collapsed;
 		sbp.Children.Add((UIElement)(object)sarrow);
 		sbp.Children.Add((UIElement)(object)stxt);
-		sbb.Child = (UIElement)(object)sbp;
+		// 【同一个元素只能有一个父级】sbp 只能塞进 Button.Content，
+		// 不能先塞 sbb.Child 再塞 sbbt.Content —— 二次挂载会在
+		// ContentControl.put_Content 抛 "Value does not fall within the expected range"，
+		// 且崩在 ChatPage 构造函数里 = 点任何会话都进不去（9.9.5 真机堆栈）。
 		Button sbbt = new Button();
 		sbbt.Content = (UIElement)(object)sbp;
 		sbbt.MinWidth = 36.0;

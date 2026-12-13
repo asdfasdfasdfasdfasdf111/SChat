@@ -24730,3 +24730,356 @@
 [22:12:26] RESP-LEN 35
 [22:12:26] RESP {"messages": [], "recalled": [114]}
 [22:12:26] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=420&sharecode=XCKN4N4XCB token=64
+[00:32:40] 诊断日志已开启
+[00:32:40] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=420&sharecode=XCKN4N4XCB token=64
+[00:32:42] 诊断日志已开启
+[00:32:42] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=420&sharecode=XCKN4N4XCB token=64
+[00:32:42] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[00:32:42] RESP-HEAD 200
+[00:32:42] RESP-LEN 650
+[00:32:42] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[00:32:42] RESP-HEAD 200
+[00:32:42] RESP-LEN 35
+[00:32:42] RESP {"messages": [], "recalled": [114]}
+[00:32:42] HTTP GET https://schat.app.workbuddy.host/touch.php?action=boot&since=0&sharecode=XCKN4N4XCB token=64
+[00:32:42] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[00:32:42] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[00:32:42] RESP-HEAD 200
+[00:32:43]  200
+[00:32:43] RESP-LEN 650
+[00:32:43] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[00:32:43] RESP-HEAD 200
+[00:32:43] RESP-LEN 35
+[00:32:43] RESP {"messages": [], "recalled": [114]}
+[00:32:43] HTTP GET https://schat.app.workbuddy.host/touch.php?action=boot&since=0&sharecode=XCKN4N4XCB token=64
+[00:32:43] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[00:32:43] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[00:32:43] RESP-HEAD 200
+[00:32:43] RESP-LEN 5619
+[00:32:43] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 21:31:59","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"quote test 3","peer_name
+[00:32:43] ReloadChats: err= chats=11 friends=2 final=5
+[00:32:43] ReloadChats: 内容未变，跳过重绘
+[00:32:43] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[00:32:43] RESP-HEAD 200
+[00:32:43] RESP-LEN 81162
+[00:32:43] RESP {"me":{"id":20,"username":"swim111"},"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 21:31:59","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","
+[00:32:43] RESP-HEAD 200
+[00:32:43] RESP-LEN 14
+[00:32:43] RESP {"remarks":{}}
+[00:32:43] CHATTAP conv=44 peer=25 title=OneLandingB747
+[00:32:43] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:43]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:43]    at SChat.ChatPage..ctor()
+[00:32:43]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:43]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:43]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:43]    at SChat.ChatPage..ctor()
+[00:32:43]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:43]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:43] RESP-HEAD 200
+[00:32:43] RESP-LEN 130
+[00:32:43] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"},{"id":25,"avatar":"","remark":"","username":"OneLandingB747"}]}
+[00:32:43] ReloadChats: err= chats=11 friends=2 final=5
+[00:32:43] ReloadChats: 内容未变，跳过重绘
+[00:32:43] CHATTAP conv=44 peer=25 title=OneLandingB747
+[00:32:43] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:43]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:43]    at SChat.ChatPage..ctor()
+[00:32:43]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:43]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:43]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:43]    at SChat.ChatPage..ctor()
+[00:32:43]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:43]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:43] CHATTAP conv=44 peer=25 title=OneLandingB747
+[00:32:43] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:43]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:43]    at SChat.ChatPage..ctor()
+[00:32:43]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:43]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:43]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:43]    at SChat.ChatPage..ctor()
+[00:32:43]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:43]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:43] CHATTAP conv=37 peer=1 title=SChat反馈群
+[00:32:44] Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:44] CHATTAP conv=44 peer=25 title=OneLandingB747
+[00:32:44] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:44] CHATTAP conv=37 peer=1 title=SChat反馈群
+[00:32:44] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:44] CHATTAP conv=37 peer=1 title=SChat反馈群
+[00:32:44] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:44] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:44] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:44] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:32:44] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:44]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:44]    at SChat.ChatPage..ctor()
+[00:32:44]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:44]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:44] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:46] Row>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:46] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:46] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:46] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:32:46] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:46] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:46] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:46] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:46] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:46] CHATTAP conv=37 peer=1 title=SChat反馈群
+[00:32:46] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:46]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:46]    at SChat.ChatPage..ctor()
+[00:32:46]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:46]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:46] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:48] ect ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:48] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:48] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:48] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:48] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:48] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:48] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:48] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:32:48] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:48] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:32:48] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:32:48]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:32:48]    at SChat.ChatPage..ctor()
+[00:32:48]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:32:48]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:32:48] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:33:00]  does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:00] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:33:00] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:00] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:33:00] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:00] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:33:00] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:00] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:33:00] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:00] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:33:00] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:00]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:00]    at SChat.ChatPage..ctor()
+[00:33:00]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:00]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=420&sharecode=XCKN4N4XCB token=64
+[00:33:21] <>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:21] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:33:21] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:21] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:33:21] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:21] CHATTAP conv=13 peer=21 title=H+官方群聊
+[00:33:21] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:21] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:33:21] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:21] CHATTAP conv=10 peer=23 title=live-group-testrr,,
+[00:33:21] !! UNHANDLED System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te) | System.ArgumentException: Value does not fall within the expected range.
+[00:33:21]    at Windows.UI.Xaml.Controls.ContentControl.put_Content(Object value)
+[00:33:21]    at SChat.ChatPage..ctor()
+[00:33:21]    at SChat.ChatListPage.<>c__DisplayClass25_0.<ChatRowUi>b__0()
+[00:33:21]    at SChat.Ui.<>c__DisplayClass21_0.<HoldRow>b__1(Object ts, TappedRoutedEventArgs te)
+[00:33:21] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=420&sharecode=XCKN4N4XCB token=64
+[00:33:21] RESP-HEAD 200
+[00:33:21] RESP-LEN 35
+[00:33:21] RESP {"messages": [], "recalled": [114]}
+[00:33:21] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=420&sharecode=XCKN4N4XCB token=64
