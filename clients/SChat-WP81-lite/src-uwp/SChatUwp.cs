@@ -8790,7 +8790,10 @@ public class ChatPage : Page
 		};
 		((FrameworkElement)this).Unloaded += (RoutedEventHandler)delegate
 		{
-			chatPage._timer.Stop();
+			try { chatPage._timer.Stop(); } catch { }
+			try { if (chatPage._sendPollTimer != null) { chatPage._sendPollTimer.Stop(); } } catch { }
+			// 释放闸门：页面销毁时若还有在飞的请求，不清零会导致新页面永远发不出 sync
+			ChatPage._syncInFlight = false;
 			Notify.OpenConv = 0;
 		};
 	}
@@ -8837,12 +8840,22 @@ public class ChatPage : Page
 		});
 	}
 
+	/// 全局在飞标记：日志实测同一秒内并发发出 10 个 sync（每个 84KB），
+	/// 服务端被打满 → 响应变慢 → 用户看到"进页面要加载很久"。
+	/// 加闸门：同一时刻只允许一个 sync，其余直接跳过。
+	private static bool _syncInFlight;
+
 	private void Poll()
 	{
 		if (_convId <= 0)
 		{
 			return;
 		}
+		if (_syncInFlight)
+		{
+			return;
+		}
+		_syncInFlight = true;
 		// 接口说明（实测，2026-12-12）：
 		//   网关只有 sync / poll 两个拉消息的 action，**没有 messages**。
 		//   sync 是全局同步，不接受 conv 参数；poll 的 conv 参数服务端直接忽略，
@@ -9134,10 +9147,12 @@ public class ChatPage : Page
 		}
 		Api.Action("sync&since=0", delegate(string body)
 		{
+			_syncInFlight = false;
 			Cache.Put("sync", body);
 			handleSync(body);
 		}, delegate(string err)
 		{
+			_syncInFlight = false;
 			UwpCompat.UiPost(delegate
 			{
 				_status.Text = "同步失败：" + err;
@@ -9440,21 +9455,29 @@ public class ChatPage : Page
 
 	/// 发送后延迟轮询：等后端把消息落库，最多重试 6 次（约 6 秒）。
 	/// 立刻 Poll 常常拿不到（写入有延迟），气泡就挂着不动，用户以为没发出去。
+	/// 发送后重试轮询。用**一个**共享定时器，避免每发一条就多一个轮询器。
+	private Windows.UI.Xaml.DispatcherTimer _sendPollTimer;
+	private int _sendPollLeft;
+
 	private void PollAfterSend(int attempt)
 	{
-		Windows.UI.Xaml.DispatcherTimer t = new Windows.UI.Xaml.DispatcherTimer();
-		t.Interval = TimeSpan.FromMilliseconds(attempt == 0 ? 700.0 : 1000.0);
-		t.Tick += delegate
+		_sendPollLeft = 6 - attempt;
+		if (_sendPollTimer == null)
 		{
-			try { t.Stop(); } catch { }
-			Poll();
-			// 还有待发气泡说明后端仍没返回这条，继续重试
-			if (_pendingText.Count > 0 && attempt < 5)
+			_sendPollTimer = new Windows.UI.Xaml.DispatcherTimer();
+			_sendPollTimer.Interval = TimeSpan.FromMilliseconds(800.0);
+			_sendPollTimer.Tick += delegate
 			{
-				PollAfterSend(attempt + 1);
-			}
-		};
-		t.Start();
+				if (_sendPollLeft <= 0)
+				{
+					try { _sendPollTimer.Stop(); } catch { }
+					return;
+				}
+				_sendPollLeft--;
+				Poll();
+			};
+		}
+		try { _sendPollTimer.Start(); } catch { }
 	}
 
 	/// 撤掉"服务端已确认"的本地气泡（真消息已经画上去了）
