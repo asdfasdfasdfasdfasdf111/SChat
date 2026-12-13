@@ -6704,50 +6704,127 @@ public class ChatListPage : Page
 					}
 				}
 				catch { }
+				// 先全部收下，过滤留到拿到好友列表之后再做。
+				// 【曾经的坑】原来在这里就用 okIds 过滤，但 okIds 来自 Cache.Get("friends")，
+				// 刚启动时那份缓存是空的 → 所有单聊会话被误删，用户看到的就是
+				// 「好友一个都不在列表里」。
 				HashSet<int> havePeer = new HashSet<int>();
+				List<ChatItem> rawChats = new List<ChatItem>();
 				foreach (object item in Json.Arr(d, "chats"))
 				{
 					if (item is Dictionary<string, object> d2)
 					{
 						ChatItem ci = ChatItem.FromJson(d2);
-						// 群聊放行；单聊只放行 peer 是好友的（peer=0 的特殊会话也放行）
+						rawChats.Add(ci);
+						if (ci.kind != "group" && ci.peer_id > 0) { havePeer.Add(ci.peer_id); }
+					}
+				}
+				list = rawChats;
+				// 【好友必须在列表里】之前只显示「已有会话」，好友没聊过就永远不出现。
+				// 注意：不能依赖 Cache.Get("friends") —— 那份缓存只有访问过「联系人」页
+				// 才会被写入，刚启动时是空的，合并逻辑等于空转（上一版就栽在这）。
+				// 所以这里主动拉一次 friends 再合并。
+				List<ChatItem> baseList = list;
+				HashSet<int> baseHave = havePeer;
+				Action<string> mergeFriends = delegate(string fj2)
+				{
+					List<ChatItem> final = new List<ChatItem>();
+					HashSet<int> friendIds = new HashSet<int>();
+					try
+					{
+						if (!string.IsNullOrEmpty(fj2))
+						{
+							Dictionary<string, object> fd2 = Json.ParseObject(fj2);
+							foreach (object it in Json.Arr(fd2, "friends"))
+							{
+								if (it is Dictionary<string, object> f3)
+								{
+									int fid = ChatItem.PickInt(f3, "user_id", "id", "friend_id");
+									if (fid > 0) { friendIds.Add(fid); }
+								}
+							}
+						}
+					}
+					catch (Exception exF)
+					{
+						Api.Err("解析好友失败: " + exF.Message);
+					}
+
+					// ① 过滤：群聊一律保留；单聊只在「peer 是好友」或「peer 未知(0)」时保留。
+					//    好友列表拿不到（friendIds 为空）时**不过滤**，宁可多显示也不能全空。
+					bool canFilter = friendIds.Count > 0;
+					HashSet<int> keptPeer = new HashSet<int>();
+					foreach (ChatItem ci in baseList)
+					{
 						bool isGroup = (ci.kind == "group");
-						if (!isGroup && ci.peer_id > 0 && !okIds.Contains(ci.peer_id))
+						if (!isGroup && canFilter && ci.peer_id > 0 && !friendIds.Contains(ci.peer_id))
 						{
 							continue;
 						}
-						if (!isGroup && ci.peer_id > 0) { havePeer.Add(ci.peer_id); }
-						list.Add(ci);
+						if (!isGroup && ci.peer_id > 0) { keptPeer.Add(ci.peer_id); }
+						final.Add(ci);
 					}
-				}
-				// 【好友必须在列表里】之前只显示「已有会话」，好友没聊过就永远不出现，
-				// 必须去联系人→好友点一下才有 —— 用户报的就是这个。
-				// 这里给没有会话的好友合成一条：conv_id=0，点开时再调 start 建会话。
-				try
-				{
-					string fj2 = Cache.Get("friends");
-					if (!string.IsNullOrEmpty(fj2))
+
+					// ② 补齐：好友里还没有会话的，合成一条（conv_id=0，点开时调 start 建会话）
+					try
 					{
-						Dictionary<string, object> fd2 = Json.ParseObject(fj2);
-						foreach (object it in Json.Arr(fd2, "friends"))
+						if (!string.IsNullOrEmpty(fj2))
 						{
-							if (!(it is Dictionary<string, object> f3)) { continue; }
-							Friend fr = Friend.FromJson(f3);
-							if (fr.user_id <= 0 || havePeer.Contains(fr.user_id)) { continue; }
-							ChatItem ghost = new ChatItem();
-							ghost.conv_id = 0;
-							ghost.kind = "single";
-							ghost.peer_id = fr.user_id;
-							ghost.title = fr.DisplayName();
-							ghost.avatar = fr.avatar;
-							ghost.last_text = "";
-							ghost.last_kind = "text";
-							ghost.last_at = "";
-							list.Add(ghost);
+							Dictionary<string, object> fd3 = Json.ParseObject(fj2);
+							foreach (object it in Json.Arr(fd3, "friends"))
+							{
+								if (!(it is Dictionary<string, object> f4)) { continue; }
+								Friend fr = Friend.FromJson(f4);
+								if (fr.user_id <= 0 || keptPeer.Contains(fr.user_id)) { continue; }
+								ChatItem ghost = new ChatItem();
+								ghost.conv_id = 0;
+								ghost.kind = "single";
+								ghost.peer_id = fr.user_id;
+								ghost.title = fr.DisplayName();
+								ghost.avatar = fr.avatar;
+								ghost.last_text = "";
+								ghost.last_kind = "text";
+								ghost.last_at = "";
+								final.Add(ghost);
+							}
 						}
 					}
-				}
-				catch { }
+					catch (Exception exG)
+					{
+						Api.Err("补齐好友失败: " + exG.Message);
+					}
+
+					UwpCompat.UiPost(delegate
+					{
+						Api.Diag("ReloadChats: err=" + (err3 ?? "(null)") + " chats=" + baseList.Count +
+							" friends=" + friendIds.Count + " final=" + final.Count);
+						if (string.IsNullOrEmpty(err3) && final.Count > 0) { _chatsCache = final; }
+						RenderChats(final, err3);
+					});
+				};
+				// 缓存里有就先用（快），同时后台刷新一次
+				if (Cache.Has("friends")) { mergeFriends(Cache.Get("friends")); }
+				Api.Action("friends", delegate(string fbody)
+				{
+					Cache.Put("friends", fbody);
+					if (!Cache.Has("friends") || !string.IsNullOrEmpty(err3)) { mergeFriends(fbody); }
+					else if (!string.IsNullOrEmpty(fbody))
+					{
+						// 缓存版本可能少人：再渲染一次（幂等）
+						try
+						{
+							Dictionary<string, object> probe = Json.ParseObject(fbody);
+							int n = Json.Arr(probe, "friends").Count;
+							if (n > 0) { mergeFriends(fbody); }
+						}
+						catch { }
+					}
+				}, delegate
+				{
+					// friends 拉不到也要渲染，否则会话列表永远空白
+					mergeFriends(null);
+				});
+				return;
 			}
 			catch (Exception ex)
 			{
@@ -8407,13 +8484,13 @@ public class ChatPage : Page
 		((Panel)val13).Children.Add((UIElement)(object)val22);
 		((Panel)val12).Children.Add((UIElement)(object)val13);
 
-		// ---- 「+」底部选项面板（微信式：从输入栏下方展开，消息区自动让位）----
+		// ---- 「+」底部选项面板 ----
+		// WP 设计规范：圆形图标按钮 + 下方文字标签，四等分居中。
+		// 之前用 Border 圆角矩形、没有图标、也没均分 —— 完全不是 WP 的样子。
 		Border ppanel = new Border();
 		ppanel.Background = Theme.Card;
-		ppanel.Padding = new Thickness(12.0, 14.0, 12.0, 14.0);
+		ppanel.Padding = new Thickness(0.0, 18.0, 0.0, 18.0);
 		ppanel.Visibility = Visibility.Collapsed;
-		// 【不能用 WrapGrid】它只能当 ItemsControl 的 ItemsPanel，直接塞进 Border
-		// 会在渲染时崩溃（点 + 就闪退）。改用 Grid 固定 4 列。
 		Grid pg = new Grid();
 		for (int ci = 0; ci < 4; ci++)
 		{
@@ -8424,25 +8501,35 @@ public class ChatPage : Page
 		ppanel.Child = (UIElement)(object)pg;
 		_plusPanel = ppanel;
 		int _optCol = 0;
-		Action<string, Action> addOpt = delegate(string label, Action act)
+		Action<string, string, Action> addOpt = delegate(string glyph, string label, Action act)
 		{
+			// 每个选项：竖直居中，圆图标在上、文字在下
 			StackPanel cell = new StackPanel();
-			((FrameworkElement)cell).Width = 150.0;
-			((FrameworkElement)cell).Margin = new Thickness(0.0, 0.0, 0.0, 14.0);
-			Border ico = new Border();
-			((FrameworkElement)ico).Width = 66.0;
-			((FrameworkElement)ico).Height = 66.0;
-			ico.CornerRadius = new CornerRadius(12.0);
-			ico.Background = Theme.Bubble;
-			((FrameworkElement)ico).HorizontalAlignment = HorizontalAlignment.Center;
-			Border cell2 = ico;
-			((Panel)cell).Children.Add((UIElement)(object)cell2);
+			((FrameworkElement)cell).HorizontalAlignment = HorizontalAlignment.Center;
+			((FrameworkElement)cell).VerticalAlignment = VerticalAlignment.Center;
+			Border circle = new Border();
+			((FrameworkElement)circle).Width = 58.0;
+			((FrameworkElement)circle).Height = 58.0;
+			circle.CornerRadius = new CornerRadius(29.0);   // 正圆
+			circle.Background = Theme.Bubble;
+			((FrameworkElement)circle).HorizontalAlignment = HorizontalAlignment.Center;
+			TextBlock ico = new TextBlock();
+			ico.Text = glyph;
+			ico.FontFamily = new FontFamily("Segoe MDL2 Assets");
+			ico.FontSize = 26.0;
+			ico.Foreground = Theme.Text;
+			ico.HorizontalAlignment = HorizontalAlignment.Center;
+			ico.VerticalAlignment = VerticalAlignment.Center;
+			ico.TextAlignment = TextAlignment.Center;
+			circle.Child = (UIElement)(object)ico;
+			((Panel)cell).Children.Add((UIElement)(object)circle);
 			TextBlock tx = new TextBlock();
 			tx.Text = label;
-			tx.FontSize = 15.0;
-			tx.Foreground = Theme.Text;
-			((FrameworkElement)tx).HorizontalAlignment = HorizontalAlignment.Center;
-			((FrameworkElement)tx).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			tx.FontSize = 13.0;
+			tx.Foreground = Theme.Dim;
+			tx.HorizontalAlignment = HorizontalAlignment.Center;
+			tx.TextAlignment = TextAlignment.Center;
+			((FrameworkElement)tx).Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
 			((Panel)cell).Children.Add((UIElement)(object)tx);
 			((UIElement)cell).AddHandler(UIElement.PointerPressedEvent,
 				(PointerEventHandler)delegate
@@ -8454,13 +8541,13 @@ public class ChatPage : Page
 			((Panel)pg).Children.Add((UIElement)(object)cell);
 			_optCol++;
 		};
-		addOpt("照片", delegate { PickPhoto(); });
-		addOpt("文件", delegate { PickFile(); });
-		addOpt("视频通话", delegate
+		addOpt("\uE722", "照片", delegate { PickPhoto(); });                    // Photo
+		addOpt("\uE8A5", "文件", delegate { PickFile(); });                     // Document
+		addOpt("\uE714", "视频通话", delegate
 		{
 			UwpCompat.Alert("视频通话", "这个版本（WP8.1）没有视频通话。\nWebRTC 需要运行时支持，WP8.1 的 Silverlight 没有。\n同一个账号在安卓上可以视频通话。");
-		});
-		addOpt("语音消息", delegate { UwpCompat.Alert("语音消息", "这个版本还不支持录音，请用安卓端发送。"); });
+		});                                                                      // Video
+		addOpt("\uE720", "语音", delegate { UwpCompat.Alert("语音消息", "这个版本还不支持录音，请用安卓端发送。"); });  // Microphone
 		((Panel)val12).Children.Add((UIElement)(object)ppanel);
 
 		Grid.SetRow((FrameworkElement)(object)val12, 2);
