@@ -704,22 +704,34 @@ async function friendCheck(token) {
   try {
     const text = await callUpstream('boot', { token })
     const obj = JSON.parse(text)
+    const myId = Number((obj.me && obj.me.id) || 0)
     const set = new Set()
     for (const f of (obj.friends || [])) {
       const id = Number(f.user_id || f.id || f.friend_id || 0)
       if (id > 0) set.add(id)
     }
     const map = {}
+    const member = new Set()
     for (const c of (obj.chats || [])) {
       const cid = Number(c.id || c.conv_id || 0)
-      const pid = Number(c.peer_id || c.to_id || c.user_id || 0)
+      let pid = Number(c.peer_id || c.to_id || c.user_id || 0)
+      // peer 缺失时从 members[] 兜底取"不是我"的那个（direct 会话两人）
+      if (!pid && Array.isArray(c.members)) {
+        const other = c.members.find((x) => Number(x && x.id) !== myId)
+        if (other) pid = Number(other.id)
+      }
       if (cid > 0 && pid > 0) map[cid] = pid
+      // memberOf 只记**群聊**：direct 会话的"放行"必须走好友关系，
+      // 否则非好友只要曾经有过会话（历史遗留/被拉群被删）就能继续骚扰。
+      const kind = String(c.kind || '')
+      const memN = Array.isArray(c.members) ? c.members.length : 0
+      if (cid > 0 && (kind === 'group' || memN > 2)) member.add(cid)
     }
-    const rec = { at: Date.now(), ready: true, friendIds: set, peerOfConv: map }
+    const rec = { at: Date.now(), ready: true, friendIds: set, peerOfConv: map, memberOf: member }
     frCache.set(token, rec)
     return rec
   } catch {
-    const rec = { at: Date.now(), ready: false, friendIds: new Set(), peerOfConv: {} }
+    const rec = { at: Date.now(), ready: false, friendIds: new Set(), peerOfConv: {}, memberOf: new Set() }
     frCache.set(token, rec)
     return rec
   }
@@ -1189,8 +1201,9 @@ async function handleApi(req, res, url) {
         const who = await friendCheck(token)
         if (who && who.ready) {
           const peer = Number(peerRaw || who.peerOfConv[convId] || 0)
-          // peer 为 0 表示查不到对应关系（群聊/系统会话），放行，避免误伤
-          if (peer > 0 && !who.friendIds.has(peer)) {
+          // peer 为 0 表示查不到对应关系（群聊/系统会话），放行，避免误伤。
+          // 另：我是该会话成员（conv_mem 里有记录）也放行——群聊本来就不是好友关系。
+          if (peer > 0 && !who.friendIds.has(peer) && !who.memberOf.has(convId)) {
             return json(res, 200, {
               error: '对方还不是你的好友，先发送好友申请',
               action,

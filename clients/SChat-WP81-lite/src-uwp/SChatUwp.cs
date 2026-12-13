@@ -4494,6 +4494,19 @@ public static class Theme
 		catch
 		{
 		}
+		// 切换后刷新当前页：Brush 是新建的对象，已挂到控件上的引用不会自己变。
+		// 不刷新的话，浅色模式下标题仍是切换前持有的白字 Brush（用户报的 bug）。
+		try
+		{
+			Page cur = App.CurrentPage;
+			if (cur != null)
+			{
+				Nav.Replace((Page)(object)Activator.CreateInstance(cur.GetType()) as Page);
+			}
+		}
+		catch
+		{
+		}
 	}
 
 	public static void Load()
@@ -4545,6 +4558,20 @@ public static class Nav
 	/// （聊天页里按返回回不到聊天列表）。
 	private static readonly System.Collections.Generic.Stack<Page> _history =
 		new System.Collections.Generic.Stack<Page>();
+
+	/// 替换当前页：栈顶的旧页出栈，新页入栈。用于"原地刷新"类跳转，
+	/// 保证按返回键回到的是进入本页之前的页面，而不是本页的旧状态。
+	public static void Replace(Page page)
+	{
+		try { Ui.ClosePopups(); } catch { }
+		if (page == null) { return; }
+		if (_history.Count > 0) { _history.Pop(); }
+		if (App.CurrentPage != null && !object.ReferenceEquals(App.CurrentPage, page))
+		{
+			_history.Push(page);
+		}
+		Show(page);
+	}
 
 	/// 当前是否还有可返回的页面
 	public static bool CanGoBack()
@@ -10978,11 +11005,18 @@ public class SettingsPage : Page
 		themeSw.FontSize = 20.0;
 		themeSw.Foreground = Theme.Text;
 		((FrameworkElement)themeSw).Margin = new Thickness(0.0, 6.0, 0.0, 6.0);
+		bool _guard = false;
 		themeSw.Toggled += delegate(object s1, RoutedEventArgs e1)
 		{
-			themeSw.IsOn = ((ToggleSwitch)s1).IsOn;
-			Theme.SetDark(((ToggleSwitch)s1).IsOn);
-			Nav.To((Page)(object)new SettingsPage());
+			if (_guard) { return; }
+			_guard = true;
+			try
+			{
+				// SetDark 内部会刷新当前页（Replace），这里不要再跳一次，
+				// 否则栈里多一层旧设置页，返回键又回到旧状态。
+				Theme.SetDark(((ToggleSwitch)s1).IsOn);
+			}
+			finally { _guard = false; }
 		};
 		((Panel)val2).Children.Add((UIElement)(object)themeSw);
 		((Panel)val2).Children.Add((UIElement)(object)Section("主题色"));
