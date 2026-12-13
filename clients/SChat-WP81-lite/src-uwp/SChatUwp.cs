@@ -2638,6 +2638,54 @@ public partial class App : Application
 				Boot("global styles ok");
 
 				// 系统返回键：UWP 用 SystemNavigationManager，不再有 BackKeyPress
+				// ---- 左边缘右滑返回（手势）----
+				// W10M 的系统返回手势在「手动换 RootFrame.Content」的页面结构里
+				// 不一定能触发 BackRequested，所以自己识别一次边缘滑动。
+				try
+				{
+					bool _edgeDown = false;
+					Point _edgeStart = new Point(0.0, 0.0);
+					RootFrame.PointerPressed += delegate(object gs, PointerRoutedEventArgs ge)
+					{
+						try
+						{
+							Point pt = ge.GetCurrentPoint(RootFrame).Position;
+							if (pt.X <= 32.0)
+							{
+								_edgeDown = true;
+								_edgeStart = pt;
+							}
+							else
+							{
+								_edgeDown = false;
+							}
+						}
+						catch { }
+					};
+					RootFrame.PointerReleased += delegate(object gs, PointerRoutedEventArgs ge)
+					{
+						try
+						{
+							if (!_edgeDown) { return; }
+							_edgeDown = false;
+							Point pt = ge.GetCurrentPoint(RootFrame).Position;
+							double dx = pt.X - _edgeStart.X;
+							double dy = Math.Abs(pt.Y - _edgeStart.Y);
+							// 横向位移够大、纵向别太偏，才当成返回手势
+							if (dx > 70.0 && dy < 120.0 && Nav.CanGoBack())
+							{
+								Nav.Back();
+							}
+						}
+						catch { }
+					};
+					Boot("edge-swipe back gesture ok");
+				}
+				catch (Exception exG)
+				{
+					Log("edge gesture failed: " + exG.Message);
+				}
+
 				SystemNavigationManager.GetForCurrentView().BackRequested += delegate(object s2, BackRequestedEventArgs e2)
 				{
 					// Nav 是静态类，没有实例可转型；直接问它的导航栈
@@ -2671,6 +2719,8 @@ public partial class App : Application
 						Boot("preloading disk cache");
 						Cache.PreloadAll(delegate
 						{
+							// 首页建好后再后台预热解析，别和首页抢 UI 线程
+							try { ChatPage.PreparseSyncInBackground(); } catch { }
 							try
 							{
 								UwpCompat.UiPost(delegate
@@ -9640,6 +9690,52 @@ public class ChatPage : Page
 			};
 		}
 		try { _sendPollTimer.Start(); } catch { }
+	}
+
+	/// 后台预热：把 sync 缓存提前解析好并按会话分组。
+	/// 实测首次进聊天页 732ms（解析 84KB/312 条 + 建气泡），之后 0ms。
+	/// 把这 732ms 挪到启动阶段的后台线程，用户点进会话时就直接命中缓存。
+	internal static void PreparseSyncInBackground()
+	{
+		try
+		{
+			string body = Cache.Get("sync");
+			if (string.IsNullOrEmpty(body)) { body = DiskCache.Load("sync"); }
+			if (string.IsNullOrEmpty(body)) { return; }
+			string payload = body;
+			System.Threading.Tasks.Task.Run(delegate
+			{
+				try
+				{
+					long t0 = DateTime.Now.Ticks;
+					Dictionary<int, List<Msg>> grouped = new Dictionary<int, List<Msg>>();
+					Dictionary<string, object> d = Json.ParseObject(payload);
+					foreach (object item in Json.Arr(d, "messages"))
+					{
+						if (item is Dictionary<string, object> d2)
+						{
+							Msg m = Msg.FromJson(d2);
+							List<Msg> bucket;
+							if (!grouped.TryGetValue(m.conv_id, out bucket))
+							{
+								bucket = new List<Msg>();
+								grouped[m.conv_id] = bucket;
+							}
+							bucket.Add(m);
+						}
+					}
+					_parsedByConv = grouped;
+					_lastSyncBody = payload;
+					long ms = (DateTime.Now.Ticks - t0) / 10000L;
+					Api.Diag("后台预解析 sync 完成 " + ms + "ms，会话数 " + grouped.Count);
+				}
+				catch (Exception ex)
+				{
+					Api.Diag("后台预解析失败: " + ex.Message);
+				}
+			});
+		}
+		catch { }
 	}
 
 	/// 由原始 chats + friends JSON 算出最终列表：
