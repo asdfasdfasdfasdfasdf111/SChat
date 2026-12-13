@@ -125,13 +125,17 @@ public static class UwpCompat
 
 			Grid btns = new Grid();
 			btns.Margin = new Thickness(0.0, 24.0, 0.0, 0.0);
-			btns.ColumnDefinitions.Add(new ColumnDefinition());
+			// 列宽 1*:1* —— 两个按钮等分铺满（之前列是 Auto，按钮被 Button 默认
+			// MinWidth 撑开、面板跟着内容走，"取消"被挤成一小条）
+			btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 			if (cancelText != null)
 			{
-				btns.ColumnDefinitions.Add(new ColumnDefinition());
+				btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 			}
 			Button ok = new Button();
 			ok.Content = okText ?? "确定";
+			ok.MinWidth = 0.0;
+			ok.HorizontalContentAlignment = HorizontalAlignment.Center;
 			ok.Height = 62.0;
 			ok.FontSize = 19.0;
 			ok.Background = Theme.Accent;
@@ -148,6 +152,8 @@ public static class UwpCompat
 			{
 				Button cc = new Button();
 				cc.Content = cancelText;
+				cc.MinWidth = 0.0;
+				cc.HorizontalContentAlignment = HorizontalAlignment.Center;
 				cc.Height = 62.0;
 				cc.FontSize = 19.0;
 				cc.Background = Theme.Transparent;
@@ -5501,69 +5507,79 @@ public static class Ui
 		return val;
 	}
 
+	/// 长按菜单（QQ / Telegram 风格的紧凑气泡）。
+	///
+	/// 【为什么重做】之前的版本：FontSize 25、左右 Margin 64、行距 18，
+	/// 整个菜单又大又空；而且 Popup 没有登记到 TrackPopup，切页后遮罩会残留。
+	/// 现在：固定宽 240、字号 19、行高 52、居中显示、危险项标红、登记追踪。
+	/// 点菜单外的遮罩关闭。
 	public static void ShowMenu(string[] items, Action<int> onSelect, int disabledIndex = -1)
 	{
-		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0013: Expected O, but got Unknown
-		//IL_001c: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0021: Unknown result type (might be due to invalid IL or missing references)
-		//IL_002b: Expected O, but got Unknown
-		//IL_002d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0034: Expected O, but got Unknown
-		//IL_0066: Unknown result type (might be due to invalid IL or missing references)
-		//IL_007c: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0083: Expected O, but got Unknown
-		//IL_00ca: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00d1: Expected O, but got Unknown
-		//IL_01a1: Unknown result type (might be due to invalid IL or missing references)
-		//IL_01ab: Expected O, but got Unknown
-		//IL_012f: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0156: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0160: Expected O, but got Unknown
-		Grid val = new Grid();
-		((Panel)val).Background = (Brush)new SolidColorBrush(Color.FromArgb((byte)160, (byte)0, (byte)0, (byte)0));
-		Grid val2 = val;
-		StackPanel val3 = new StackPanel();
-		((Panel)val3).Background = Theme.Card;
-		((FrameworkElement)val3).Margin = new Thickness(64.0, 0.0, 64.0, 0.0);
-		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
-		StackPanel val4 = val3;
-		Popup val5 = new Popup();
-		val5.Child = (UIElement)(object)val2;
-		Popup popup = val5;
-		((Panel)val2).Children.Add((UIElement)(object)val4);
+		ShowMenu(items, onSelect, disabledIndex, null);
+	}
+
+	/// 带危险项下标的版本：dangerIdx 里的项用红色字（删除 / 撤回）
+	public static void ShowMenu(string[] items, Action<int> onSelect, int disabledIndex, int[] dangerIdx)
+	{
+		Grid mask = new Grid();
+		((Panel)mask).Background = (Brush)new SolidColorBrush(Color.FromArgb((byte)96, (byte)0, (byte)0, (byte)0));
+		StackPanel menu = new StackPanel();
+		// 用 Border 包一层才能有圆角；StackPanel 没有 CornerRadius
+		Border menuBox = new Border();
+		menuBox.CornerRadius = new CornerRadius(8.0);
+		menuBox.Background = Theme.Card;
+		menuBox.BorderBrush = new SolidColorBrush(Color.FromArgb((byte)40, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+		menuBox.BorderThickness = new Thickness(1.0);
+		menuBox.Child = menu;
+		((FrameworkElement)menuBox).Width = 240.0;
+		((FrameworkElement)menuBox).HorizontalAlignment = (HorizontalAlignment)1;
+		((FrameworkElement)menuBox).VerticalAlignment = (VerticalAlignment)2;
+		((FrameworkElement)menuBox).Margin = new Thickness(0.0, 0.0, 0.0, 120.0);
+		((Panel)mask).Children.Add((UIElement)(object)menuBox);
+		Popup popup = new Popup();
+		popup.Child = (UIElement)(object)mask;
 		for (int i = 0; i < items.Length; i++)
 		{
 			int idx = i;
 			bool flag = idx == disabledIndex;
-			TextBlock val6 = new TextBlock();
-			val6.Text = items[i];
-			val6.FontSize = 25.0;
-			val6.Foreground = ((!flag) ? Theme.Text : Theme.Dim);
-			((FrameworkElement)val6).Margin = new Thickness(24.0, 18.0, 24.0, 18.0);
-			val6.TextWrapping = (TextWrapping)2;
-			TextBlock val7 = val6;
-			if (!flag)
-			{
-				((UIElement)val7).PointerReleased += (PointerEventHandler)delegate
-				{
-					popup.IsOpen = false;
-					if (onSelect != null)
-					{
-						onSelect(idx);
-					}
-				};
-			}
-			((Panel)val4).Children.Add((UIElement)(object)val7);
+			bool danger = (dangerIdx != null && Array.IndexOf(dangerIdx, idx) >= 0);
+			Grid row = new Grid();
+			((Panel)row).Background = Theme.Transparent;
+			((FrameworkElement)row).Height = 52.0;
+			TextBlock tx = new TextBlock();
+			tx.Text = items[i];
+			tx.FontSize = 19.0;
+			tx.Foreground = (danger ? Theme.Danger : (flag ? Theme.Dim : Theme.Text));
+			((FrameworkElement)tx).Margin = new Thickness(20.0, 0.0, 20.0, 0.0);
+			((FrameworkElement)tx).VerticalAlignment = (VerticalAlignment)1;
+			tx.TextTrimming = (TextTrimming)2;
+			row.Children.Add((UIElement)(object)tx);
+			// 分隔线：最后一行不画
 			if (i < items.Length - 1)
 			{
-				((Panel)val4).Children.Add((UIElement)(object)Hairline());
+				Border hl = new Border();
+				((FrameworkElement)hl).Height = 1.0;
+				hl.Background = (Brush)new SolidColorBrush(Color.FromArgb((byte)31, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+				((FrameworkElement)hl).Margin = new Thickness(20.0, 0.0, 0.0, 0.0);
+				((FrameworkElement)hl).VerticalAlignment = (VerticalAlignment)2;
+				row.Children.Add((UIElement)(object)hl);
 			}
+			// 行用 Tapped 而不是 PointerReleased：Pointe rReleased 在滚动/滑动手势后也会触发
+			row.Tapped += delegate(object ts, TappedRoutedEventArgs te)
+			{
+				te.Handled = true;
+				if (flag) { return; }
+				popup.IsOpen = false;
+				if (onSelect != null) { onSelect(idx); }
+			};
+			menu.Children.Add((UIElement)(object)row);
 		}
-		((UIElement)val2).PointerReleased += (PointerEventHandler)delegate
+		// 点菜单外的遮罩关闭。行的 Tapped 已 Handled，所以不会冒泡到这里。
+		mask.Tapped += delegate(object ms, TappedRoutedEventArgs me)
 		{
 			popup.IsOpen = false;
 		};
+		TrackPopup(popup);
 		popup.IsOpen = true;
 	}
 
@@ -6786,9 +6802,6 @@ public class ChatListPage : Page
 		catch (Exception ex) { _chatsStatus.Text = "复制失败：" + ex.Message; }
 	}
 
-	private void StartReply(ChatItem c) { }
-	private void RecallMessage(int convId) { }
-
 	private void DoConvAction(string kind, int convId, bool on, string okText)
 	{
 		Api.ActionPost(kind, new Dictionary<string, object>
@@ -7584,45 +7597,19 @@ public class ChatListPage : Page
 			var acts = new List<Action>();
 			items2.Add("复制");
 			acts.Add(delegate { CopyMessage(c); });
-			items2.Add("引用");
-			acts.Add(delegate { StartReply(c); });
 			items2.Add((!pinned) ? "置顶" : "取消置顶");
 			acts.Add(delegate { DoPin(convId, !pinned); });
 			items2.Add((!muted) ? "静音" : "取消静音");
 			acts.Add(delegate { DoMute(convId, !muted); });
 			items2.Add("删除");
 			acts.Add(delegate { DoDelete(convId); });
-			string[] items = items2.ToArray();
-			int disabledIndex = -1;
-			Ui.ShowMenu(items, delegate(int idx)
+			// 显示项与回调必须一一对应：直接按下标取 acts，不要再手写 switch
+			// （9.9.1 就是显示 5 项、switch 还留着旧 4 项 → 点"复制"变成置顶）
+			int delIdx = items2.IndexOf("删除");
+			Ui.ShowMenu(items2.ToArray(), delegate(int idx)
 			{
-				//IL_0099: Unknown result type (might be due to invalid IL or missing references)
-				//IL_009f: Invalid comparison between Unknown and I4
-				switch (idx)
-				{
-				case 0:
-					DoConvAction("pin", convId, !pinned, "置顶已更新");
-					break;
-				case 1:
-					DoConvAction("read", convId, true, "已标为已读");
-					break;
-				case 2:
-					DoConvAction("mute", convId, !muted, "静音已更新");
-					break;
-				case 3:
-					UwpCompat.Confirm("删除会话", "删除后聊天记录不再显示，确定？", delegate
-				{
-						Api.ActionPost("deletechat", new Dictionary<string, object> { { "conv_id", convId } }, delegate
-						{
-							UwpCompat.UiPost(delegate
-							{
-								ReloadChats();
-							});
-						}, null);
-					});
-					break;
-				}
-			}, disabledIndex);
+				if (idx >= 0 && idx < acts.Count && acts[idx] != null) { acts[idx](); }
+			}, -1, new int[] { delIdx });
 		};
 		return (UIElement)(object)Ui.HoldRow((UIElement)(object)val2, onTap, onHold);
 	}
@@ -9222,9 +9209,15 @@ public class ChatPage : Page
 		escroll.HorizontalScrollMode = ScrollMode.Disabled;
 		escroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
 		((FrameworkElement)escroll).MaxHeight = 200.0;
-		WrapGrid egrid = new WrapGrid();
-		egrid.Orientation = Orientation.Horizontal;
-		egrid.MaximumRowsOrColumns = 8;
+		// 【别用裸 WrapGrid】WrapGrid 只能当 ItemsPanel；直接塞进 ScrollViewer 会在
+		// ContentControl.put_Content 抛 "Value does not fall within the expected range"，
+		// 而且是在 ChatPage 构造函数里炸 → 点任何会话都进不去（9.9.1/9.9.2 真机堆栈）。
+		// 正确宿主是 ItemsControl + XamlReader 建 ItemsWrapGrid 模板。
+		ItemsControl egrid = new ItemsControl();
+		egrid.ItemsPanel = (ItemsPanelTemplate)Windows.UI.Xaml.Markup.XamlReader.Load(
+			"<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>"
+			+ "<ItemsWrapGrid Orientation='Horizontal' ItemWidth='48' ItemHeight='48'/>"
+			+ "</ItemsPanelTemplate>");
 		((ContentControl)escroll).Content = (UIElement)(object)egrid;
 		epanel.Child = (UIElement)(object)escroll;
 		_emojiPanel = epanel;
@@ -9246,8 +9239,7 @@ public class ChatPage : Page
 		{
 			Button eb = new Button();
 			((ContentControl)eb).Content = e;
-			((FrameworkElement)eb).Width = 44.0;
-			((FrameworkElement)eb).Height = 44.0;
+			((FrameworkElement)eb).MinWidth = 0.0;
 			eb.FontSize = 26.0;
 			eb.Background = Theme.Transparent;
 			eb.BorderThickness = new Thickness(0.0);
@@ -9266,7 +9258,7 @@ public class ChatPage : Page
 				}
 				catch { }
 			};
-			((Panel)egrid).Children.Add((UIElement)(object)eb);
+			egrid.Items.Add(eb);
 		}
 
 		// ---- 引用回复提示条（输入栏上方，X 关闭）----
@@ -9725,14 +9717,14 @@ public class ChatPage : Page
 		Api.Diag("ChatPage.Poll conv=" + _convId + " cache=" + cacheHit);
 		if (cacheHit)
 		{
+			// 【点进会话的"卡一下"】81KB 的 sync 缓存解析原本在 UI 线程同步做，
+			// 实测 140ms 全卡在用户眼前。解析不碰任何 UI 控件，handleSync 里
+			// 已经自己 UiPost 回 UI 线程，所以整个丢到后台线程即可。
 			long t0 = DateTime.Now.Ticks;
 			string cachedBody = Cache.Get("sync");
 			long t1 = DateTime.Now.Ticks;
-			handleSync(cachedBody);
-			long ms = (DateTime.Now.Ticks - t0) / 10000L;
-			// 拆分：Get 耗时 vs 渲染耗时（渲染里含解析判断、气泡构建、布局）
-			Api.Diag("ChatPage 缓存首帧 " + ms + "ms (取缓存 " +
-				((t1 - t0) / 10000L) + "ms + 渲染 " + ((DateTime.Now.Ticks - t1) / 10000L) + "ms)");
+			System.Threading.Tasks.Task.Run(delegate { handleSync(cachedBody); });
+			Api.Diag("ChatPage 缓存首帧取缓存 " + ((t1 - t0) / 10000L) + "ms，解析已挪后台");
 		}
 		Api.Action("sync&since=0", delegate(string body)
 		{
@@ -10801,11 +10793,10 @@ public class ChatPage : Page
 			acts.Add(delegate { });
 		}
 		int dis = -1;
-		if (!canRecall && items.Contains("撤回")) { /* 不会走到这里：撤回没加进去 */ }
 		Ui.ShowMenu(items.ToArray(), delegate(int idx)
 		{
 			if (idx >= 0 && idx < acts.Count && acts[idx] != null) { acts[idx](); }
-		}, dis);
+		}, dis, new int[] { items.IndexOf("撤回") });
 	}
 
 	/// 复制消息文本
