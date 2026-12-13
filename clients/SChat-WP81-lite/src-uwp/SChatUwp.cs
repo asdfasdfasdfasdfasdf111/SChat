@@ -5684,42 +5684,47 @@ public static class Ui
 
 	public static void PopIn(UIElement el)
 	{
-		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0006: Expected O, but got Unknown
-		//IL_002d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0033: Expected O, but got Unknown
-		//IL_0033: Unknown result type (might be due to invalid IL or missing references)
-		//IL_003a: Expected O, but got Unknown
-		//IL_0074: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0094: Unknown result type (might be due to invalid IL or missing references)
-		//IL_009e: Expected O, but got Unknown
-		//IL_009e: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00a5: Expected O, but got Unknown
-		//IL_00df: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0102: Unknown result type (might be due to invalid IL or missing references)
-		//IL_010c: Expected O, but got Unknown
-		TranslateTransform val = new TranslateTransform();
-		val.Y = 13.0;
-		TranslateTransform val3 = (TranslateTransform)(object)(el.RenderTransform = (Transform)(object)val);
+		// 【非线性流畅动画】带 BackEase（轻微回弹）的缩放 + 淡入 + 上移。
+		// 线性动画显得机械；BackEase(0.35) 幅度温和，"正常不夸张"。
+		var val = new TranslateTransform();
+		val.Y = 14.0;
+		var scale = new ScaleTransform();
+		scale.ScaleX = 0.92;
+		scale.ScaleY = 0.92;
+		var grp = new TransformGroup();
+		grp.Children.Add(val);
+		grp.Children.Add(scale);
+		el.RenderTransform = grp;
+		// 变换中心：气泡自己的方向（右对齐 = 右下角）
+		el.RenderTransformOrigin = new Point(0.5, 1.0);
 		el.Opacity = 0.0;
-		Storyboard val4 = new Storyboard();
-		DoubleAnimation val5 = new DoubleAnimation();
-		val5.From = 0.0;
-		val5.To = 1.0;
-		((Timeline)val5).Duration = new Duration(TimeSpan.FromMilliseconds(220.0));
-		DoubleAnimation val6 = val5;
-		Storyboard.SetTarget((Timeline)(object)val6, (DependencyObject)(object)el);
-		Storyboard.SetTargetProperty((Timeline)(object)val6, "Opacity");
-		val5 = new DoubleAnimation();
-		val5.From = 13.0;
-		val5.To = 0.0;
-		((Timeline)val5).Duration = new Duration(TimeSpan.FromMilliseconds(220.0));
-		DoubleAnimation val7 = val5;
-		Storyboard.SetTarget((Timeline)(object)val7, (DependencyObject)(object)val3);
-		Storyboard.SetTargetProperty((Timeline)(object)val7, "Y");
-		val4.Children.Add((Timeline)(object)val6);
-		val4.Children.Add((Timeline)(object)val7);
-		val4.Begin();
+
+		var sb = new Storyboard();
+		var fade = new DoubleAnimation { From = 0.0, To = 1.0, Duration = new Duration(TimeSpan.FromMilliseconds(200.0)) };
+		fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+		Storyboard.SetTarget(fade, el);
+		Storyboard.SetTargetProperty(fade, "Opacity");
+
+		var move = new DoubleAnimation { From = 14.0, To = 0.0, Duration = new Duration(TimeSpan.FromMilliseconds(260.0)) };
+		move.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+		Storyboard.SetTarget(move, val);
+		Storyboard.SetTargetProperty(move, "Y");
+
+		var sx = new DoubleAnimation { From = 0.92, To = 1.0, Duration = new Duration(TimeSpan.FromMilliseconds(260.0)) };
+		var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
+		sx.EasingFunction = ease;
+		Storyboard.SetTarget(sx, scale);
+		Storyboard.SetTargetProperty(sx, "ScaleX");
+		var sy = new DoubleAnimation { From = 0.92, To = 1.0, Duration = new Duration(TimeSpan.FromMilliseconds(260.0)) };
+		sy.EasingFunction = ease;
+		Storyboard.SetTarget(sy, scale);
+		Storyboard.SetTargetProperty(sy, "ScaleY");
+
+		sb.Children.Add(fade);
+		sb.Children.Add(move);
+		sb.Children.Add(sx);
+		sb.Children.Add(sy);
+		sb.Begin();
 	}
 
 	public static Border Hairline()
@@ -9866,13 +9871,17 @@ public class ChatPage : Page
 	/// 把内容包进标准气泡外观
 	private UIElement WrapBubble(Msg m, bool mine, UIElement content)
 	{
+		// 【Unigram 参数】气泡 MaxWidth 480、非对称圆角（靠角大 16，远角小 4）、边距 8
 		Border bub = new Border();
 		bub.Background = mine ? Theme.Accent : Theme.Bubble;
-		bub.CornerRadius = new CornerRadius(11.0);
-		bub.Padding = new Thickness(16.0, 12.0, 16.0, 12.0);
+		// 自己的气泡：右上角小；别人的：左上角小（靠"尾巴"方向）
+		bub.CornerRadius = mine ? new CornerRadius(16.0, 4.0, 16.0, 16.0)
+			: new CornerRadius(4.0, 16.0, 16.0, 16.0);
+		bub.Padding = new Thickness(14.0, 9.0, 14.0, 9.0);
+		((FrameworkElement)bub).MaxWidth = 480.0;
 		bub.Child = content;
 		Grid wrap = new Grid();
-		((FrameworkElement)wrap).Margin = new Thickness(mine ? 70.0 : 12.0, 3.0, mine ? 12.0 : 70.0, 3.0);
+		((FrameworkElement)wrap).Margin = new Thickness(8.0, 4.0, 8.0, 4.0);
 		((FrameworkElement)wrap).HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 		((Panel)wrap).Children.Add((UIElement)(object)bub);
 		return (UIElement)(object)wrap;
@@ -9915,20 +9924,14 @@ public class ChatPage : Page
 	/// 居中的时间分隔行
 	private UIElement TimeSeparator(string timeStr)
 	{
-		Grid g = new Grid();
-		((FrameworkElement)g).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
-		Border pill = new Border();
-		pill.Background = Theme.Bubble;
-		pill.CornerRadius = new CornerRadius(9.0);
-		pill.Padding = new Thickness(10.0, 3.0, 10.0, 3.0);
-		pill.HorizontalAlignment = HorizontalAlignment.Center;
+		// 【Unigram MessageService 样式】居中灰字、无底色胶囊、上下 8 边距
 		TextBlock tx = new TextBlock();
 		tx.Text = SeparatorText(timeStr);
-		tx.FontSize = 12.0;
+		tx.FontSize = 13.0;
 		tx.Foreground = Theme.Dim;
-		pill.Child = (UIElement)(object)tx;
-		((Panel)g).Children.Add((UIElement)(object)pill);
-		return (UIElement)(object)g;
+		tx.HorizontalAlignment = HorizontalAlignment.Center;
+		((FrameworkElement)tx).Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
+		return (UIElement)(object)tx;
 	}
 
 	/// 发送后延迟轮询：等后端把消息落库，最多重试 6 次（约 6 秒）。
