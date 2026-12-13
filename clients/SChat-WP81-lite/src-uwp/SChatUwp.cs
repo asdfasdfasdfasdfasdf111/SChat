@@ -9899,23 +9899,27 @@ public class ChatPage : Page
 			if (shown > 40) { break; }
 			string capName = nm;
 			int capId = _mentionIds[i];
-			Button row = new Button();
-			((ContentControl)row).Content = "@ " + capName;
-			((FrameworkElement)row).MinWidth = 0.0;
-			((FrameworkElement)row).Height = 46.0;
+			// 【不能用 PointerPressed + handledEventsToo】那会把滑动手势一起吞掉，
+			// 用户在候选框里上下滑就变成了"点了第一项"。改用 Tapped：
+			// 只有手势判定为点击才触发，滚动交给外层 ScrollViewer。
+			Grid row = new Grid();
+			((FrameworkElement)row).MinHeight = 46.0;
 			((FrameworkElement)row).HorizontalAlignment = HorizontalAlignment.Stretch;
-			((Control)row).HorizontalContentAlignment = HorizontalAlignment.Left;
-			((Control)row).FontSize = 19.0;
-			((Control)row).Background = Theme.Transparent;
-			((Control)row).Foreground = Theme.Text;
-			((Control)row).BorderThickness = new Thickness(0.0);
-			((Control)row).Padding = new Thickness(14.0, 0.0, 14.0, 0.0);
-			// 用 PointerPressed：软键盘开着时 Click 会被当成收键盘手势吞掉
-			((UIElement)row).AddHandler(UIElement.PointerPressedEvent,
-				(PointerEventHandler)delegate
-				{
-					InsertMention(capName);
-				}, true);
+			// 透明背景必须有，否则 Grid 不参与命中测试
+			row.Background = Theme.Transparent;
+			TextBlock rowTx = new TextBlock();
+			rowTx.Text = "@ " + capName;
+			rowTx.FontSize = 19.0;
+			rowTx.Foreground = Theme.Text;
+			rowTx.VerticalAlignment = VerticalAlignment.Center;
+			((FrameworkElement)rowTx).Margin = new Thickness(14.0, 0.0, 14.0, 0.0);
+			((Panel)row).Children.Add((UIElement)(object)rowTx);
+			string tapName = capName;
+			((UIElement)row).Tapped += delegate(object rs, TappedRoutedEventArgs re)
+			{
+				try { re.Handled = true; } catch { }
+				InsertMention(tapName);
+			};
 			((Panel)_mentionList).Children.Add((UIElement)(object)row);
 		}
 		if (shown == 0)
