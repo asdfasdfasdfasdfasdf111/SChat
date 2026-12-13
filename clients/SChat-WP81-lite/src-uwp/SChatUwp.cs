@@ -556,6 +556,78 @@ public static class Aes128
 /// 进页面先用缓存渲染一帧（立刻有内容），再后台拉新数据覆盖。
 /// 之前只有聊表有缓存，好友/动态/公共频道每次进页面都要等网络，
 /// 所以切页看起来是"全都在转圈"。
+/// 动态磁贴：大/中磁贴显示未读数与最新一条消息，小磁贴靠角标。
+/// WP 的磁贴是系统级 UI（不是应用内自绘），所以用 TileUpdateManager + Badge。
+public static class Tiles
+{
+	/// 更新磁贴。unread<=0 时清空角标并显示"暂无新消息"。
+	public static void Update(int unread, string latestText, string latestWho)
+	{
+		try
+		{
+			string head = (unread > 0) ? (unread + " 条未读") : "暂无新消息";
+			string body = string.IsNullOrEmpty(latestText) ? "打开查看会话" : latestText;
+			if (!string.IsNullOrEmpty(latestWho)) { body = latestWho + "：" + body; }
+			if (body.Length > 40) { body = body.Substring(0, 40) + "…"; }
+
+			// 小磁贴：只显示未读数（角标由 Badge 负责），文字给一句概括
+			string xml =
+				"<tile><visual version='3'>" +
+				"<binding template='TileSmall' branding='name'>" +
+				"<text>" + Escape(head) + "</text>" +
+				"</binding>" +
+				"<binding template='TileMedium' branding='name'>" +
+				"<text>" + Escape(head) + "</text>" +
+				"<text>" + Escape(body) + "</text>" +
+				"</binding>" +
+				"<binding template='TileWide' branding='name'>" +
+				"<text>" + Escape(head) + "</text>" +
+				"<text>" + Escape(body) + "</text>" +
+				"</binding>" +
+				"<binding template='TileLarge' branding='name'>" +
+				"<text>" + Escape(head) + "</text>" +
+				"<text>" + Escape(body) + "</text>" +
+				"</binding>" +
+				"</visual></tile>";
+
+			Windows.Data.Xml.Dom.XmlDocument doc = new Windows.Data.Xml.Dom.XmlDocument();
+			doc.LoadXml(xml);
+			Windows.UI.Notifications.TileNotification tn =
+				new Windows.UI.Notifications.TileNotification(doc);
+			Windows.UI.Notifications.TileUpdateManager.CreateTileUpdaterForApplication().Update(tn);
+
+			// 角标：未读数（0 则清除）
+			Windows.Data.Xml.Dom.XmlDocument badgeDoc =
+				new Windows.Data.Xml.Dom.XmlDocument();
+			if (unread > 0)
+			{
+				int v = unread > 99 ? 99 : unread;
+				badgeDoc.LoadXml("<badge value='" + v + "'/>");
+			}
+			else
+			{
+				badgeDoc.LoadXml("<badge value='none'/>");
+			}
+			Windows.UI.Notifications.BadgeNotification bn =
+				new Windows.UI.Notifications.BadgeNotification(badgeDoc);
+			Windows.UI.Notifications.BadgeUpdateManager.CreateBadgeUpdaterForApplication().Update(bn);
+
+			try { Api.Diag("磁贴更新 unread=" + unread); } catch { }
+		}
+		catch (Exception ex)
+		{
+			try { Api.Diag("磁贴更新失败: " + ex.Message); } catch { }
+		}
+	}
+
+	private static string Escape(string t)
+	{
+		if (string.IsNullOrEmpty(t)) { return ""; }
+		return t.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+			.Replace("\"", "&quot;").Replace("'", "&apos;");
+	}
+}
+
 /// 磁盘缓存：把关键列表落到 LocalFolder，冷启动时先读它渲染一帧。
 ///
 /// 【为什么用 System.IO 同步读写】
@@ -6356,6 +6428,11 @@ public class ChatListPage : Page
 	/// 网络回来后再覆盖。这样「最近」不会再隔几秒才出现。
 	internal static List<ChatItem> _chatsCache;
 
+	/// 上次渲染的列表签名：内容没变就不重绘。
+	/// 日志实测一次进入会触发 4 次重绘（ReloadChats 调 2 次 × 缓存+网络各渲染 1 次），
+	/// 每次 Ui.Swap 都清空重建 —— 用户看到的就是"闪一下、所有人先出来再变正常"。
+	private static string _chatsRenderedSig;
+
 	private readonly StackPanel _chatsBody = new StackPanel();
 
 	private readonly StackPanel _hotBody = new StackPanel();
@@ -6814,6 +6891,7 @@ public class ChatListPage : Page
 		// 先用内存缓存渲染一帧（同一进程内二次进入时命中）
 		if (_chatsCache != null && _chatsCache.Count > 0)
 		{
+			// 已是过滤后的最终列表，直接画；签名会挡住后续重复绘制
 			RenderChats(_chatsCache, null);
 		}
 		else
@@ -6826,16 +6904,21 @@ public class ChatListPage : Page
 				if (!string.IsNullOrEmpty(json))
 				{
 					Dictionary<string, object> dc = Json.ParseObject(json);
-					List<ChatItem> cached = new List<ChatItem>();
+					List<ChatItem> rawCached = new List<ChatItem>();
 					foreach (object it in Json.Arr(dc, "chats"))
 					{
-						if (it is Dictionary<string, object> d2c) { cached.Add(ChatItem.FromJson(d2c)); }
+						if (it is Dictionary<string, object> d2c) { rawCached.Add(ChatItem.FromJson(d2c)); }
 					}
-					if (cached.Count > 0)
+					if (rawCached.Count > 0)
 					{
-						_chatsCache = cached;
-						Api.Diag("冷启动：磁盘缓存同步渲染 " + cached.Count + " 条");
-						RenderChats(cached, null);
+						// 【关键】冷启动也要过滤 + 补好友，否则先画出全部原始会话
+						// （含非好友），网络回来再变少 —— 用户看到的就是"所有人先出来再变正常"。
+						string fjson = DiskCache.Load("friends");
+						if (string.IsNullOrEmpty(fjson)) { fjson = Cache.Get("friends"); }
+						List<ChatItem> first = ChatPage.BuildFinalChats(rawCached, fjson);
+						_chatsCache = first;
+						Api.Diag("冷启动：磁盘缓存渲染 原始" + rawCached.Count + " -> 最终" + first.Count + " 条");
+						RenderChats(first, null);
 					}
 				}
 			}
@@ -6970,7 +7053,44 @@ public class ChatListPage : Page
 						Api.Diag("ReloadChats: err=" + (err3 ?? "(null)") + " chats=" + baseList.Count +
 							" friends=" + friendIds.Count + " final=" + final.Count);
 						if (string.IsNullOrEmpty(err3) && final.Count > 0) { _chatsCache = final; }
+
+						// 内容签名：一样就不重绘（避免同一秒 4 次清空重建导致的闪烁）
+						System.Text.StringBuilder sb = new System.Text.StringBuilder();
+						foreach (ChatItem ci2 in final)
+						{
+							sb.Append(ci2.conv_id).Append(':').Append(ci2.peer_id).Append(':')
+								.Append(ci2.last_at).Append(':').Append(ci2.unread).Append(':')
+								.Append(ci2.title).Append('|');
+						}
+						string sig = sb.ToString();
+						if (sig == _chatsRenderedSig && string.IsNullOrEmpty(err3))
+						{
+							Api.Diag("ReloadChats: 内容未变，跳过重绘");
+							return;
+						}
+						_chatsRenderedSig = sig;
 						RenderChats(final, err3);
+
+						// 更新系统磁贴（大/中磁贴显示未读数与最新消息，小磁贴显示角标）
+						try
+						{
+							int totalUnread = 0;
+							string latest = "";
+							string latestWho = "";
+							string latestAt = "";
+							foreach (ChatItem ci3 in final)
+							{
+								totalUnread += ci3.unread;
+								if (ci3.unread > 0 && string.CompareOrdinal(ci3.last_at, latestAt) > 0)
+								{
+									latestAt = ci3.last_at;
+									latest = ci3.last_text;
+									latestWho = ci3.title;
+								}
+							}
+							Tiles.Update(totalUnread, latest, latestWho);
+						}
+						catch { }
 					});
 				};
 				// 缓存里有就先用（快），同时后台刷新一次
@@ -7207,6 +7327,7 @@ public class ChatListPage : Page
 			}
 			ChatPage.CurrentConv = convId;
 			ChatPage.CurrentPeer = peerId;
+			ChatPage.CurrentKind = c.kind;
 			ChatPage.CurrentTitle = ((!string.IsNullOrEmpty(title)) ? title : ("会话 " + convId));
 			Nav.To((Page)(object)new ChatPage());
 		};
@@ -8175,6 +8296,10 @@ public class ChatPage : Page
 
 	public static int CurrentPeer;
 
+	/// 当前会话类型："group" / "single"。⋯ 菜单要靠它区分「群资料」和「个人资料」。
+	/// 之前只判断 CurrentPeer>0，而群聊也有 peer_id，于是群聊被当成好友打开个人资料页。
+	public static string CurrentKind = "single";
+
 	public static string CurrentTitle = "";
 
 	private readonly StackPanel _bubbles;
@@ -8411,16 +8536,18 @@ public class ChatPage : Page
 		((Panel)val5).Children.Add((UIElement)(object)val8);
 		Button val9 = Ui.Ghost("⋯", delegate
 		{
-			if (CurrentPeer > 0)
+			// 群聊一律进群资料：群聊也有 peer_id，先判 CurrentPeer 会把群当成好友
+			bool isGroupConv = (CurrentKind == "group") || (CurrentPeer <= 0 && chatPage._convId > 0);
+			if (isGroupConv && chatPage._convId > 0)
+			{
+				GroupInfoPage.ConvId = chatPage._convId;
+				Nav.To((Page)(object)new GroupInfoPage());
+			}
+			else if (CurrentPeer > 0)
 			{
 				ProfilePage.UserId = CurrentPeer;
 				ProfilePage.UserName = CurrentTitle;
 				Nav.To((Page)(object)new ProfilePage());
-			}
-			else if (chatPage._convId > 0)
-			{
-				GroupInfoPage.ConvId = chatPage._convId;
-				Nav.To((Page)(object)new GroupInfoPage());
 			}
 		}, 44.0);
 		((FrameworkElement)val9).Width = 56.0;
@@ -9478,6 +9605,67 @@ public class ChatPage : Page
 			};
 		}
 		try { _sendPollTimer.Start(); } catch { }
+	}
+
+	/// 由原始 chats + friends JSON 算出最终列表：
+	/// 群聊全留；单聊只留好友（好友列表为空时不过滤）；再补齐没会话的好友。
+	/// 冷启动和网络回来都走这一套，保证首次渲染就是最终结果，不会"先全出来再变少"。
+	internal static List<ChatItem> BuildFinalChats(List<ChatItem> raw, string friendsJson)
+	{
+		List<ChatItem> final = new List<ChatItem>();
+		HashSet<int> friendIds = new HashSet<int>();
+		try
+		{
+			if (!string.IsNullOrEmpty(friendsJson))
+			{
+				Dictionary<string, object> fd = Json.ParseObject(friendsJson);
+				foreach (object it in Json.Arr(fd, "friends"))
+				{
+					if (it is Dictionary<string, object> f3)
+					{
+						int fid = ChatItem.PickInt(f3, "user_id", "id", "friend_id");
+						if (fid > 0) { friendIds.Add(fid); }
+					}
+				}
+			}
+		}
+		catch { }
+
+		bool canFilter = friendIds.Count > 0;
+		HashSet<int> keptPeer = new HashSet<int>();
+		foreach (ChatItem ci in raw)
+		{
+			bool isGroup = (ci.kind == "group");
+			if (!isGroup && canFilter && ci.peer_id > 0 && !friendIds.Contains(ci.peer_id)) { continue; }
+			if (!isGroup && ci.peer_id > 0) { keptPeer.Add(ci.peer_id); }
+			final.Add(ci);
+		}
+
+		try
+		{
+			if (!string.IsNullOrEmpty(friendsJson))
+			{
+				Dictionary<string, object> fd2 = Json.ParseObject(friendsJson);
+				foreach (object it in Json.Arr(fd2, "friends"))
+				{
+					if (!(it is Dictionary<string, object> f4)) { continue; }
+					Friend fr = Friend.FromJson(f4);
+					if (fr.user_id <= 0 || keptPeer.Contains(fr.user_id)) { continue; }
+					ChatItem ghost = new ChatItem();
+					ghost.conv_id = 0;
+					ghost.kind = "single";
+					ghost.peer_id = fr.user_id;
+					ghost.title = fr.DisplayName();
+					ghost.avatar = fr.avatar;
+					ghost.last_text = "";
+					ghost.last_kind = "text";
+					ghost.last_at = "";
+					final.Add(ghost);
+				}
+			}
+		}
+		catch { }
+		return final;
 	}
 
 	/// 撤掉"服务端已确认"的本地气泡（真消息已经画上去了）
@@ -10796,15 +10984,15 @@ public class GroupInfoPage : Page
 		{
 			groupInfoPage.DoToggle("mute");
 		}));
-		((Panel)body).Children.Add((UIElement)(object)GroupToggle("全员禁言", delegate
-		{
-			groupInfoPage.DoToggle("muteall");
-		}));
+		// 「全员禁言」已移除：服务端没有 muteall 这个 action（WRITE_ROUTES 里只有
+		// pin / mute / rename / announce / setadmin / leave / dissolve），
+		// 之前点它必定返回「写入失败」——宁可没有，也不能给个假开关。
 		((Panel)body).Children.Add((UIElement)(object)GroupToggle("置顶会话", delegate
 		{
 			groupInfoPage.DoToggle("pin");
 		}));
 		Ui.SectionTitle(body, "成员");
+		((Panel)body).Children.Add((UIElement)(object)Ui.Label("长按成员可设为/取消管理员", 12.0, Theme.Dim));
 		((Panel)body).Children.Add((UIElement)(object)_members);
 		Ui.SectionTitle(body, "操作");
 		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("群名称", delegate
@@ -10819,6 +11007,42 @@ public class GroupInfoPage : Page
 		{
 			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
 			UwpCompat.Alert("转让群主", "把群主交给其他人（WP8.1 端暂只做提示，需要在安卓端完成转让）。");
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("退出群聊", delegate
+		{
+			UwpCompat.Confirm("退出群聊", "退出后将不再收到该群消息，确定？", delegate
+			{
+				Api.ActionPost("leave", new Dictionary<string, object> { { "conv_id", ConvId } },
+					delegate
+					{
+						UwpCompat.UiPost(delegate
+						{
+							Nav.Reset();
+							Nav.To((Page)(object)new ChatListPage());
+						});
+					}, delegate(string e9)
+					{
+						UwpCompat.UiPost(delegate { _st.Text = "退出失败：" + e9; });
+					});
+			});
+		}));
+		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("解散群聊", delegate
+		{
+			UwpCompat.Confirm("解散群聊", "解散后所有成员都会失去这个群，不可恢复。确定？", delegate
+			{
+				Api.ActionPost("dissolve", new Dictionary<string, object> { { "conv_id", ConvId } },
+					delegate
+					{
+						UwpCompat.UiPost(delegate
+						{
+							Nav.Reset();
+							Nav.To((Page)(object)new ChatListPage());
+						});
+					}, delegate(string e10)
+					{
+						UwpCompat.UiPost(delegate { _st.Text = "解散失败：" + e10; });
+					});
+			});
 		}));
 		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("清空聊天记录", delegate
 		{
