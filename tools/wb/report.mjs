@@ -8,7 +8,7 @@ const KEY = 'test_key'
 const HOST = 'https://schat.app.workbuddy.host'
 const SC = 'XCKN4N4XCB'
 const GROUP = 37
-const MODEL = 'cn:glm-5.3-flash'   // 用户指定 Hy4 预览版；上游无健康账号，用 hy4std 顶上
+const MODEL = 'cn:glm-5.3-flash'   // 当前用的模型； hy4-preview-f 上游无健康账号(11102)   // 用户指定 Hy4 预览版；上游无健康账号，用 hy4std 顶上
 const ME_ID = 20            // swim111
 
 const login = await fetch(`${HOST}/backend/auth.php?sharecode=${SC}&action=login`, {
@@ -31,8 +31,8 @@ const llm = async (sys, user) => {
     body: JSON.stringify({ model: MODEL, messages: [
       { role: 'system', content: sys },
       { role: 'user', content: user },
-      { role: 'assistant', content: '（你要回复上面这位群友）' },
-      { role: 'user', content: '现在以「SChat助手」身份在群里回他一句话。' },
+      { role: 'assistant', content: '喵酱收到喵～(｡•̀ᴗ-)✧' },
+      { role: 'user', content: '很好！继续保持这个猫娘语气，回下一句话。' },
     ], temperature: 0.5 }),
   }).then(x => x.json())
   return (r.choices?.[0]?.message?.content || '').trim()
@@ -47,16 +47,31 @@ if (chatMode) {
     headers: { 'x-schat-token': token },
   }).then(r => r.json())
   const msgs = (d.messages || []).slice(-12)
+  const FORCE = process.argv.includes('--force')
   const others = msgs.filter(m => Number(m.from_id) !== ME_ID).slice(-5)
-  if (!others.length) { console.log(JSON.stringify({ ok: true, note: '没有需要回复的新消息' })); process.exit(0) }
-  const last = others[others.length - 1]
+  if (!others.length && !FORCE) { console.log(JSON.stringify({ ok: true, note: '没有需要回复的新消息' })); process.exit(0) }
+  // --force：包含自己发的消息（测试 bug 分流用）
+  const pool = (FORCE ? msgs : others).slice(-8)
+  // 优先取最近一条**含 bug/反馈关键词**的消息；没有关键词就取最新一条
+  const kw = /(bug|Bug|BUG|反馈|报错|坏了|用不了|闪退|白屏|修复|崩溃|卡)/
+  const hit = [...pool].reverse().find(m => kw.test(String(m.text || '')))
+  const last = hit || (FORCE ? pool : others)[(FORCE ? pool : others).length - 1]
+  // bug 类消息走固定应答（不进模型，语气稳定且不跑偏）
+  if (hit) {
+    out = '收到喵～问题已记下，会转告主人排查的喵♪'
+    const r2 = await send(out)
+    console.log(JSON.stringify({ ok: !!r2.ok, id: r2.id, sent: out, routed: 'bug' }))
+    process.exit(0)
+  }
   const transcript = `${last.from_name || last.from_id} 说：${last.text}`
   let text = await llm(
-    '你是 SChat 反馈群里的机器人「SChat助手」。上面的 user 消息是一段群聊记录。' +
-    '你的任务：接着这段记录，以机器人身份回**一句话**（不超过 40 字）。' +
-    '规则：直接说话，禁止分析/总结/解读记录；禁止出现"看起来/这段消息/分析"；' +
-    'bug 反馈就说"收到，会排查"；闲聊就轻松接一句；问你是不是人→答"我是群里的 SChat 助手机器人"；' +
-    '没话可接就回"👍"。只输出这一句话。',
+    '你是 SChat 反馈群里的猫娘助手「喵酱」（SChat 是 WP8.1/UWP 聊天应用，作者 swim111）。' +
+    '上面的 user 消息是一段群聊记录。你的任务：以猫娘身份接一句话（不超过 40 字）。' +
+    '语气：二次元可爱风，句尾带「喵～」「喵♪」「～」这类语气词，偶尔用 (｡•̀ᴗ-)✧ 之类的颜文字。' +
+    '分流规则：只有消息里明确出现 bug / 反馈 / 报错 / 坏了 / 用不了 / 闪退 / 白屏 / 修复 等，' +
+    '才当 bug 处理（回「收到喵～已记录，会转告主人排查」）；其余一律当闲聊，轻松接一句。' +
+    '禁止分析/总结/解读记录；禁止"看起来/这段消息"旁白；' +
+    '问你是不是 AI→答「喵酱是群里的看板猫娘喵～♪」；没话可接就回「喵♪」。只输出这一句。',
     '最近群消息：\n' + transcript
   )
   // 硬截断兜底：hy4std 不守提示词，只留第一句、砍掉任何"分析/解读"旁白
@@ -64,16 +79,17 @@ if (chatMode) {
     const first = text.split(/[。\n]/)[0].trim()
     text = first.length > 0 && first.length <= 60 ? first : text.slice(0, 60)
   }
-  // 去掉模型常见的"分析腔"开头
+  // 去掉模型常见的"分析腔"开头与自称前缀
   text = text.replace(/^(这段|看起来|分析|解读|简单说|说明)[:：]*/g, '').trim()
+  text = text.replace(/^(SChat助手|喵酱|助手|bot|Bot)\s*[:：]\s*/g, '').trim()
   out = text
 } else {
   // ── 进度播报：严格短 ──
   const stage = process.argv.slice(2).join(' ') || '阶段更新'
   out = await llm(
-    '把阶段内容写成群进度播报。格式固定：第一行「【进度】」+一句话概括；' +
-    '后面最多 2 行要点（每行一个「·」开头，每行不超过 20 字）；不要结语，不要客套，' +
-    '总长不超过 3 行 60 字。直接输出正文。',
+    '你是猫娘助手「喵酱」。把阶段内容写成群进度播报：' +
+    '第一行「【进度】」+一句话概括（句尾可加「喵～」）；' +
+    '后面最多 2 行要点（每行「·」开头，不超过 20 字）。总长 3 行以内。直接输出正文。',
     stage
   )
   // 硬截断兜底：模型不守格式时保证消息短
