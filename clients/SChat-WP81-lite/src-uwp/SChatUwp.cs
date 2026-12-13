@@ -8903,7 +8903,10 @@ public class ChatPage : Page
 		// WP 设计规范：圆形图标按钮 + 下方文字标签，四等分居中。
 		// 之前用 Border 圆角矩形、没有图标、也没均分 —— 完全不是 WP 的样子。
 		Border ppanel = new Border();
-		ppanel.Background = Theme.Card;
+		// 【不要给面板加背景/边框】用户报的"蓝框外面还包着一层圆角矩形"就是这个：
+		// Theme.Card 底色 + Border 默认样式叠出第二层框。
+		// WP 规范：面板背景直接用页面底色（透明），只有圆形图标本身带底色。
+		ppanel.Background = Theme.Transparent;
 		ppanel.Padding = new Thickness(0.0, 18.0, 0.0, 18.0);
 		ppanel.Visibility = Visibility.Collapsed;
 		Grid pg = new Grid();
