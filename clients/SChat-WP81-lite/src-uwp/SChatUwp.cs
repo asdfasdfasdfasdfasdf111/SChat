@@ -14155,20 +14155,21 @@ public static class Updater
 	public static string DescribeChoice(Info info)
 	{
 		string ver = (info == null) ? "" : ((!(info.name == "")) ? info.name : info.code.ToString());
-		string size = ((info == null || info.size <= 0) ? "" : ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）"));
-		string cur = (info == null) ? "" : ("当前 " + info.localVer + " → ");
+		// 【弹窗必须短】notes 过长会把 ContentDialog 样式的面板撑宽，
+		// 确认按钮被推出屏幕外点不到（9.9.5 的 notes 一长串用户就中招了）。
+		// 所以：notes 截断到 120 字 + 只留一行说明，操作说明压缩成一句。
 		string body = "";
 		if (info != null && !string.IsNullOrEmpty(info.notes))
 		{
-			// 更新内容是用户在意的第一件事，放最前面
-			body = info.notes.Trim() + "\n\n";
+			string n = info.notes.Trim().Replace("\r", "");
+			// 只取第一行（发版 notes 的第一行通常是版本要点），再截断
+			int nl = n.IndexOf('\n');
+			if (nl > 0) { n = n.Substring(0, nl); }
+			if (n.Length > 120) { n = n.Substring(0, 120) + "…"; }
+			body = n + "\n";
 		}
-		return body + "发现新版本 " + ver + size + "\n" + cur + "\n" +
-			"「确定」→ 自动更新\n" +
-			"  应用内直接下载并安装，装完自动重启。\n" +
-			"  （若系统不允许应用自装，会弹出安装包让你手动点一下）\n\n" +
-			"「取消」→ 手动下载\n" +
-			"  浏览器下载 appx，在「下载」里点它即可安装。";
+		return "发现新版本 " + ver + "\n" + body +
+			"确定=应用内更新，取消=浏览器下载";
 	}
 
 	/// 当前安装包版本，形如 9.3.1
