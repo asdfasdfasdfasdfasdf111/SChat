@@ -1108,6 +1108,31 @@ async function handleAdminRelease(req, res, url) {
   const q = url.searchParams
   const kind = String(q.get('kind') || 'status')
 
+  // 连通性探测（排查老站迁移失败用）：只读、只测这两个固定地址，不接受外部传入 URL。
+  if (kind === 'netcheck') {
+    const out = []
+    for (const target of ['https://h-plus.gt.tc/auth.php', 'https://h-plus.gt.tc/backend/auth.php']) {
+      const t0 = Date.now()
+      try {
+        const r = await httpsGetText(target, '')
+        out.push({
+          url: target,
+          status: r.status,
+          ms: Date.now() - t0,
+          head: r.text.slice(0, 100),
+          challenge: /slowAES|toNumbers/.test(r.text),
+        })
+      } catch (e) {
+        out.push({ url: target, status: 0, ms: Date.now() - t0, error: String((e && e.message) || e).slice(0, 200) })
+      }
+    }
+    // 网关登录流程真正依赖的一步：能否解出老站的 __test 挑战 cookie
+    let cookieOk = false
+    let cookieErr = ''
+    try { cookieOk = !!(await ensureOldCookie()) } catch (e) { cookieErr = String((e && e.message) || e).slice(0, 200) }
+    return json(res, 200, { ok: true, oldAuthUrl: String(process.env.SCHAT_OLD_AUTH_URL || ''), oldAuthMode: String(process.env.SCHAT_OLD_AUTH_MODE || ''), challengeCookie: cookieOk, challengeError: cookieErr, results: out })
+  }
+
   if (kind === 'status') {
     let writable = true
     try {
