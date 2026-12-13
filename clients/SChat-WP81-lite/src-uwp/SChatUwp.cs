@@ -9123,9 +9123,14 @@ public class ChatPage : Page
 		};
 		// 缓存优先，而且是**同步**先渲染：进页面立刻有内容，不用等网络。
 		// 顺序很重要 —— 放在网络请求之前，否则会先画空页再画内容。
-		if (Cache.Has("sync"))
+		bool cacheHit = Cache.Has("sync");
+		Api.Diag("ChatPage.Poll conv=" + _convId + " cache=" + cacheHit);
+		if (cacheHit)
 		{
+			long t0 = DateTime.Now.Ticks;
 			handleSync(Cache.Get("sync"));
+			long ms = (DateTime.Now.Ticks - t0) / 10000L;
+			Api.Diag("ChatPage 缓存首帧 " + ms + "ms");
 		}
 		Api.Action("sync&since=0", delegate(string body)
 		{
@@ -9232,6 +9237,8 @@ public class ChatPage : Page
 			BitmapImage bi = new BitmapImage();
 			try
 			{
+				// 解码阶段就缩小到 320，避免把原图整幅解进内存
+				bi.DecodePixelWidth = 320;
 				bi.UriSource = new Uri(Api.BlobUrl(m.file_path), UriKind.Absolute);
 				src.Source = (ImageSource)(object)bi;
 				Api.Diag("img load " + Api.BlobUrl(m.file_path));
@@ -9350,6 +9357,8 @@ public class ChatPage : Page
 			BitmapImage bi = new BitmapImage();
 			try
 			{
+				// 解码阶段就缩小到 320，避免把原图整幅解进内存
+				bi.DecodePixelWidth = 320;
 				bi.UriSource = new Uri(Api.BlobUrl(m.file_path), UriKind.Absolute);
 				big.Source = (ImageSource)(object)bi;
 			}
@@ -9968,6 +9977,75 @@ public class ChatPage : Page
 		return s;
 	}
 
+	/// 发送前压缩图片：解码 → 缩放到最长边 <= 1600 → 重新编码成 JPEG(82%)。
+	/// 原来直接把原文件字节发出去，手机照片动辄 3~5MB，上传慢、对方加载也慢。
+	private static async Task<byte[]> CompressImage(Windows.Storage.StorageFile file, int maxSide, float quality)
+	{
+		try
+		{
+			using (Windows.Storage.Streams.IRandomAccessStream input =
+				await file.OpenAsync(Windows.Storage.FileAccessMode.Read))
+			{
+				Windows.Graphics.Imaging.BitmapDecoder dec =
+					await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(input);
+				uint w = dec.PixelWidth;
+				uint h = dec.PixelHeight;
+				double scale = Math.Min(1.0, (double)maxSide / (double)Math.Max(w, h));
+				uint nw = (uint)Math.Max(1, Math.Round(w * scale));
+				uint nh = (uint)Math.Max(1, Math.Round(h * scale));
+
+				Windows.Graphics.Imaging.BitmapTransform tf =
+					new Windows.Graphics.Imaging.BitmapTransform();
+				tf.ScaledWidth = nw;
+				tf.ScaledHeight = nh;
+				tf.InterpolationMode = Windows.Graphics.Imaging.BitmapInterpolationMode.Fant;
+
+				Windows.Graphics.Imaging.PixelDataProvider pd = await dec.GetPixelDataAsync(
+					Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+					Windows.Graphics.Imaging.BitmapAlphaMode.Ignore,
+					tf,
+					Windows.Graphics.Imaging.ExifOrientationMode.RespectExifOrientation,
+					Windows.Graphics.Imaging.ColorManagementMode.ColorManageToSRgb);
+				byte[] pixels = pd.DetachPixelData();
+
+				using (Windows.Storage.Streams.InMemoryRandomAccessStream outStream =
+					new Windows.Storage.Streams.InMemoryRandomAccessStream())
+				{
+					Windows.Graphics.Imaging.BitmapEncoder enc =
+						await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(
+							Windows.Graphics.Imaging.BitmapEncoder.JpegEncoderId, outStream);
+					enc.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+						Windows.Graphics.Imaging.BitmapAlphaMode.Ignore,
+						nw, nh, 96.0, 96.0, pixels);
+					// JPEG 质量
+					Windows.Graphics.Imaging.BitmapPropertySet props =
+						new Windows.Graphics.Imaging.BitmapPropertySet();
+					props.Add("ImageQuality", new Windows.Graphics.Imaging.BitmapTypedValue(
+						quality, PropertyType.Single));
+					await enc.BitmapProperties.SetPropertiesAsync(props);
+					await enc.FlushAsync();
+
+					outStream.Seek(0u);
+					uint size = (uint)outStream.Size;
+					byte[] buf = new byte[size];
+					using (Windows.Storage.Streams.DataReader rd =
+						new Windows.Storage.Streams.DataReader(outStream.GetInputStreamAt(0u)))
+					{
+						await rd.LoadAsync(size);
+						rd.ReadBytes(buf);
+					}
+					Api.Diag("图片压缩 " + w + "x" + h + " -> " + nw + "x" + nh + "  " + buf.Length + " 字节");
+					return buf;
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Api.Err("压缩失败，改用原图: " + ex.Message);
+			return null;
+		}
+	}
+
 	/// 发文件：与发图同一套「界面先行」——先出气泡，再上传发送，失败留原地可重试。
 	private async void PickFile()
 	{
@@ -10044,12 +10122,17 @@ public class ChatPage : Page
 				return;
 			}
 
-			byte[] data;
-			using (Stream src = await file.OpenStreamForReadAsync())
+			// 先压缩再上传：原图动辄 3~5MB，上传慢、对方加载更慢
+			byte[] data = await CompressImage(file, 1600, 0.82f);
+			if (data == null || data.Length == 0)
 			{
-				MemoryStream ms = new MemoryStream();
-				await src.CopyToAsync(ms);
-				data = ms.ToArray();
+				// 压缩失败才退回原图
+				using (Stream src = await file.OpenStreamForReadAsync())
+				{
+					MemoryStream ms = new MemoryStream();
+					await src.CopyToAsync(ms);
+					data = ms.ToArray();
+				}
 			}
 			BitmapImage preview = new BitmapImage();
 			try
