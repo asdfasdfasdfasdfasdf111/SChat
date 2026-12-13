@@ -951,6 +951,59 @@ public static class Api
 	/// 最近几条 Diag，供屏幕诊断叠层显示（这样截图就能看到 HTTP 到底发生了什么）
 	public static readonly StringBuilder DiagTail = new StringBuilder();
 
+	/// 常开错误环：**不受**日志总开关影响，只记异常/失败。
+	/// 总开关默认关闭时 DiagTail 永远是空的，导致「上传日志」传上去是空串
+	/// （线上 diag_logs 里 payload 长度为 0 就是这么来的）。
+	/// 错误必须永远留证，否则出问题只能靠猜。
+	public static readonly StringBuilder ErrTail = new StringBuilder();
+
+	/// 记一条「必须留下」的错误。不受 Verbose 影响。
+	public static void Err(string msg)
+	{
+		try
+		{
+			ErrTail.Append(DateTime.Now.ToString("HH:mm:ss")).Append(' ').Append(msg).Append('\n');
+			if (ErrTail.Length > 6000)
+			{
+				ErrTail.Remove(0, ErrTail.Length - 6000);
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	/// 上传诊断用的快照：环境 + 常开错误环 + 详细日志（若开关打开）。
+	public static string Snapshot()
+	{
+		StringBuilder sb = new StringBuilder();
+		try
+		{
+			string ver = "?";
+			try { ver = Package.Current.Id.Version.Major + "." + Package.Current.Id.Version.Minor + "." + Package.Current.Id.Version.Build; } catch { }
+			sb.Append("== SChat UWP ").Append(ver).Append(" ==\n");
+			sb.Append("time: ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append('\n');
+			sb.Append("verbose: ").Append(Verbose ? "on" : "off").Append('\n');
+			try
+			{
+				sb.Append("bounds: ").Append(Window.Current.Bounds.Width).Append('x').Append(Window.Current.Bounds.Height).Append('\n');
+			}
+			catch
+			{
+			}
+			sb.Append("\n-- 错误环 --\n");
+			sb.Append(ErrTail.Length == 0 ? "(无)\n" : ErrTail.ToString());
+			if (Verbose)
+			{
+				sb.Append("\n-- 详细日志 --\n").Append(DiagTail.ToString());
+			}
+		}
+		catch
+		{
+		}
+		return sb.ToString();
+	}
+
 	/// 日志推送专用客户端：与业务 HttpClient 完全隔离，
 	/// 即使业务请求全部挂死，这条通道也能独立工作。
 	private static readonly HttpClient _logHttp = CreateLogHttp();
@@ -1039,8 +1092,19 @@ public static class Api
 
 	public static void Diag(string msg)
 	{
+		// 开关关闭时也把「看起来是错误」的记进常开环，其余直接返回
 		if (!Verbose)
 		{
+			if (msg != null &&
+				(msg.IndexOf("fail", StringComparison.OrdinalIgnoreCase) >= 0 ||
+				 msg.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+				 msg.IndexOf("失败", StringComparison.Ordinal) >= 0 ||
+				 msg.IndexOf("异常", StringComparison.Ordinal) >= 0 ||
+				 msg.IndexOf("EX ", StringComparison.Ordinal) >= 0 ||
+				 msg.IndexOf("超时", StringComparison.Ordinal) >= 0))
+			{
+				Err(msg);
+			}
 			return;
 		}
 		try
@@ -4588,7 +4652,7 @@ public static class Ui
 			// 现在把异常直接画进 host，"最近"页至少能看到错在哪。
 			try
 			{
-				Api.Diag("Swap build failed: " + ex.GetType().Name + " @ " + (ex.StackTrace ?? ""));
+				Api.Err("Swap build failed: " + ex.GetType().Name + " " + ex.Message + " @ " + (ex.StackTrace ?? ""));
 			}
 			catch
 			{
@@ -6411,7 +6475,30 @@ public class ChatListPage : Page
 				list2.Sort((ChatItem a, ChatItem b) => (b.pinned ? 1 : 0).CompareTo(a.pinned ? 1 : 0));
 				for (int j = 0; j < list2.Count; j++)
 				{
-					((Panel)host).Children.Add(ChatRowUi(list2[j]));
+					// 一行渲染失败不能把整个「最近」列表清空：
+					// 之前任何一个 ChatRowUi 抛异常，整页就是空白
+					// （WinRT 的 "Value does not fall within the expected range" 就是这样）。
+					try
+					{
+						((Panel)host).Children.Add(ChatRowUi(list2[j]));
+					}
+					catch (Exception exRow)
+					{
+						Api.Err("ChatRowUi 失败 id=" + list2[j].conv_id + " : " + exRow.GetType().Name + " " + exRow.Message);
+						try
+						{
+							TextBlock bad = new TextBlock();
+							bad.Text = "会话 " + list2[j].conv_id + " 渲染失败：" + exRow.Message;
+							bad.FontSize = 12.0;
+							bad.Foreground = Theme.Danger;
+							bad.TextWrapping = TextWrapping.Wrap;
+							bad.Margin = new Thickness(12.0, 6.0, 12.0, 6.0);
+							((Panel)host).Children.Add(bad);
+						}
+						catch
+						{
+						}
+					}
 				}
 			}
 		}, _chatsStatus);
@@ -10575,7 +10662,12 @@ public class SettingsPage : Page
 		((Panel)val2).Children.Add((UIElement)(object)Ui.Row((UIElement)(object)val4, delegate
 		{
 			diag.Text = "上传中…";
-			Api.ActionPost("uploadlog", new Dictionary<string, object> { { "note", "WP8.1 诊断" } }, delegate
+			// 之前只发了 note，payload 压根没带 —— 线上 diag_logs 里 payload 长度 0。
+			Api.ActionPost("uploadlog", new Dictionary<string, object>
+			{
+				{ "note", "WP8.1 诊断" },
+				{ "payload", Api.Snapshot() }
+			}, delegate
 			{
 				UwpCompat.UiPost(delegate
 				{
