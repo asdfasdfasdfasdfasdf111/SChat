@@ -1,0 +1,806 @@
+[20:07:10] logrecv self-test
+[20:08:55] 诊断日志已开启
+[20:08:55] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:08:55] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:08:55] RESP-HEAD 200
+[20:08:55] RESP-LEN 648
+[20:08:55] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:08:55] RESP-HEAD 200
+[20:08:55] RESP-LEN 35
+[20:08:55] RESP {"messages": [], "recalled": [114]}
+[20:08:55] NAV -> MePage
+[20:08:55] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:08:55] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:08:55] RESP-HEAD 200
+[20:08:55] RESP-LEN 648
+[20:08:55] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:08:55] RESP-HEAD 200
+[20:08:55] RESP-LEN 35
+[20:08:55] RESP {"messages": [], "recalled": [114]}
+[20:08:55] HTTP GET https://schat.app.workbuddy.host/touch.php?action=blocks&sharecode=XCKN4N4XCB token=64
+[20:08:55] NAV -> SettingsPage
+[20:08:55] RESP-HEAD 200
+[20:08:55] RESP-LEN 13
+[20:08:55] RESP {"blocks":[]}
+[20:08:55] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:05] 诊断日志已开启
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 648
+[20:09:05] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 35
+[20:09:05] RESP {"messages": [], "recalled": [114]}
+[20:09:05] NAV -> MePage
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 648
+[20:09:05] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 35
+[20:09:05] RESP {"messages": [], "recalled": [114]}
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=blocks&sharecode=XCKN4N4XCB token=64
+[20:09:05] NAV -> SettingsPage
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 13
+[20:09:05] RESP {"blocks":[]}
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 648
+[20:09:05] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:05] RESP-HEAD 200
+[20:09:05] RESP-LEN 35
+[20:09:05] RESP {"messages": [], "recalled": [114]}
+[20:09:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:06] 诊断日志已开启
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 648
+[20:09:06] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 35
+[20:09:06] RESP {"messages": [], "recalled": [114]}
+[20:09:06] NAV -> MePage
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 648
+[20:09:06] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 35
+[20:09:06] RESP {"messages": [], "recalled": [114]}
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=blocks&sharecode=XCKN4N4XCB token=64
+[20:09:06] NAV -> SettingsPage
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 13
+[20:09:06] RESP {"blocks":[]}
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 648
+[20:09:06] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 35
+[20:09:06] RESP {"messages": [], "recalled": [114]}
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 14
+[20:09:06] RESP {"remarks":{}}
+[20:09:06] RESP-HEAD 200
+[20:09:06] RESP-LEN 5242
+[20:09:06] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:06] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:06] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:06] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:08] 诊断日志已开启
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 648
+[20:09:08] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 35
+[20:09:08] RESP {"messages": [], "recalled": [114]}
+[20:09:08] NAV -> MePage
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 648
+[20:09:08] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 35
+[20:09:08] RESP {"messages": [], "recalled": [114]}
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=blocks&sharecode=XCKN4N4XCB token=64
+[20:09:08] NAV -> SettingsPage
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 13
+[20:09:08] RESP {"blocks":[]}
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 648
+[20:09:08] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 35
+[20:09:08] RESP {"messages": [], "recalled": [114]}
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 14
+[20:09:08] RESP {"remarks":{}}
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 5242
+[20:09:08] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:08] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:08] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:08] NAV -> ChatPage
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 68
+[20:09:08] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:08] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:08] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:08] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:08] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:08] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:08] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:08] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:08] RESP-HEAD 200
+[20:09:08] RESP-LEN 19
+[20:09:08] RESP {"recalled": [114]}
+[20:09:08] RESP-HEAD 200
+[20:09:13] 0,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 35
+[20:09:13] RESP {"messages": [], "recalled": [114]}
+[20:09:13] NAV -> MePage
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 648
+[20:09:13] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 35
+[20:09:13] RESP {"messages": [], "recalled": [114]}
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=blocks&sharecode=XCKN4N4XCB token=64
+[20:09:13] NAV -> SettingsPage
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 13
+[20:09:13] RESP {"blocks":[]}
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 648
+[20:09:13] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 35
+[20:09:13] RESP {"messages": [], "recalled": [114]}
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 14
+[20:09:13] RESP {"remarks":{}}
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 5242
+[20:09:13] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:13] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:13] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:13] NAV -> ChatPage
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 68
+[20:09:13] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:13] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 19
+[20:09:13] RESP {"recalled": [114]}
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 84532
+[20:09:13] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:13] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:13] RESP-HEAD 200
+[20:09:13] RESP-LEN 19
+[20:09:13] RESP {"recalled": [114]}
+[20:09:13] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:18] :2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 35
+[20:09:18] RESP {"messages": [], "recalled": [114]}
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=blocks&sharecode=XCKN4N4XCB token=64
+[20:09:18] NAV -> SettingsPage
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 13
+[20:09:18] RESP {"blocks":[]}
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 648
+[20:09:18] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 35
+[20:09:18] RESP {"messages": [], "recalled": [114]}
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 14
+[20:09:18] RESP {"remarks":{}}
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 5242
+[20:09:18] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:18] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:18] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:18] NAV -> ChatPage
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 68
+[20:09:18] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:18] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 19
+[20:09:18] RESP {"recalled": [114]}
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 84532
+[20:09:18] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:18] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 19
+[20:09:18] RESP {"recalled": [114]}
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:18] RESP-HEAD 200
+[20:09:18] RESP-LEN 84532
+[20:09:18] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:18] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:23] 3
+[20:09:23] RESP {"blocks":[]}
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=poll&since=399&sharecode=XCKN4N4XCB token=64
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=version&sharecode=XCKN4N4XCB token=64
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 648
+[20:09:23] RESP {"versionCode":66,"versionName":"Beta 4.7","url":"/dl/SChat.apk","size":2275979,"sha256":"8b74faeca0e9140c08f59d03aaf3ac6c6f91792d233949f96ab132405954d559","notes":"versionCode=66\n安卓包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 35
+[20:09:23] RESP {"messages": [], "recalled": [114]}
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 14
+[20:09:23] RESP {"remarks":{}}
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 5242
+[20:09:23] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:23] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:23] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:23] NAV -> ChatPage
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 68
+[20:09:23] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:23] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 19
+[20:09:23] RESP {"recalled": [114]}
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 84532
+[20:09:23] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:23] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 19
+[20:09:23] RESP {"recalled": [114]}
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 84532
+[20:09:23] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:23] RESP-HEAD 200
+[20:09:23] RESP-LEN 84532
+[20:09:23] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:23] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:28] 包 2.2 MB；Windows 双击 SChat-Setup.exe，缺少的运行框架它自己补。\n","wp81Code":8100,"wp81Name":"Beta 8.1","wp81Url":"/dl/SChat.xap","
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 35
+[20:09:28] RESP {"messages": [], "recalled": [114]}
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=remarks&sharecode=XCKN4N4XCB token=64
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=chats&sharecode=XCKN4N4XCB token=64
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 14
+[20:09:28] RESP {"remarks":{}}
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 5242
+[20:09:28] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:28] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:28] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:28] NAV -> ChatPage
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 68
+[20:09:28] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:28] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 19
+[20:09:28] RESP {"recalled": [114]}
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 84532
+[20:09:28] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:28] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 19
+[20:09:28] RESP {"recalled": [114]}
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 84532
+[20:09:28] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 84532
+[20:09:28] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:28] RESP-HEAD 200
+[20:09:28] RESP-LEN 84532
+[20:09:28] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:28] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:34] RESP-LEN 5242
+[20:09:34] RESP {"chats":[{"bg":"","id":38,"kind":"direct","title":"","last_at":"2026-12-13 20:03:12","members":[{"id":20,"admin":0,"avatar":"","username":"swim111"},{"id":42,"admin":0,"avatar":"","username":"Graysky"}],"peer_id":42,"mute_all":0,"owner_id":42,"last_kind":"text","last_text":"怎么有这莫 好的人啊","peer_name":
+[20:09:34] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=friends&sharecode=XCKN4N4XCB token=64
+[20:09:34] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:34] NAV -> ChatPage
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 68
+[20:09:34] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:34] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 19
+[20:09:34] RESP {"recalled": [114]}
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 84532
+[20:09:34] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:34] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 19
+[20:09:34] RESP {"recalled": [114]}
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 84532
+[20:09:34] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 84532
+[20:09:34] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 84532
+[20:09:34] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:34] RESP-HEAD 200
+[20:09:34] RESP-LEN 84532
+[20:09:34] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:34] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] code=XCKN4N4XCB token=64
+[20:09:39] CHATTAP conv=38 peer=42 title=Graysky
+[20:09:39] NAV -> ChatPage
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 68
+[20:09:39] RESP {"friends":[{"id":42,"avatar":"","remark":"","username":"Graysky"}]}
+[20:09:39] ReloadChats: err= chats=10 friends=1 final=4
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 19
+[20:09:39] RESP {"recalled": [114]}
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 84532
+[20:09:39] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:39] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 19
+[20:09:39] RESP {"recalled": [114]}
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 84532
+[20:09:39] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 84532
+[20:09:39] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 84532
+[20:09:39] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 84532
+[20:09:39] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:39] RESP-HEAD 200
+[20:09:39] RESP-LEN 84532
+[20:09:39] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:39] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] dy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 19
+[20:09:44] RESP {"recalled": [114]}
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:44] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 19
+[20:09:44] RESP {"recalled": [114]}
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:44] RESP-HEAD 200
+[20:09:44] RESP-LEN 84532
+[20:09:44] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:44] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49]  84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=recalls&conv=38&sharecode=XCKN4N4XCB token=64
+[20:09:49] img load https://schat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:49] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:49] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:49] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:49] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 19
+[20:09:49] RESP {"recalled": [114]}
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:49] RESP-HEAD 200
+[20:09:49] RESP-LEN 84532
+[20:09:49] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:49] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] hat.app.workbuddy.host/dl/blob/15?sharecode=XCKN4N4XCB
+[20:09:54] img load https://schat.app.workbuddy.host/dl/blob/17?sharecode=XCKN4N4XCB
+[20:09:54] img load https://schat.app.workbuddy.host/dl/blob/18?sharecode=XCKN4N4XCB
+[20:09:54] img load https://schat.app.workbuddy.host/dl/blob/19?sharecode=XCKN4N4XCB
+[20:09:54] img load https://schat.app.workbuddy.host/dl/blob/22?sharecode=XCKN4N4XCB
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 19
+[20:09:54] RESP {"recalled": [114]}
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84532
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:09:54] RESP-HEAD 200
+[20:09:54] RESP-LEN 84797
+[20:09:54] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:09:54] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] y.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84532
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84797
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:00] RESP-HEAD 200
+[20:10:00] RESP-LEN 84797
+[20:10:00] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:00] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] y.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84532
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84532
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84532
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84532
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84532
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84532
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84797
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 84797
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:05] RESP-HEAD 200
+[20:10:05] RESP-LEN 85072
+[20:10:05] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:05] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] y.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84532
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84532
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84532
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84532
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84532
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84797
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 84797
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 85072
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:10:10] RESP-HEAD 200
+[20:10:10] RESP-LEN 85072
+[20:10:10] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:10:10] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] y.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 84532
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 84532
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 84532
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 84532
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 84797
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 84797
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 85072
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 85072
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:03] RESP-HEAD 200
+[20:11:03] RESP-LEN 85072
+[20:11:03] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:03] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 84532
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 84532
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 84532
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 84532
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 84797
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 84797
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 85072
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 85072
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 85072
+[20:11:04] RESP {"messages":[{"id":26,"p2p":"0","kind":"text","text":"hello-from-bate12-live","conv_id":9,"user_id":20,"quote_id":0,"username":"swim111","file_name":"","file_path":"","file_size":0,"quote_who":"","created_at":"2026-10-20 12:52:21","quote_text":"","msg_id":26,"from_id":20,"from_name":"swim111"},{"id"
+[20:11:04] HTTP GET https://schat.app.workbuddy.host/touch.php?action=sync&since=0&sharecode=XCKN4N4XCB token=64
+[20:11:04] RESP-HEAD 200
+[20:11:04] RESP-LEN 85072

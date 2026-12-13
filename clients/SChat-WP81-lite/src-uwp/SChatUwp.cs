@@ -557,43 +557,82 @@ public static class Aes128
 /// 之前只有聊表有缓存，好友/动态/公共频道每次进页面都要等网络，
 /// 所以切页看起来是"全都在转圈"。
 /// 磁盘缓存：把关键列表落到 LocalFolder，冷启动时先读它渲染一帧。
-/// 原来的 Cache 只是内存字典，进程一死就没了 —— 所以「第一次启动」永远白屏等网络。
+///
+/// 【为什么用 System.IO 同步读写】
+/// 之前用 ApplicationData 的 CreateFileAsync/GetFileAsync（async void），
+/// 结果冷启动时"首页已经建好、缓存还没读完"——竞态导致缓存等于没生效。
+/// LocalFolder.Path 是真实文件系统路径，用 System.IO 同步读写，ms 级且无时序问题。
 public static class DiskCache
 {
-	private static string PathOf(string key)
+	private static string _dir;
+
+	private static string Dir()
 	{
-		return key + ".cache.json";
+		if (_dir == null)
+		{
+			try
+			{
+				_dir = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+			}
+			catch
+			{
+				_dir = "";
+			}
+		}
+		return _dir;
 	}
 
-	/// 异步写（失败不影响功能）
-	public static async void Save(string key, string json)
+	private static string PathOf(string key)
+	{
+		string d = Dir();
+		if (string.IsNullOrEmpty(d)) { return null; }
+		return System.IO.Path.Combine(d, key + ".cache.json");
+	}
+
+	/// 同步写（失败静默，不影响功能）
+	public static void Save(string key, string json)
 	{
 		if (string.IsNullOrEmpty(json)) { return; }
 		try
 		{
-			Windows.Storage.StorageFile f = await Windows.Storage.ApplicationData.Current.LocalFolder
-				.CreateFileAsync(PathOf(key), Windows.Storage.CreationCollisionOption.ReplaceExisting);
-			await Windows.Storage.FileIO.WriteTextAsync(f, json);
+			string p = PathOf(key);
+			if (p == null) { return; }
+			System.IO.File.WriteAllText(p, json);
 		}
-		catch
+		catch (Exception ex)
 		{
+			try { Api.Diag("DiskCache.Save " + key + " 失败: " + ex.Message); } catch { }
 		}
 	}
 
-	/// 异步读；没有缓存或读失败回调 null
-	public static async void Load(string key, Action<string> done)
+	/// 同步读；没有缓存或失败返回 null
+	public static string Load(string key)
 	{
-		string text = null;
 		try
 		{
-			Windows.Storage.StorageFile f = await Windows.Storage.ApplicationData.Current.LocalFolder
-				.GetFileAsync(PathOf(key));
-			text = await Windows.Storage.FileIO.ReadTextAsync(f);
+			string p = PathOf(key);
+			if (p == null || !System.IO.File.Exists(p)) { return null; }
+			string t = System.IO.File.ReadAllText(p);
+			return string.IsNullOrEmpty(t) ? null : t;
 		}
 		catch
 		{
+			return null;
 		}
-		try { if (done != null) { done(text); } } catch { }
+	}
+
+	/// 清掉所有磁盘缓存（退出登录时用）
+	public static void Clear()
+	{
+		try
+		{
+			foreach (string k in new string[] { "chats", "friends", "hot", "posts", "sync" })
+			{
+				string p = PathOf(k);
+				if (p != null && System.IO.File.Exists(p)) { System.IO.File.Delete(p); }
+			}
+		}
+		catch { }
 	}
 }
 
@@ -621,38 +660,29 @@ public static class Cache
 
 	public static void PreloadAll(Action done)
 	{
-		_preloadLeft = _keys.Length;
-		if (_preloadLeft == 0)
-		{
-			if (done != null) { done(); }
-			return;
-		}
-		Action one = delegate
-		{
-			_preloadLeft--;
-			if (_preloadLeft <= 0 && done != null) { done(); }
-		};
+		// 同步预加载：System.IO 读本地小文件是 ms 级，不存在竞态。
+		int n = 0;
 		foreach (string k in _keys)
 		{
-			string key = k;
-			DiskCache.Load(key, delegate(string json)
+			try
 			{
-				try
+				string json = DiskCache.Load(k);
+				if (!string.IsNullOrEmpty(json))
 				{
-					if (!string.IsNullOrEmpty(json)) { _d[key] = json; }
+					_d[k] = json;
+					n++;
 				}
-				catch
-				{
-				}
-				one();
-			});
+			}
+			catch
+			{
+			}
 		}
+		try { Api.Diag("预加载磁盘缓存: 命中 " + n + "/" + _keys.Length); } catch { }
+		if (done != null) { done(); }
 	}
 
 	public static void Put(string k, string v)
 	{
-		// 落盘：冷启动靠它恢复，否则进程一死缓存就没了
-		DiskCache.Save(k, v);
 		if (string.IsNullOrEmpty(v))
 		{
 			return;
@@ -662,6 +692,8 @@ public static class Cache
 		{
 			return;
 		}
+		// 校验通过才落盘：之前写在最前面，错误响应也会被写进磁盘
+		DiskCache.Save(k, v);
 		_d[k] = v;
 		try { _t[k] = DateTime.Now.Ticks; } catch { }
 	}
@@ -6788,10 +6820,10 @@ public class ChatListPage : Page
 		{
 			// 【冷启动】内存缓存是空的（进程刚起），读磁盘缓存先画一帧，
 			// 否则第一次启动必然是白屏等网络 —— 用户报的就是这个。
-			DiskCache.Load("chats", delegate(string json)
+			try
 			{
-				if (string.IsNullOrEmpty(json)) { return; }
-				try
+				string json = DiskCache.Load("chats");
+				if (!string.IsNullOrEmpty(json))
 				{
 					Dictionary<string, object> dc = Json.ParseObject(json);
 					List<ChatItem> cached = new List<ChatItem>();
@@ -6799,19 +6831,18 @@ public class ChatListPage : Page
 					{
 						if (it is Dictionary<string, object> d2c) { cached.Add(ChatItem.FromJson(d2c)); }
 					}
-					if (cached.Count == 0) { return; }
-					_chatsCache = cached;
-					UwpCompat.UiPost(delegate
+					if (cached.Count > 0)
 					{
-						Api.Diag("冷启动：磁盘缓存渲染 " + cached.Count + " 条");
+						_chatsCache = cached;
+						Api.Diag("冷启动：磁盘缓存同步渲染 " + cached.Count + " 条");
 						RenderChats(cached, null);
-					});
+					}
 				}
-				catch (Exception exDc)
-				{
-					Api.Err("读磁盘缓存失败: " + exDc.Message);
-				}
-			});
+			}
+			catch (Exception exDc)
+			{
+				Api.Err("读磁盘缓存失败: " + exDc.Message);
+			}
 		}
 		Api.LoadRemarks();
 		Api.Action("chats", delegate(string body)
@@ -6946,14 +6977,12 @@ public class ChatListPage : Page
 				if (Cache.Has("friends")) { mergeFriends(Cache.Get("friends")); }
 				else
 				{
-					DiskCache.Load("friends", delegate(string fj3)
+					string fj3 = DiskCache.Load("friends");
+					if (!string.IsNullOrEmpty(fj3))
 					{
-						if (!string.IsNullOrEmpty(fj3))
-						{
-							Cache.Put("friends", fj3);
-							mergeFriends(fj3);
-						}
-					});
+						Cache.Put("friends", fj3);
+						mergeFriends(fj3);
+					}
 				}
 				Api.Action("friends", delegate(string fbody)
 				{
@@ -8891,6 +8920,12 @@ public class ChatPage : Page
 					for (int i = _renderedIds.Count; i < list.Count; i++)
 					{
 						Msg nm = list[i];
+						// 增量路径同样插时间分隔（对比上一条已渲染消息的时间）
+						string prevT = (i > 0) ? list[i - 1].created_at : "";
+						if (NeedTimeSeparator(prevT, nm.created_at, 5))
+						{
+							((Panel)_bubbles).Children.Add(TimeSeparator(nm.created_at));
+						}
 						UIElement nv = Bubble(nm);
 						((Panel)_bubbles).Children.Add(nv);
 						// 这条若是"刚发出去那条"的落地版，就不要再弹一次
@@ -8960,8 +8995,15 @@ public class ChatPage : Page
 							});
 						}
 					}, null);
+					string prevTime = "";
 					foreach (Msg item2 in list)
 					{
+						// 间隔超过 5 分钟插一条居中的时间分隔（QQ 那样）
+						if (NeedTimeSeparator(prevTime, item2.created_at, 5))
+						{
+							((Panel)_bubbles).Children.Add(TimeSeparator(item2.created_at));
+						}
+						prevTime = item2.created_at;
 						UIElement val = Bubble(item2);
 						((Panel)_bubbles).Children.Add(val);
 						if (lastRenderedMax > 0 && item2.msg_id > lastRenderedMax)
@@ -9341,6 +9383,69 @@ public class ChatPage : Page
 		{
 			Api.Diag("photo viewer: " + ex.Message);
 		}
+	}
+
+	/// 时间分隔符（QQ 那样居中显示）。
+	/// 相邻消息间隔超过 threshold 分钟时插一条；首条也插。
+	private static bool NeedTimeSeparator(string prev, string cur, int thresholdMin)
+	{
+		if (string.IsNullOrEmpty(cur)) { return false; }
+		DateTime t2;
+		if (!DateTime.TryParse(cur, out t2)) { return false; }
+		if (string.IsNullOrEmpty(prev)) { return true; }
+		DateTime t1;
+		if (!DateTime.TryParse(prev, out t1)) { return true; }
+		return Math.Abs((t2 - t1).TotalMinutes) >= thresholdMin;
+	}
+
+	/// 分隔符文案：今天只显示时间，昨天加「昨天」，更早显示日期
+	private static string SeparatorText(string timeStr)
+	{
+		DateTime t;
+		if (!DateTime.TryParse(timeStr, out t)) { return timeStr; }
+		DateTime now = DateTime.Now;
+		if (t.Date == now.Date) { return t.ToString("HH:mm"); }
+		if (t.Date == now.Date.AddDays(-1.0)) { return "昨天 " + t.ToString("HH:mm"); }
+		if (t.Year == now.Year) { return t.ToString("MM-dd HH:mm"); }
+		return t.ToString("yyyy-MM-dd HH:mm");
+	}
+
+	/// 居中的时间分隔行
+	private UIElement TimeSeparator(string timeStr)
+	{
+		Grid g = new Grid();
+		((FrameworkElement)g).Margin = new Thickness(0.0, 10.0, 0.0, 10.0);
+		Border pill = new Border();
+		pill.Background = Theme.Bubble;
+		pill.CornerRadius = new CornerRadius(9.0);
+		pill.Padding = new Thickness(10.0, 3.0, 10.0, 3.0);
+		pill.HorizontalAlignment = HorizontalAlignment.Center;
+		TextBlock tx = new TextBlock();
+		tx.Text = SeparatorText(timeStr);
+		tx.FontSize = 12.0;
+		tx.Foreground = Theme.Dim;
+		pill.Child = (UIElement)(object)tx;
+		((Panel)g).Children.Add((UIElement)(object)pill);
+		return (UIElement)(object)g;
+	}
+
+	/// 发送后延迟轮询：等后端把消息落库，最多重试 6 次（约 6 秒）。
+	/// 立刻 Poll 常常拿不到（写入有延迟），气泡就挂着不动，用户以为没发出去。
+	private void PollAfterSend(int attempt)
+	{
+		Windows.UI.Xaml.DispatcherTimer t = new Windows.UI.Xaml.DispatcherTimer();
+		t.Interval = TimeSpan.FromMilliseconds(attempt == 0 ? 700.0 : 1000.0);
+		t.Tick += delegate
+		{
+			try { t.Stop(); } catch { }
+			Poll();
+			// 还有待发气泡说明后端仍没返回这条，继续重试
+			if (_pendingText.Count > 0 && attempt < 5)
+			{
+				PollAfterSend(attempt + 1);
+			}
+		};
+		t.Start();
 	}
 
 	/// 撤掉"服务端已确认"的本地气泡（真消息已经画上去了）
@@ -9752,8 +9857,9 @@ public class ChatPage : Page
 					_suppressPop++;
 					_status.Text = "";
 					_forceBottom = true;
-					_lastSig = 0L;
-					Poll();
+					// 立刻 Poll 常常拿不到（后端还没落库），于是气泡一直挂着、
+					// 用户得手动刷新才看到 —— 改成延迟 + 重试。
+					PollAfterSend(0);
 				}
 			});
 		}, delegate(string netErr)
@@ -10022,8 +10128,10 @@ public class ChatPage : Page
 		{
 			pt.ui = PendingBubble(pt);
 			((Panel)_bubbles).Children.Add(pt.ui);
-			Ui.PopIn(pt.ui);   // 点完立刻弹入，这一下是唯一一次动画
-			_lastSig = 0L;             // 让下一次 Poll 一定重画
+			// 【不要在这里重置 _lastSig】
+			// 置 0 会让紧接着的 Poll 全量重建（Children.Clear），
+			// 把刚挂上、正在播 PopIn 动画的气泡当场清掉重画 —— 动画等于没播。
+			Ui.PopIn(pt.ui);
 			ScrollToBottomSoon();
 		}
 		catch (Exception exUi)
@@ -11922,7 +12030,7 @@ public class SettingsPage : Page
 		((Panel)val2).Children.Add((UIElement)(object)author);
 
 		TextBlock repo = new TextBlock();
-		repo.Text = "github.com/swim111";
+		repo.Text = "github.com/asdfasdfasdfasdfasdf111/SChat";
 		repo.FontSize = 17.0;
 		repo.Foreground = Theme.Accent;
 		repo.IsTextSelectionEnabled = true;
