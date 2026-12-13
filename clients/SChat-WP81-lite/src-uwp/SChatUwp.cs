@@ -6684,11 +6684,38 @@ public class ChatListPage : Page
 			{
 				Dictionary<string, object> d = Json.ParseObject(body);
 				err3 = Json.Str(d, "error");
+				// 非好友的单聊不进消息队列：服务器历史遗留会话（以前没加好友也能聊）
+				// 会一直挂在列表上。过滤：kind=single 且 peer 不在好友列表 → 丢弃。
+				HashSet<int> okIds = new HashSet<int>();
+				try
+				{
+					string fj = Cache.Get("friends");
+					if (!string.IsNullOrEmpty(fj))
+					{
+						Dictionary<string, object> fd = Json.ParseObject(fj);
+						foreach (object it in Json.Arr(fd, "friends"))
+						{
+							if (it is Dictionary<string, object> f2)
+							{
+								int fid = ChatItem.PickInt(f2, "user_id", "id", "friend_id");
+								if (fid > 0) { okIds.Add(fid); }
+							}
+						}
+					}
+				}
+				catch { }
 				foreach (object item in Json.Arr(d, "chats"))
 				{
 					if (item is Dictionary<string, object> d2)
 					{
-						list.Add(ChatItem.FromJson(d2));
+						ChatItem ci = ChatItem.FromJson(d2);
+						// 群聊放行；单聊只放行 peer 是好友的（peer=0 的特殊会话也放行）
+						bool isGroup = (ci.kind == "group");
+						if (!isGroup && ci.peer_id > 0 && !okIds.Contains(ci.peer_id))
+						{
+							continue;
+						}
+						list.Add(ci);
 					}
 				}
 			}
