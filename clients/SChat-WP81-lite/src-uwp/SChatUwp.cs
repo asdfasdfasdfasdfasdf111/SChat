@@ -727,7 +727,7 @@ public static class Cache
 
 	/// 冷启动预加载：把磁盘缓存读回内存，让所有页面的 `Cache.Has(...)` 首次即可命中。
 	/// 不预加载的话，进程刚起时内存字典是空的，每个页面第一次进来都得等网络。
-	private static readonly string[] _keys = new string[] { "chats", "friends", "hot", "posts", "sync" };
+	private static readonly string[] _keys = new string[] { "chats", "friends", "hot", "posts", "sync", "boot" };
 	private static int _preloadLeft;
 
 	public static void PreloadAll(Action done)
@@ -2247,6 +2247,8 @@ public static class Api
 		{
 			try
 			{
+				// 缓存 boot：好友申请数量、requests 列表都从它取
+				Cache.Put("boot", body);
 				Dictionary<string, object> obj = Json.ParseObject(body);
 				if (ok != null)
 				{
@@ -4109,6 +4111,10 @@ public class ChatItem
 
 	public int peer_id;
 
+	/// 群成员 id / 名字（仅群聊会话有；单聊为空）
+	public readonly List<int> memberIds = new List<int>();
+	public readonly List<string> memberNames = new List<string>();
+
 	public bool pinned;
 
 	public bool muted;
@@ -4150,6 +4156,24 @@ public class ChatItem
 		chatItem.last_at = PickStr(d, "last_at", "last_time", "updated_at");
 		chatItem.unread = PickInt(d, "unread", "unread_count");
 		chatItem.peer_id = PickInt(d, "peer_id", "user_id");
+		// 群成员：boot/chats 的群聊会话里带 members[{id,admin,avatar,username}]，
+		// @ 补全要用它（群聊里能 @ 的是群员，不是好友）
+		try
+		{
+			foreach (object mo in Json.Arr(d, "members"))
+			{
+				if (mo is Dictionary<string, object> md)
+				{
+					int mid = PickInt(md, "id", "user_id");
+					if (mid > 0)
+					{
+						chatItem.memberIds.Add(mid);
+						chatItem.memberNames.Add(PickStr(md, "username", "name", "nickname"));
+					}
+				}
+			}
+		}
+		catch { }
 		chatItem.pinned = PickBool(d, "pinned", "is_pinned");
 		chatItem.muted = PickBool(d, "muted", "is_muted");
 		return chatItem;
@@ -6864,6 +6888,39 @@ public class ChatListPage : Page
 			Grid.SetColumn((FrameworkElement)(object)val7, 1);
 			((Panel)val3).Children.Add((UIElement)(object)val7);
 			((Panel)host).Children.Add((UIElement)(object)val3);
+
+			// 好友申请入口 + 数量：之前申请只能去联系人页碰运气，
+			// 用户根本不知道有人发了申请（"收不到好友申请"）。
+			try
+			{
+				Dictionary<string, object> rd = Json.ParseObject(Cache.Get("friends") ?? "{}");
+				int reqCount = 0;
+				// requests 数量从 boot 里取（boot.requests 与 pending 相同）
+				try
+				{
+					Dictionary<string, object> bd = Json.ParseObject(Cache.Get("boot") ?? "{}");
+					reqCount = Json.Arr(bd, "requests").Count;
+				}
+				catch { }
+				if (reqCount > 0)
+				{
+					Button reqBtn = new Button();
+					((ContentControl)reqBtn).Content = reqCount + " 条好友申请待处理（点击查看）";
+					((FrameworkElement)reqBtn).Height = 46.0;
+					((FrameworkElement)reqBtn).HorizontalAlignment = HorizontalAlignment.Stretch;
+					((Control)reqBtn).FontSize = 16.0;
+					((Control)reqBtn).Background = Theme.Accent;
+					((Control)reqBtn).Foreground = Theme.Text;
+					((Control)reqBtn).BorderThickness = new Thickness(0.0);
+					((FrameworkElement)reqBtn).Margin = new Thickness(0.0, 8.0, 0.0, 4.0);
+					reqBtn.Click += delegate
+					{
+						Nav.To((Page)(object)new RequestsPage());
+					};
+					((Panel)host).Children.Add((UIElement)(object)reqBtn);
+				}
+			}
+			catch { }
 			// 关键：Json.Str 在没有 error 字段时返回 ""（空串），不是 null。
 			// 写成 err3 != null 恒为真，于是永远走「载入失败」分支并 return，
 			// 会话列表一条都渲染不出来 —— 日志里 err= 空、count=8 就是这个原因。
@@ -8906,6 +8963,7 @@ public class ChatPage : Page
 			UwpCompat.Alert("视频通话", "这个版本（WP8.1）没有视频通话。\nWebRTC 需要运行时支持，WP8.1 的 Silverlight 没有。\n同一个账号在安卓上可以视频通话。");
 		});                                                                      // Video
 		addOpt("\uE720", "语音", delegate { UwpCompat.Alert("语音消息", "这个版本还不支持录音，请用安卓端发送。"); });  // Microphone
+		addOpt("\uE8B6", "视频", delegate { PickVideo(); });  // Video file
 		((Panel)val12).Children.Add((UIElement)(object)ppanel);
 
 		Grid.SetRow((FrameworkElement)(object)val12, 2);
@@ -9445,6 +9503,45 @@ public class ChatPage : Page
 		bool flag2 = _recalled.Contains(m.msg_id);
 		// 图片消息：服务端 upload-attachment 返回的 file_path 就是
 		// https://schat.app.workbuddy.host/dl/blob/N，直接给 Image 用。
+		bool isFile = (!flag2 && m.kind == "file" && !string.IsNullOrEmpty(m.file_path));
+		if (isFile)
+		{
+			// 文件气泡：文件名 + 大小 + 点按保存。之前只有一行「📎 文件名」文字，
+			// 不能点开也不能下载，等于发了个摆设。
+			StackPanel fwrap = new StackPanel();
+			((FrameworkElement)fwrap).MinWidth = 180.0;
+			((FrameworkElement)fwrap).MaxWidth = 300.0;
+			TextBlock fname = new TextBlock();
+			fname.Text = (string.IsNullOrEmpty(m.file_name) ? "文件" : m.file_name);
+			fname.FontSize = 19.0;
+			fname.Foreground = Theme.Text;
+			fname.TextWrapping = (TextWrapping)2;
+			((Panel)fwrap).Children.Add((UIElement)(object)fname);
+			TextBlock fsize = new TextBlock();
+			fsize.Text = FormatSize(m.file_size);
+			fsize.FontSize = 14.0;
+			fsize.Foreground = Theme.Text;
+			((FrameworkElement)fsize).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+			((Panel)fwrap).Children.Add((UIElement)(object)fsize);
+			TextBlock fhit = new TextBlock();
+			fhit.Text = "点按保存";
+			fhit.FontSize = 13.0;
+			fhit.Foreground = Theme.Text;
+			((FrameworkElement)fhit).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			((Panel)fwrap).Children.Add((UIElement)(object)fhit);
+
+			StackPanel fouter = new StackPanel();
+			((FrameworkElement)fouter).Margin = new Thickness(0.0, 2.0, 0.0, 2.0);
+			string furl = Api.BlobUrl(m.file_path);
+			((UIElement)fouter).Tapped += delegate(object fts, TappedRoutedEventArgs fte)
+			{
+				try { fte.Handled = true; } catch { }
+				SaveRemoteFile(furl, fname.Text);
+			};
+			((Panel)fouter).Children.Add((UIElement)(object)fwrap);
+			return WrapBubble(m, flag, (UIElement)(object)fouter);
+		}
+
 		bool isPhoto = (!flag2 && (m.kind == "photo" || m.kind == "image") && !string.IsNullOrEmpty(m.file_path));
 		if (isPhoto)
 		{
@@ -9619,6 +9716,51 @@ public class ChatPage : Page
 		{
 			Api.Diag("photo viewer: " + ex.Message);
 		}
+	}
+
+	/// 下载远端文件到 Pictures 并打开
+	private async void SaveRemoteFile(string url, string name)
+	{
+		try
+		{
+			_status.Text = "下载中…";
+			byte[] bytes = await new System.Net.Http.HttpClient().GetByteArrayAsync(new Uri(url, UriKind.Absolute));
+			string fname = string.IsNullOrEmpty(name) ? ("file_" + DateTime.Now.Ticks + ".bin") : name;
+			Windows.Storage.StorageFile f = await Windows.Storage.KnownFolders.PicturesLibrary.CreateFileAsync(
+				fname, Windows.Storage.CreationCollisionOption.GenerateUniqueName);
+			await Windows.Storage.FileIO.WriteBytesAsync(f, bytes);
+			_status.Text = "已保存：" + f.Name;
+			try { await Windows.System.Launcher.LaunchFileAsync(f); } catch { }
+		}
+		catch (Exception ex)
+		{
+			_status.Text = "下载失败：" + ex.Message;
+			Api.Err("SaveRemoteFile: " + ex.Message);
+		}
+	}
+
+	/// 把内容包进标准气泡外观
+	private UIElement WrapBubble(Msg m, bool mine, UIElement content)
+	{
+		Border bub = new Border();
+		bub.Background = mine ? Theme.Accent : Theme.Bubble;
+		bub.CornerRadius = new CornerRadius(11.0);
+		bub.Padding = new Thickness(16.0, 12.0, 16.0, 12.0);
+		bub.Child = content;
+		Grid wrap = new Grid();
+		((FrameworkElement)wrap).Margin = new Thickness(mine ? 70.0 : 12.0, 3.0, mine ? 12.0 : 70.0, 3.0);
+		((FrameworkElement)wrap).HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+		((Panel)wrap).Children.Add((UIElement)(object)bub);
+		return (UIElement)(object)wrap;
+	}
+
+	/// 文件大小格式化
+	private static string FormatSize(long b)
+	{
+		if (b <= 0) { return "未知大小"; }
+		if (b < 1024) { return b + " B"; }
+		if (b < 1024 * 1024) { return (b / 1024.0).ToString("F1") + " KB"; }
+		return (b / 1024.0 / 1024.0).ToString("F1") + " MB";
 	}
 
 	/// 时间分隔符（QQ 那样居中显示）。
@@ -9818,7 +9960,8 @@ public class ChatPage : Page
 		}
 	}
 
-	/// 收集可 @ 的人（最近会话的 peer + 好友），供补全过滤
+	/// 收集可 @ 的人：群聊用**群成员**，单聊用好友+最近会话。
+	/// 之前一律好友列表——在群里想 @ 一个不是好友的群员根本 @ 不到。
 	private void LoadMentionCandidates()
 	{
 		_mentionNames.Clear();
@@ -9831,6 +9974,24 @@ public class ChatPage : Page
 			_mentionIds.Add(uid);
 			_mentionNames.Add(nm);
 		};
+		// 群聊：从当前会话的 members 取（ChatItem 已解析）
+		if (CurrentKind == "group" && _convId > 0)
+		{
+			try
+			{
+				foreach (ChatItem c in ChatListPage._chatsCache ?? new List<ChatItem>())
+				{
+					if (c == null || c.conv_id != _convId) { continue; }
+					for (int i = 0; i < c.memberIds.Count; i++)
+					{
+						add(c.memberIds[i], c.memberNames[i]);
+					}
+					break;
+				}
+			}
+			catch { }
+		}
+		// 单聊：好友 + 最近会话的 peer
 		try
 		{
 			foreach (ChatItem c in ChatListPage._chatsCache ?? new List<ChatItem>())
@@ -9894,7 +10055,9 @@ public class ChatPage : Page
 		for (int i = 0; i < _mentionNames.Count; i++)
 		{
 			string nm = _mentionNames[i];
-			if (ql.Length > 0 && nm.ToLowerInvariant().IndexOf(ql) < 0) { continue; }
+			// 大小写不敏感（IndexOf StringComparison.OrdinalIgnoreCase）
+			// 之前 LowerInvariant 只处理了英文字母，且用户反馈大小写要忽略
+			if (ql.Length > 0 && nm.IndexOf(ql, StringComparison.OrdinalIgnoreCase) < 0) { continue; }
 			shown++;
 			if (shown > 40) { break; }
 			string capName = nm;
@@ -10389,6 +10552,67 @@ public class ChatPage : Page
 		{
 			Api.Err("压缩失败，改用原图: " + ex.Message);
 			return null;
+		}
+	}
+
+	/// 发视频（kind=video，走文件上传通道）
+	private async void PickVideo()
+	{
+		try
+		{
+			Windows.Storage.Pickers.FileOpenPicker picker =
+				new Windows.Storage.Pickers.FileOpenPicker();
+			picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.VideosLibrary;
+			picker.FileTypeFilter.Add(".mp4");
+			picker.FileTypeFilter.Add(".mov");
+			picker.FileTypeFilter.Add(".avi");
+			picker.FileTypeFilter.Add(".mkv");
+			picker.FileTypeFilter.Add(".3gp");
+			Windows.Storage.StorageFile file = await picker.PickSingleFileAsync();
+			if (file == null) { return; }
+			_status.Text = "发送中…";
+			byte[] data;
+			using (Stream src = await file.OpenStreamForReadAsync())
+			{
+				MemoryStream ms = new MemoryStream();
+				await src.CopyToAsync(ms);
+				data = ms.ToArray();
+			}
+			if (data.Length > 60 * 1024 * 1024)
+			{
+				_status.Text = "视频太大（超过 60MB），请用文件方式发送";
+				return;
+			}
+			Api.UploadAttachment(data, file.Name, delegate(string path, long size)
+			{
+				if (string.IsNullOrEmpty(path))
+				{
+					UwpCompat.UiPost(delegate { _status.Text = "上传失败"; });
+					return;
+				}
+				Api.SendMedia(_convId, "video", path, file.Name,
+					(size <= 0) ? data.Length : size, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Text = "";
+						_forceBottom = true;
+						_lastSig = 0L;
+						Poll();
+					});
+				}, delegate(string err2)
+				{
+					UwpCompat.UiPost(delegate { _status.Text = "发送失败：" + err2; });
+				});
+			}, delegate(string err3)
+			{
+				UwpCompat.UiPost(delegate { _status.Text = "上传失败：" + err3; });
+			}, null);
+		}
+		catch (Exception ex)
+		{
+			_status.Text = "选视频失败：" + ex.Message;
+			Api.Err("PickVideo 失败: " + ex.Message);
 		}
 	}
 
