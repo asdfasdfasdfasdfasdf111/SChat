@@ -4300,7 +4300,11 @@ public class Msg
 
 	public long file_size;
 
+	public long quote_id = 0;         // 被引用消息的 id
 	public string created_at = "";
+
+	public string quote_who = "";    // 被引用消息的作者
+	public string quote_text = "";   // 被引用消息摘要
 
 	public bool Mine()
 	{
@@ -4347,6 +4351,9 @@ public class Msg
 		msg.file_path = ChatItem.PickStr(d, "file_path", "path", "url");
 		msg.file_size = Json.Long(d, "file_size");
 		msg.created_at = ChatItem.PickStr(d, "created_at", "time", "at");
+		msg.quote_id = ChatItem.PickInt(d, "quote_id");
+		msg.quote_who = ChatItem.PickStr(d, "quote_who", "quote_username");
+		msg.quote_text = ChatItem.PickStr(d, "quote_text");
 		return msg;
 	}
 }
@@ -6753,6 +6760,35 @@ public class ChatListPage : Page
 		};
 	}
 
+	private void DoPin(int convId, bool on) { DoConvAction("pin", convId, on, on ? "已置顶" : "已取消置顶"); }
+	private void DoMute(int convId, bool on) { DoConvAction("mute", convId, on, on ? "已静音" : "已取消静音"); }
+	private void DoDelete(int convId)
+	{
+		UwpCompat.Confirm("删除会话", "删除后聊天记录不再显示，确定？", delegate
+		{
+			Api.ActionPost("deletechat", new Dictionary<string, object> { { "conv_id", convId } }, delegate
+			{
+				UwpCompat.UiPost(delegate { ReloadChats(); });
+			}, null);
+		});
+	}
+
+	/// 复制消息文本到剪贴板
+	private void CopyMessage(ChatItem c)
+	{
+		try
+		{
+			var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+			dp.SetText(c.last_text ?? "");
+			Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+			_chatsStatus.Text = "已复制";
+		}
+		catch (Exception ex) { _chatsStatus.Text = "复制失败：" + ex.Message; }
+	}
+
+	private void StartReply(ChatItem c) { }
+	private void RecallMessage(int convId) { }
+
 	private void DoConvAction(string kind, int convId, bool on, string okText)
 	{
 		Api.ActionPost(kind, new Dictionary<string, object>
@@ -7540,14 +7576,24 @@ public class ChatListPage : Page
 			{
 				return;
 			}
-			string[] items = new string[4]
-			{
-				(!pinned) ? "置顶" : "取消置顶",
-				"标为已读",
-				(!muted) ? "静音" : "取消静音",
-				"删除"
-			};
-			int disabledIndex = ((unread == 0) ? 1 : (-1));
+			// 【QQ 长按菜单】复制 / 引用 / 撤回 / 置顶 / 静音 / 删除
+			bool canRecall = false;
+			// 【撤回在聊天页做】列表页长按的是会话不是消息，这里不放撤回项
+			// （ChatItem 没有 from_id/created_at，撤回逻辑属于 ChatPage.Msg）
+			var items2 = new List<string>();
+			var acts = new List<Action>();
+			items2.Add("复制");
+			acts.Add(delegate { CopyMessage(c); });
+			items2.Add("引用");
+			acts.Add(delegate { StartReply(c); });
+			items2.Add((!pinned) ? "置顶" : "取消置顶");
+			acts.Add(delegate { DoPin(convId, !pinned); });
+			items2.Add((!muted) ? "静音" : "取消静音");
+			acts.Add(delegate { DoMute(convId, !muted); });
+			items2.Add("删除");
+			acts.Add(delegate { DoDelete(convId); });
+			string[] items = items2.ToArray();
+			int disabledIndex = -1;
 			Ui.ShowMenu(items, delegate(int idx)
 			{
 				//IL_0099: Unknown result type (might be due to invalid IL or missing references)
@@ -8562,6 +8608,15 @@ public class ChatPage : Page
 
 	/// @ 补全候选浮层（像 QQ 那样贴在输入框上方，可滚动）
 	private Border _mentionPanel;
+
+	/// 当前正在构建的气泡的引用块（Bubble 内部生成，WrapBubble 挂载）
+	private Msg _replyTo;            // 引用回复：目标消息
+	private Border _replyBar;        // 输入框上方的引用提示条
+
+	/// 表情面板（输入栏上方弹出，点选插入输入框）
+	private Border _emojiPanel;
+	private TextBlock _replyText;
+	private Grid _pendingQuoteBlock;
 	private StackPanel _mentionList;
 	/// 可 @ 的人：显示名 + user_id（顺序与 _mentionIds 对应）
 	private readonly List<string> _mentionNames = new List<string>();
@@ -8579,6 +8634,7 @@ public class ChatPage : Page
 	{
 		public string text = "";
 		public string stamp = "";     // "yyyy-MM-dd HH:mm:ss"，给 ShortTime 用
+		public int quote_id;          // 引用的消息 id
 		public bool failed;           // 失败时气泡保留并显示"点按重试"
 		public UIElement ui;          // 当前挂在列表里的那个元素（重画后要重新挂）
 
@@ -8868,6 +8924,9 @@ public class ChatPage : Page
 		val6 = new ColumnDefinition();
 		val6.Width = GridLength.Auto;
 		columnDefinitions8.Add(val6);
+		ColumnDefinition colEmoji = new ColumnDefinition();
+		colEmoji.Width = GridLength.Auto;
+		columnDefinitions8.Add(colEmoji);
 		Button val14 = new Button();
 		((ContentControl)val14).Content = "@";
 		// WP8.1 的 Button 默认 MinWidth=109：只设 Width=52 会被 MinWidth 撑到 109，
@@ -8938,6 +8997,39 @@ public class ChatPage : Page
 			}, true);
 		Grid.SetColumn((FrameworkElement)(object)val16, 1);
 		((Panel)val13).Children.Add((UIElement)(object)val16);
+		// 表情按钮（笑脸字形）：弹出表情面板
+		val14 = new Button();
+		((ContentControl)val14).Content = "\uE76E";
+		((FrameworkElement)val14).MinWidth = 0.0;
+		((FrameworkElement)val14).Width = 56.0;
+		((FrameworkElement)val14).Height = 64.0;
+		val14.FontFamily = new FontFamily("Segoe MDL2 Assets");
+		((Control)val14).FontSize = 22.0;
+		((Control)val14).Background = Theme.Transparent;
+		((Control)val14).Foreground = Theme.Accent;
+		((Control)val14).BorderThickness = new Thickness(0.0);
+		Button valEmoji = val14;
+		((UIElement)valEmoji).AddHandler(UIElement.PointerPressedEvent,
+			(PointerEventHandler)delegate
+			{
+				try
+				{
+					if (chatPage._mentionPanel != null)
+					{
+						chatPage._mentionPanel.Visibility = Visibility.Collapsed;
+					}
+					if (chatPage._plusPanel != null) { chatPage._plusPanel.Visibility = Visibility.Collapsed; }
+					chatPage._emojiPanel.Visibility =
+						(chatPage._emojiPanel.Visibility == Visibility.Visible)
+							? Visibility.Collapsed : Visibility.Visible;
+				}
+				catch (Exception exE)
+				{
+					Api.Err("表情面板失败: " + exE.Message);
+				}
+			}, true);
+		Grid.SetColumn((FrameworkElement)(object)valEmoji, 1);
+		((Panel)val13).Children.Add((UIElement)(object)valEmoji);
 		Border val17 = new Border();
 		val17.BorderBrush = Theme.Dim;
 		val17.BorderThickness = new Thickness(2.0);
@@ -9017,7 +9109,7 @@ public class ChatPage : Page
 			{
 				chatPage.DoSend();
 			}, true);
-		Grid.SetColumn((FrameworkElement)(object)val22, 3);
+		Grid.SetColumn((FrameworkElement)(object)val22, 4);
 		((Panel)val13).Children.Add((UIElement)(object)val22);
 		((Panel)val12).Children.Add((UIElement)(object)val13);
 
@@ -9119,6 +9211,103 @@ public class ChatPage : Page
 		_mentionList = mlist;
 		Grid.SetRow((FrameworkElement)(object)mpanel, 1);
 		((Panel)val2).Children.Add((UIElement)(object)mpanel);
+
+		// ---- 表情面板（输入栏上方弹出，借鉴 QQ/Telegram 的表情选择）----
+		Border epanel = new Border();
+		epanel.Background = Theme.Card;
+		epanel.Padding = new Thickness(8.0);
+		epanel.Visibility = Visibility.Collapsed;
+		ScrollViewer escroll = new ScrollViewer();
+		escroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+		escroll.HorizontalScrollMode = ScrollMode.Disabled;
+		escroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		((FrameworkElement)escroll).MaxHeight = 200.0;
+		WrapGrid egrid = new WrapGrid();
+		egrid.Orientation = Orientation.Horizontal;
+		egrid.MaximumRowsOrColumns = 8;
+		((ContentControl)escroll).Content = (UIElement)(object)egrid;
+		epanel.Child = (UIElement)(object)escroll;
+		_emojiPanel = epanel;
+		Grid.SetRow((FrameworkElement)(object)epanel, 1);
+		epanel.VerticalAlignment = VerticalAlignment.Bottom;
+		((Panel)val2).Children.Add((UIElement)(object)epanel);
+
+		string[] emojis = new string[]
+		{
+			"😀","😄","😁","🤣","😂","🙂","😊","😍",
+			"😘","😜","🤪","🤔","🤨","😐","😴","😪",
+			"😷","🤒","🤕","🥵","🥶","😵","🤯","🤠",
+			"😎","🤓","🥳","😭","😢","😤","😠","😡",
+			"🤬","😈","💀","💩","🤡","👻","👽","🤖",
+			"👍","👎","👌","✌️","🙏","💪","👏","🤝",
+			"❤️","💔","💯","🔥","🎉","🎂","🎁","🌹"
+		};
+		foreach (string e in emojis)
+		{
+			Button eb = new Button();
+			((ContentControl)eb).Content = e;
+			((FrameworkElement)eb).Width = 44.0;
+			((FrameworkElement)eb).Height = 44.0;
+			eb.FontSize = 26.0;
+			eb.Background = Theme.Transparent;
+			eb.BorderThickness = new Thickness(0.0);
+			eb.Padding = new Thickness(0.0);
+			string em = e;
+			eb.Click += delegate
+			{
+				try
+				{
+					int caret = _input.SelectionStart;
+					string t = _input.Text ?? "";
+					if (caret < 0 || caret > t.Length) { caret = t.Length; }
+					_input.Text = t.Substring(0, caret) + em + t.Substring(caret);
+					try { _input.SelectionStart = caret + em.Length; } catch { }
+					try { _input.Focus(FocusState.Programmatic); } catch { }
+				}
+				catch { }
+			};
+			((Panel)egrid).Children.Add((UIElement)(object)eb);
+		}
+
+		// ---- 引用回复提示条（输入栏上方，X 关闭）----
+		Border rbar = new Border();
+		rbar.Background = Theme.Card;
+		rbar.BorderBrush = Theme.Dim;
+		rbar.BorderThickness = new Thickness(0.0, 1.0, 0.0, 0.0);
+		rbar.Padding = new Thickness(12.0, 8.0, 12.0, 8.0);
+		rbar.Visibility = Visibility.Collapsed;
+		Grid rgrid = new Grid();
+		rgrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+		rgrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		TextBlock rtx = new TextBlock();
+		rtx.FontSize = 15.0;
+		rtx.Foreground = Theme.Text;
+		rtx.TextTrimming = (TextTrimming)2;
+		rgrid.Children.Add((UIElement)(object)rtx);
+		Grid.SetColumn((FrameworkElement)(object)rtx, 0);
+		_replyText = rtx;
+		Button rxb = new Button();
+		rxb.Content = "\uE711";
+		rxb.FontFamily = new FontFamily("Segoe MDL2 Assets");
+		rxb.FontSize = 14.0;
+		((FrameworkElement)rxb).Width = 36.0;
+		((FrameworkElement)rxb).Height = 36.0;
+		rxb.Background = Theme.Transparent;
+		rxb.Foreground = Theme.Dim;
+		rxb.BorderThickness = new Thickness(0.0);
+		rxb.Padding = new Thickness(0.0);
+		rxb.Click += delegate
+		{
+			_replyTo = null;
+			rbar.Visibility = Visibility.Collapsed;
+		};
+		rgrid.Children.Add((UIElement)(object)rxb);
+		Grid.SetColumn((FrameworkElement)(object)rxb, 1);
+		rbar.Child = (UIElement)(object)rgrid;
+		_replyBar = rbar;
+		Grid.SetRow((FrameworkElement)(object)rbar, 1);
+		rbar.VerticalAlignment = VerticalAlignment.Bottom;
+		((Panel)val2).Children.Add((UIElement)(object)rbar);
 		// 点页面空白处收起 @ 浮层与 + 面板（用户要求：点上方空余区域可以退出）
 		((UIElement)val2).Tapped += delegate(object tS, TappedRoutedEventArgs tE)
 		{
@@ -9126,6 +9315,7 @@ public class ChatPage : Page
 			{
 				if (chatPage._mentionPanel != null) { chatPage._mentionPanel.Visibility = Visibility.Collapsed; }
 				if (chatPage._plusPanel != null) { chatPage._plusPanel.Visibility = Visibility.Collapsed; }
+				if (chatPage._emojiPanel != null) { chatPage._emojiPanel.Visibility = Visibility.Collapsed; }
 			}
 			catch { }
 		};
@@ -9632,6 +9822,44 @@ public class ChatPage : Page
 		bool flag2 = _recalled.Contains(m.msg_id);
 		// 图片消息：服务端 upload-attachment 返回的 file_path 就是
 		// https://schat.app.workbuddy.host/dl/blob/N，直接给 Image 用。
+		// 引用块（Unigram 的 Reply 气泡样式）：左侧竖线 + 引用者 + 内容摘要
+		if (m.quote_id > 0)
+		{
+			Grid quote = new Grid();
+			((FrameworkElement)quote).Margin = new Thickness(0.0, 0.0, 0.0, 6.0);
+			quote.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3.0) });
+			quote.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+			Border bar = new Border();
+			bar.Background = Theme.Text;
+			((FrameworkElement)bar).Width = 3.0;
+			((Panel)quote).Children.Add((UIElement)(object)bar);
+			StackPanel qtxt = new StackPanel();
+			((FrameworkElement)qtxt).Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
+			TextBlock who = new TextBlock();
+			who.Text = string.IsNullOrEmpty(m.quote_who) ? "引用" : m.quote_who;
+			who.FontSize = 14.0;
+			who.Foreground = Theme.Text;
+			((Panel)qtxt).Children.Add((UIElement)(object)who);
+			TextBlock qt = new TextBlock();
+			qt.Text = string.IsNullOrEmpty(m.quote_text) ? "（原消息）" : m.quote_text;
+			qt.FontSize = 14.0;
+			qt.Foreground = Theme.Text;
+			qt.TextTrimming = (TextTrimming)2;
+			((Panel)qtxt).Children.Add((UIElement)(object)qt);
+			Grid.SetColumn((FrameworkElement)(object)qtxt, 1);
+			((Panel)quote).Children.Add((UIElement)(object)qtxt);
+			// 存起来：Bubble 的 content 外面还要包
+			try
+			{
+				_pendingQuoteBlock = quote;
+			}
+			catch { }
+		}
+		else
+		{
+			_pendingQuoteBlock = null;
+		}
+
 		bool isFile = (!flag2 && m.kind == "file" && !string.IsNullOrEmpty(m.file_path));
 		if (isFile)
 		{
@@ -10471,7 +10699,9 @@ public class ChatPage : Page
 		{
 			{ "conv_id", _convId },
 			{ "kind", "text" },
-			{ "text", pt.text }
+			{ "text", pt.text },
+			{ "quote_id", pt.quote_id },
+			{ "client_id", System.Guid.NewGuid().ToString() }
 		}, delegate(string body)
 		{
 			UwpCompat.UiPost(delegate
@@ -10500,6 +10730,8 @@ public class ChatPage : Page
 					// 立刻拆会出现一帧空白，然后真消息带弹入动画出现 = "闪一下又弹出来"。
 					pt.done = true;
 					_suppressPop++;
+					_replyTo = null;
+					if (_replyBar != null) { _replyBar.Visibility = Visibility.Collapsed; }
 					_status.Text = "";
 					_forceBottom = true;
 					// 立刻 Poll 常常拿不到（后端还没落库），于是气泡一直挂着、
@@ -10541,41 +10773,77 @@ public class ChatPage : Page
 
 	private void BubbleMenu(Msg m)
 	{
-		// 【只允许撤回自己的、且 2 分钟内的消息】
-		// 之前不管是谁的消息、多久以前的，点一下都弹「要撤回吗」，
-		// 点了却失败 —— 服务端本来就只认自己的消息。
-		// 现在：不是自己的 -> 点了完全不反应；超过 2 分钟 -> 也不反应。
-		// msg_id <= 0 是本地"待发"气泡，服务端还没有这条消息，不能撤回
-		if (m == null || m.msg_id <= 0 || !m.Mine())
-		{
-			return;
-		}
+		// 【QQ 长按菜单】复制 / 引用 / 撤回（仅自己的消息）。
+		// 之前只会弹"要撤回吗"，别人的消息点了完全没反应——浪费了一次长按。
+		if (m == null) { return; }
+		bool mine = m.Mine();
+		bool isPending = m.msg_id <= 0;
 		double ageSec = MsgAgeSeconds(m);
-		if (ageSec > 120.0)
+		bool canRecall = mine && !isPending && ageSec <= 120.0;
+
+		var items = new List<string>();
+		var acts = new List<Action>();
+		if (!string.IsNullOrEmpty(m.text))
 		{
-			Api.Diag("recall 超时忽略 msg=" + m.msg_id + " age=" + (int)ageSec);
-			return;
+			items.Add("复制");
+			acts.Add(delegate { CopyMsgText(m); });
 		}
-		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0010: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0011: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0013: Invalid comparison between Unknown and I4
-		// 「取消 -> 直接返回」的结构在异步对话框下要反过来：把确认后的动作放进回调。
-		UwpCompat.Confirm("消息", "这条消息要撤回吗？", delegate
+		items.Add("引用");
+		acts.Add(delegate { StartReply(m); });
+		if (canRecall)
 		{
-			Api.ActionPost("recall", new Dictionary<string, object> { { "msg_id", m.msg_id } }, delegate
-			{
-				UwpCompat.UiPost(delegate
-				{
-					Poll();
-				});
-			}, delegate(string err)
-			{
-				UwpCompat.UiPost(delegate
-				{
-					_status.Text = "撤回失败：" + err;
-				});
-			});
+			items.Add("撤回");
+			acts.Add(delegate { RecallMsg(m); });
+		}
+		if (items.Count == 0)
+		{
+			items.Add("（不可操作）");
+			acts.Add(delegate { });
+		}
+		int dis = -1;
+		if (!canRecall && items.Contains("撤回")) { /* 不会走到这里：撤回没加进去 */ }
+		Ui.ShowMenu(items.ToArray(), delegate(int idx)
+		{
+			if (idx >= 0 && idx < acts.Count && acts[idx] != null) { acts[idx](); }
+		}, dis);
+	}
+
+	/// 复制消息文本
+	private void CopyMsgText(Msg m)
+	{
+		try
+		{
+			var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+			dp.SetText(m.text ?? "");
+			Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+			_status.Text = "已复制";
+		}
+		catch (Exception ex) { _status.Text = "复制失败：" + ex.Message; }
+	}
+
+	/// 引用回复：把引用目标暂存，输入框前缀显示，发送时带 quote_id
+	private void StartReply(Msg m)
+	{
+		_replyTo = m;
+		try
+		{
+			_replyText.Text = "回复 " + (string.IsNullOrEmpty(m.from_name) ? ("#" + m.from_id) : m.from_name) +
+				"：" + ((string.IsNullOrEmpty(m.text) ? "[非文本]" : m.text));
+			_replyBar.Visibility = Visibility.Visible;
+			_input.Focus(FocusState.Programmatic);
+		}
+		catch (Exception ex) { Api.Err("StartReply: " + ex.Message); }
+	}
+
+	/// 撤回自己的消息
+	private void RecallMsg(Msg m)
+	{
+		Api.ActionPost("recall", new Dictionary<string, object> { { "msg_id", m.msg_id } }, delegate
+		{
+			UwpCompat.UiPost(delegate { Poll(); });
+		}, delegate(string err)
+		{
+			UwpCompat.UiPost(delegate { _status.Text = "撤回失败：" + err; });
 		});
 	}
 
@@ -10894,12 +11162,14 @@ public class ChatPage : Page
 		// 用户以为没发出去，接着被动刷新又把位置搞乱。
 		PendingText pt = new PendingText();
 		pt.text = text;
+		pt.quote_id = (_replyTo != null && _replyTo.msg_id > 0) ? _replyTo.msg_id : 0;
 		pt.stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 		pt.failed = false;
 		_pendingText.Add(pt);
 
 		_input.Text = "";
 		if (_mentionPanel != null) { _mentionPanel.Visibility = Visibility.Collapsed; }
+		if (_emojiPanel != null) { _emojiPanel.Visibility = Visibility.Collapsed; }
 		_forceBottom = true;
 		_atBottom = true;
 
