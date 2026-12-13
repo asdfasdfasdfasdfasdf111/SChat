@@ -8,7 +8,7 @@ const KEY = 'test_key'
 const HOST = 'https://schat.app.workbuddy.host'
 const SC = 'XCKN4N4XCB'
 const GROUP = 37
-const MODEL = 'cn:glm-5.3-flash'   // 当前用的模型； hy4-preview-f 上游无健康账号(11102)   // 用户指定 Hy4 预览版；上游无健康账号，用 hy4std 顶上
+const CHAT_MODEL = 'cn:hy4flash-free'  // 闲聊用（用户指定）；播报仍用 glm（格式稳）
 const ME_ID = 20            // swim111
 
 const login = await fetch(`${HOST}/backend/auth.php?sharecode=${SC}&action=login`, {
@@ -23,12 +23,12 @@ const send = async (text) => fetch(`${HOST}/touch.php?sharecode=${SC}&action=sen
   body: JSON.stringify({ conv_id: GROUP, kind: 'text', text }),
 }).then(r => r.json())
 
-const llm = async (sys, user) => {
+const llm = async (sys, user, model) => {
   // 用多轮消息把"群聊上下文"和"要接的话"分开，避免模型把群消息当求助文本分析
   const r = await fetch('http://127.0.0.1:7863/v1/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + KEY },
-    body: JSON.stringify({ model: MODEL, messages: [
+    body: JSON.stringify({ model: model || 'cn:glm-5.3-flash', messages: [
       { role: 'system', content: sys },
       { role: 'user', content: user },
       { role: 'assistant', content: '喵酱收到喵～(｡•̀ᴗ-)✧' },
@@ -52,10 +52,10 @@ if (chatMode) {
   if (!others.length && !FORCE) { console.log(JSON.stringify({ ok: true, note: '没有需要回复的新消息' })); process.exit(0) }
   // --force：包含自己发的消息（测试 bug 分流用）
   const pool = (FORCE ? msgs : others).slice(-8)
-  // 优先取最近一条**含 bug/反馈关键词**的消息；没有关键词就取最新一条
-  const kw = /(bug|Bug|BUG|反馈|报错|坏了|用不了|闪退|白屏|修复|崩溃|卡)/
-  const hit = [...pool].reverse().find(m => kw.test(String(m.text || '')))
-  const last = hit || (FORCE ? pool : others)[(FORCE ? pool : others).length - 1]
+  // 只看**最新一条**是否 bug：不扫历史（否则旧的 bug 消息会一直被重复回应）
+  const kw = /(bug|Bug|BUG|报错|坏了|用不了|闪退|白屏|崩溃|无法)/
+  const last = (FORCE ? pool : others)[(FORCE ? pool : others).length - 1]
+  const hit = last && kw.test(String(last.text || ''))
   // bug 类消息走固定应答（不进模型，语气稳定且不跑偏）
   if (hit) {
     out = '收到喵～问题已记下，会转告主人排查的喵♪'
