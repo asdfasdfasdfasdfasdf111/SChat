@@ -36,9 +36,15 @@ const DEFAULTS = {
   // 对外鉴权：客户端要带的 key（留空不校验）
   api_key: '',
   // ── 过滤器（用户要求：提示词不许进来，工具只放行一个）──
-  // restricted：只暴露 allow_tools 里的工具，其余一律不执行
-  // full      ：暴露全部工具（仅调试用）
+  // model      ：把自己当作「模型」被别的 agent 调用 ——
+  //              接收调用方传来的 tools，转发给上游，把上游返回的
+  //              tool_calls **原样回传**，由调用方执行。本进程不执行任何工具。
+  // restricted ：只暴露 allow_tools 里的工具，其余一律不执行（推送场景）
+  // full       ：暴露全部工具（仅调试用）
   mode: 'restricted',
+  // model 模式下是否丢弃调用方的 system。
+  // false = 保留（对方 agent 的提示词里含工具使用协议，丢了它就不会调工具）
+  strip_system_in_model_mode: false,
   allow_tools: ['push_gateway'],
   // 客户端消息里这些 role 一律丢弃（防止注入假工具结果 / 自带纪律冲突）
   drop_roles: ['system', 'developer', 'tool'],
@@ -307,6 +313,46 @@ async function runAgent(cfg, userMessages, log) {
   return { content: '（达到最大工具轮数上限，未得到最终答复）', trace, rounds: cfg.max_rounds }
 }
 
+/**
+ * model 模式：把本服务当成"一个模型"来用。
+ * 调用方（例如 WorkBuddy）把自己的 prompt + 工具清单发过来，
+ * 我们转给上游模型，然后把上游的响应**原样**返回 —— 包括 tool_calls。
+ * 工具由调用方执行，本进程不碰。
+ */
+async function serveAsModel(cfg, payload, send, log) {
+  const msgs = Array.isArray(payload.messages) ? payload.messages : []
+  const tools = Array.isArray(payload.tools) ? payload.tools : []
+  const body = {
+    model: cfg.model,
+    messages: cfg.strip_system_in_model_mode ? msgs.filter((m) => m.role !== 'system') : msgs,
+    temperature: payload.temperature ?? 0.2,
+  }
+  if (tools.length) {
+    // 关键：用**调用方的**工具清单，不是我们自己的
+    body.tools = tools
+    body.tool_choice = payload.tool_choice || 'auto'
+  }
+  log(`model-mode tools=${tools.length} msgs=${body.messages.length}`)
+  const r = await fetch(cfg.upstream_base.replace(/\/$/, '') + '/chat/completions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(cfg.upstream_key ? { authorization: 'Bearer ' + cfg.upstream_key } : {}),
+    },
+    body: JSON.stringify(body),
+  })
+  const text = await r.text()
+  if (!r.ok) return send(502, { error: { message: `上游 ${r.status}: ${text.slice(0, 300)}` } })
+  // 原样回传：tool_calls 一个字段都不改，调用方照着执行即可。
+  // 注意要解析后返回对象 —— 直接把字符串交给 send 会被二次 JSON.stringify，
+  // 客户端收到的是一个字符串而不是对象，工具协议直接失效。
+  let obj
+  try { obj = JSON.parse(text) } catch {
+    return send(502, { error: { message: '上游返回非 JSON: ' + text.slice(0, 200) } })
+  }
+  return send(200, obj)
+}
+
 const cfg = loadCfg()
 const log = (m) => console.error('[agent] ' + m)
 
@@ -320,7 +366,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/health'))) {
     return send(200, { ok: true, model: cfg.model, upstream: cfg.upstream_base, workdir: cfg.workdir,
-      mode: cfg.mode, allow_tools: cfg.allow_tools, exposed: exposedTools(cfg).map((t) => t.function.name) })
+      mode: cfg.mode, allow_tools: cfg.allow_tools, exposed: exposedTools(cfg).map((t) => t.function.name),
+      note: cfg.mode === 'model' ? '作为模型被调用：转发调用方 tools，原样回 tool_calls，本机不执行' : '作为 agent 被调用：本机执行工具' })
   }
   if (req.method !== 'POST' || !req.url.startsWith('/v1/chat/completions')) {
     return send(404, { error: { message: 'not found' } })
@@ -335,6 +382,13 @@ const server = http.createServer(async (req, res) => {
   try { payload = JSON.parse(raw) } catch { return send(400, { error: { message: 'bad json' } }) }
 
   const msgs = Array.isArray(payload.messages) ? payload.messages : []
+  // ── 方向一：被当成「模型」调用（WorkBuddy 把自己的工具发过来，我们回 tool_calls）──
+  if (cfg.mode === 'model') {
+    try { return await serveAsModel(cfg, payload, send, log) }
+    catch (e) { log('model-mode FAIL ' + e.message); return send(502, { error: { message: String(e.message || e) } }) }
+  }
+
+  // ── 方向二：被当成「agent」调用（本机执行工具）──
   // ── 入站过滤（用户要求：提示词不许进来）──
   // system / developer：客户端自带的纪律，一律丢弃，用本服务的；
   // tool：**绝对不能让客户端伪造工具结果**；
