@@ -18,7 +18,8 @@ using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.Data.Xml.Dom;
 using Windows.ApplicationModel.Activation;
-using Windows.ApplicationModel.Core;
+// Windows.ApplicationModel.Core 在 Windows 8.1 上不存在；
+// 全项目并未使用 CoreApplication，故该 using 直接去掉即可。
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -1782,7 +1783,13 @@ public static class Api
 				{
 					wreq.Headers.TryAppendWithoutValidation("Cookie", ck2);
 				}
-				wreq.Content = new Windows.Web.Http.HttpBufferContent(body.AsBuffer());
+				// 【必须显式设 multipart 的 Content-Type】不设的话服务端 parseMultipart
+				// 拿不到 boundary，直接回"没有收到文件"，表现就是图片永远发不出去。
+				Windows.Web.Http.HttpBufferContent wcontent =
+					new Windows.Web.Http.HttpBufferContent(body.AsBuffer());
+				wcontent.Headers.TryAppendWithoutValidation("Content-Type",
+					"multipart/form-data; boundary=" + boundary);
+				wreq.Content = wcontent;
 
 				Windows.Foundation.IAsyncOperationWithProgress<Windows.Web.Http.HttpResponseMessage,
 					Windows.Web.Http.HttpProgress> op = whc.SendRequestAsync(wreq);
@@ -2381,6 +2388,9 @@ public partial class App : Application
 		{
 			Log("=== OnLaunched enter ===");
 
+			// 主题偏好必须在建任何界面之前读回，否则先按默认深色画一遍再变会闪。
+			try { Theme.Load(); } catch (Exception exTheme) { Log("[boot] Theme.Load 失败: " + exTheme.Message); }
+
 			// 1) 先把窗口挂上并激活 —— 这三行不做任何可能失败的事
 			try
 			{
@@ -2683,14 +2693,13 @@ public partial class App : Application
 public static class GenTheme
 {
 	public static readonly Brush Bg = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)0, (byte)0, (byte)0));
+	public static Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
 
-	public static readonly Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
-
-	public static readonly Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
+	public static Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
 
 	public static readonly Brush Accent = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
 
-	public static readonly Brush Text = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+	public static Brush Text = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue));
 
 	public static readonly Brush TextDim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
 
@@ -2802,7 +2811,7 @@ public class GenRegisterPage : Page
 		val = new Border();
 		((FrameworkElement)val).Height = 12.0;
 		children3.Add((UIElement)(object)val);
-		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("发送验证码", delegate
+		((Panel)body).Children.Add((UIElement)(object)Ui.CountdownButton("发送验证码", 30, delegate
 		{
 			if (this.SendCode != null)
 			{
@@ -2868,7 +2877,7 @@ public class GenForgotPage : Page
 		val = new Border();
 		((FrameworkElement)val).Height = 12.0;
 		children2.Add((UIElement)(object)val);
-		((Panel)body).Children.Add((UIElement)(object)Ui.Ghost("发送验证码", delegate
+		((Panel)body).Children.Add((UIElement)(object)Ui.CountdownButton("发送验证码", 30, delegate
 		{
 			if (this.SendCode != null)
 			{
@@ -3318,7 +3327,7 @@ public static class Metro
 
 	public static readonly Brush Fg = (Brush)new SolidColorBrush(Colors.White);
 
-	public static readonly Brush Dim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
+	public static Brush Dim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
 
 	public static readonly Brush Danger = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, (byte)69, (byte)58));
 
@@ -4453,17 +4462,62 @@ public static class Notify
 }
 public static class Theme
 {
-	public static readonly Brush Bg = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)0, (byte)0, (byte)0));
+	// 深/浅需要可切换，所以 Bg/Card/Bubble/Text/Dim 都不能是 readonly。
+	// 切换后必须重建页面：旧 Brush 已被现有控件持有，改字段不会回溯生效。
+	public static bool IsDark = true;
 
-	public static readonly Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
+	public static Brush Bg = (Brush)new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
 
-	public static readonly Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
+	public static void SetDark(bool dark)
+	{
+		IsDark = dark;
+		if (dark)
+		{
+			Bg     = (Brush)new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
+			Card   = (Brush)new SolidColorBrush(Color.FromArgb(255, 28, 28, 30));
+			Bubble = (Brush)new SolidColorBrush(Color.FromArgb(255, 38, 38, 40));
+			Text   = (Brush)new SolidColorBrush(Colors.White);
+			Dim    = (Brush)new SolidColorBrush(Color.FromArgb(255, 134, 134, 139));
+		}
+		else
+		{
+			Bg     = (Brush)new SolidColorBrush(Color.FromArgb(255, 243, 243, 243));
+			Card   = (Brush)new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
+			Bubble = (Brush)new SolidColorBrush(Color.FromArgb(255, 232, 232, 236));
+			Text   = (Brush)new SolidColorBrush(Color.FromArgb(255, 20, 20, 20));
+			Dim    = (Brush)new SolidColorBrush(Color.FromArgb(255, 96, 96, 100));
+		}
+		try
+		{
+			Windows.Storage.ApplicationData.Current.LocalSettings.Values["theme.dark"] = dark ? 1 : 0;
+		}
+		catch
+		{
+		}
+	}
+
+	public static void Load()
+	{
+		try
+		{
+			object v = Windows.Storage.ApplicationData.Current.LocalSettings.Values["theme.dark"];
+			SetDark(!(v != null && (int)v == 0));
+		}
+		catch
+		{
+			SetDark(true);
+		}
+	}
+
+	public static Brush Card = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
+
+	public static Brush Bubble = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
 
 	public static readonly Brush Accent = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
 
-	public static readonly Brush Text = (Brush)new SolidColorBrush(Colors.White);
+	public static Brush Text = (Brush)new SolidColorBrush(Colors.White);
 
-	public static readonly Brush Dim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
+	public static Brush Dim = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)134, (byte)134, (byte)139));
 
 	public static readonly Brush Danger = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, byte.MaxValue, (byte)69, (byte)58));
 
@@ -4884,6 +4938,46 @@ public static class Ui
 		return val2;
 	}
 
+	/// 点一下就灰掉并倒计时，防止重复点击（验证码按钮的标准行为）。
+	public static Button CountdownButton(string text, int seconds, Action onClick, double height = 56.0)
+	{
+		Button b = Ghost(text, null, height);
+		int left = 0;
+		Windows.UI.Xaml.DispatcherTimer t = null;
+		b.Click += delegate
+		{
+			if (left > 0)
+			{
+				return;
+			}
+			if (onClick != null)
+			{
+				onClick();
+			}
+			left = seconds;
+			b.IsEnabled = false;
+			b.Content = left + " 秒后重发";
+			t = new Windows.UI.Xaml.DispatcherTimer();
+			t.Interval = TimeSpan.FromSeconds(1.0);
+			t.Tick += delegate
+			{
+				left--;
+				if (left <= 0)
+				{
+					t.Stop();
+					b.Content = text;
+					b.IsEnabled = true;
+				}
+				else
+				{
+					b.Content = left + " 秒后重发";
+				}
+			};
+			t.Start();
+		};
+		return b;
+	}
+
 	public static Button Ghost(string text, Action onClick, double height = 56.0)
 	{
 		//IL_000d: Unknown result type (might be due to invalid IL or missing references)
@@ -4964,13 +5058,18 @@ public static class Ui
 		((FrameworkElement)val3).Height = 58.0;
 		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
 		StackPanel val5 = val3;
-		// 返回键统一走 Ui.BackButton（52x52 + Segoe MDL2 原生字形），
-		// 保证聊天页和其它页面的返回键外观完全一致。
-		((Panel)val5).Children.Add((UIElement)(object)Ui.BackButton(delegate
-		{
-			Nav.Back();
-		}));
+		// 【这里不要加返回键】返回键由下面的 setHdr 统一提供，只加一次。
+		// 曾经这里也加了一个，导致每个页面出现两个返回键：
+		// 一个贴在标题左侧（把 overline 挤到右边），另一个外层的还往上飘到状态栏，
+		// 表现就是「公共帖子 / 帖子」上下错位 + 两个返回箭头。
 		TextBlock val6 = null;
+		// 【不再重复标题】overline 是标题上方的小字（面包屑）。
+		// 但多处调用把它和 title 写成同一个词（如 Scaffold("公共频道","公共频道")），
+		// 于是页面上"公共频道"出现两次：上面小字一次、下面大字一次，
+		// 看起来就是抬头被复制了一份。
+		// 规则：只有 overline 非空且与 title 不同时才画。
+		if (!string.IsNullOrEmpty(overline) && overline != title)
+		{
 		UIElementCollection children = ((Panel)val5).Children;
 		val6 = new TextBlock();
 		val6.Text = overline;
@@ -4978,6 +5077,7 @@ public static class Ui
 		val6.Foreground = Theme.Text;
 		((FrameworkElement)val6).VerticalAlignment = (VerticalAlignment)1;
 		children.Add((UIElement)(object)val6);
+		}
 		((Panel)val4).Children.Add((UIElement)(object)val5);
 		UIElementCollection children2 = ((Panel)val4).Children;
 		val6 = new TextBlock();
@@ -5166,38 +5266,31 @@ public static class Ui
 		{
 			(host.Children).Add(content);
 		}
+		if (onHold != null)
+		{
+			// 【务必用 += 而不是 AddHandler】
+			// UIElement.AddHandler(RoutedEvent, object, bool) 要求运行期委托类型
+			// 与 RoutedEvent 期望的处理程序类型**完全一致**；传匿名委托进去会在
+			// AddHandler 内部抛 "Value does not fall within the expected range"。
+			// 8036d77 已经踩过一次（整个 RenderChats 第一行就中断、所有数据页空白），
+			// 9.5.2 又加回去重犯了。+= 走匿名方法到目标委托的按签名转换，没有这个限制。
+			host.Holding += delegate(object hs, HoldingRoutedEventArgs he)
+			{
+				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
+				{
+					he.Handled = true;
+					onHold();
+				}
+			};
+			// 触摸长按在某些机型上需要显式开启
+			try { ((UIElement)host).IsHoldingEnabled = true; } catch { }
+		}
 		if (onTap != null)
 		{
 			host.Tapped += delegate(object ts, TappedRoutedEventArgs te)
 			{
-				Api.Diag("HOLDROW-TAP");
 				onTap();
 			};
-		}
-		if (onHold != null)
-		{
-			// 【长按收不到的根因】容器若被 Button 包着（Ui.Row 就是 Button），
-			// Button 的类处理器会把 PointerPressed 标记为已处理，
-			// 手势识别被打断，普通 += 订阅的 Holding 永远不触发。
-			// 必须用 AddHandler(..., handledEventsToo: true)，和发送按钮同一个坑。
-			host.AddHandler(UIElement.HoldingEvent,
-				delegate(object hs, HoldingRoutedEventArgs he)
-				{
-					if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
-					{
-						he.Handled = true;
-						onHold();
-					}
-				}, true);
-			// Tapped 同理，防止外层 Button 吞掉
-			if (onTap != null)
-			{
-				host.AddHandler(UIElement.TappedEvent,
-					(TappedEventHandler)delegate(object ts, TappedRoutedEventArgs te)
-					{
-						onTap();
-					}, true);
-			}
 		}
 		// 按下高亮，纯视觉反馈，不影响 Tapped
 		SolidColorBrush tint = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
@@ -5793,8 +5886,15 @@ public class LoginPage : Page
 		((FrameworkElement)val3).VerticalAlignment = (VerticalAlignment)1;
 		((FrameworkElement)val3).Margin = new Thickness(14.0, 0.0, 0.0, 16.0);
 		TextBlock val4 = val3;
+		// 发验证码必须有反馈：点完立刻灰掉并倒计时 30 秒，否则用户会一直点。
+		Windows.UI.Xaml.DispatcherTimer _codeTimer = null;
+		int _codeLeft = 0;
 		((UIElement)val4).PointerReleased += (PointerEventHandler)delegate
 		{
+			if (_codeLeft > 0)
+			{
+				return;
+			}
 			string text2 = e.Value.Trim();
 			if (text2.Length == 0)
 			{
@@ -5812,6 +5912,29 @@ public class LoginPage : Page
 						string text4 = Json.Str(d2, "error");
 						_status.Foreground = ((!(text4 != "")) ? Theme.Dim : Theme.Danger);
 						_status.Text = ((text4 != "") ? text4 : ((!(text3 != "")) ? "已发送，请查邮箱" : ("验证码（开发模式）：" + text3)));
+						if (text4 == "")
+						{
+							_codeLeft = 30;
+							val4.Foreground = Theme.Dim;
+							val4.Text = "30 秒后重发";
+							_codeTimer = new Windows.UI.Xaml.DispatcherTimer();
+							_codeTimer.Interval = TimeSpan.FromSeconds(1.0);
+							_codeTimer.Tick += delegate
+							{
+								_codeLeft--;
+								if (_codeLeft <= 0)
+								{
+									_codeTimer.Stop();
+									val4.Foreground = Theme.Accent;
+									val4.Text = "发送验证码";
+								}
+								else
+								{
+									val4.Text = _codeLeft + " 秒后重发";
+								}
+							};
+							_codeTimer.Start();
+						}
 					});
 				}, delegate(string err2)
 				{
@@ -6484,11 +6607,24 @@ public class ChatListPage : Page
 					}
 					catch (Exception exRow)
 					{
-						Api.Err("ChatRowUi 失败 id=" + list2[j].conv_id + " : " + exRow.GetType().Name + " " + exRow.Message);
+						// 取证：把堆栈第一帧也带上，屏幕上直接能看出是哪个方法炸的
+						string where = "";
+						try
+						{
+							string st2 = exRow.StackTrace ?? "";
+							int cut = st2.IndexOf('\n');
+							where = (cut > 0 ? st2.Substring(0, cut) : st2).Trim();
+						}
+						catch
+						{
+						}
+						Api.Err("ChatRowUi 失败 conv=" + list2[j].conv_id + " : " +
+							exRow.GetType().Name + " " + exRow.Message + " @ " + where);
 						try
 						{
 							TextBlock bad = new TextBlock();
-							bad.Text = "会话 " + list2[j].conv_id + " 渲染失败：" + exRow.Message;
+							bad.Text = "会话 " + list2[j].conv_id + " 渲染失败\n" + exRow.Message +
+								(where.Length > 0 ? ("\n" + where) : "");
 							bad.FontSize = 12.0;
 							bad.Foreground = Theme.Danger;
 							bad.TextWrapping = TextWrapping.Wrap;
@@ -7679,9 +7815,58 @@ public class ChatPage : Page
 	/// 上一次渲染的消息内容签名：没变化就不重建，避免轮询时整页闪烁
 	private long _lastSig;
 
-	/// 发送中的本地图片气泡：轮询重画后必须重新挂回列表末尾，
-	/// 否则 Children.Clear 会把它们一起清掉，看起来就是"图没发出去"。
-	private readonly List<UIElement> _pendingShells = new List<UIElement>();
+	/// 发送中的图片：本地预览 + 状态，失败保留可重试。
+	/// 轮询重画后必须把 ui 重新挂回列表末尾，否则 Children.Clear 会连带清掉，
+	/// 看起来就是"图根本没发出去"。
+	private readonly List<PendingPhoto> _pendingPhotos = new List<PendingPhoto>();
+
+	private class PendingPhoto
+	{
+		public byte[] data;
+		public BitmapImage preview;
+		public bool failed;
+		public string status = "发送中…";
+		public UIElement ui;
+		public TextBlock statusText;   // 直接改它，避免整块重建
+	}
+
+	/// 用户**实际**停没停在底部。由 ViewChanged 维护，不是渲染那一刻现读 ——
+	/// 现读会在"刚 Clear 完 / 视口高度刚变"时读到 0 或过期值，
+	/// 于是把明明在底部的人判成"在浏览"，表现为发完消息弹回最上方。
+	private bool _atBottom = true;
+
+	/// 置 true 后，下一次渲染无条件贴底（发送、发图、点重试时设）。
+	private bool _forceBottom = true;
+
+	/// 已渲染到界面上的消息 id 序列（按渲染顺序）。
+	/// 用途：下一次轮询时如果只是"尾部多了几条"，就只追加那几条，
+	/// 而不是 Clear() 重建整页 —— 整页重建是闪烁/跳动的结构性来源。
+	/// 需要抑制"弹入动画"的条数。
+	/// 本地待发气泡在点发送时就已经弹入过了；等服务端确认后换成真气泡时
+	/// 再弹一次 = 用户看到的"又蹦出来一下"。所以替换来的那条不再做动画。
+	private int _suppressPop;
+
+	private readonly List<int> _renderedIds = new List<int>();
+
+	/// 上一次渲染时的撤回集合大小。它变了就必须整页重建（要改旧气泡的文字）。
+	private int _renderedRecallCount;
+
+	/// 待发文字消息：先在界面画出来，后端确认后再由 Poll 换成真消息。
+	private readonly List<PendingText> _pendingText = new List<PendingText>();
+
+	private class PendingText
+	{
+		public string text = "";
+		public string stamp = "";     // "yyyy-MM-dd HH:mm:ss"，给 ShortTime 用
+		public bool failed;           // 失败时气泡保留并显示"点按重试"
+		public UIElement ui;          // 当前挂在列表里的那个元素（重画后要重新挂）
+
+		// 服务端已确认：真实消息到了，但**先不要立刻拆掉本地气泡**。
+		// 立刻拆 → 屏幕上会有一帧"消息消失"，随后真消息带弹入动画出现，
+		// 看起来就是"发完闪一下又弹出来"。改成等渲染把真消息挂上去后，
+		// 在同一个渲染帧里悄悄撤掉本地气泡（PruneDonePending）。
+		public bool done;
+	}
 
 	public ChatPage()
 	{
@@ -7822,6 +8007,14 @@ public class ChatPage : Page
 		StackPanel val8 = val;
 		((Panel)val8).Children.Add((UIElement)(object)Ui.Label(CurrentTitle, 20.0, Theme.Text));
 		_status = Ui.Label("", 12.0, Theme.Dim);
+		// 【必须固定高度】_status 在 row0（Auto）里，文字会在 "" / "12 条消息" /
+		// "发送中…" / "发送失败：…" 之间变化，每变一次 row0 就长高一行，
+		// row1（消息区）就相应缩短 —— 滚动偏移不变但可视底边上移，
+		// 表现就是"进对话刷新后弹上去一点 / 发完消息弹上去"。
+		// 固定成一行高度后，状态文字怎么变都不再推动布局。
+		((FrameworkElement)_status).Height = 18.0;
+		((FrameworkElement)_status).VerticalAlignment = VerticalAlignment.Center;
+		_status.TextTrimming = TextTrimming.CharacterEllipsis;
 		((Panel)val8).Children.Add((UIElement)(object)_status);
 		Grid.SetColumn((FrameworkElement)(object)val8, 1);
 		((Panel)val5).Children.Add((UIElement)(object)val8);
@@ -7860,6 +8053,46 @@ public class ChatPage : Page
 		val11.VerticalScrollBarVisibility = (ScrollBarVisibility)1;
 		((Control)val11).Background = Theme.Bg;
 		_scroll = val11;
+		// 用 ViewChanged 记录用户真实滚动位置（而不是渲染时现读）
+		try
+		{
+			_scroll.ViewChanged += delegate(object vs, ScrollViewerViewChangedEventArgs ve)
+			{
+				try
+				{
+					_atBottom = _scroll.VerticalOffset >= (_scroll.ScrollableHeight - 80.0);
+				}
+				catch
+				{
+				}
+			};
+		}
+		catch
+		{
+		}
+		// 内容高度"迟到"时重新贴底。
+		// 图片气泡的 Image 在解码完成前是 0 高、解码完才长到 320；
+		// 文字换行重排、头像到达同理。只靠"渲染时滚一次"必然漏掉这些，
+		// 表现为停一会儿又往上滑。
+		try
+		{
+			((FrameworkElement)_bubbles).SizeChanged += delegate(object bs, SizeChangedEventArgs be)
+			{
+				try
+				{
+					if (_atBottom || _forceBottom)
+					{
+						_scroll.ScrollToVerticalOffset(double.MaxValue);
+					}
+				}
+				catch
+				{
+				}
+			};
+		}
+		catch
+		{
+		}
 		// 首次渲染完成前先隐藏：否则会先看到「顶部那几帧」，再被滚到底，
 		// 视觉上就是从最上面滑到最下面。
 		_scroll.Opacity = 0.0;
@@ -8122,18 +8355,73 @@ public class ChatPage : Page
 				}
 				sig = sig * 31 + list.Count;
 				sig = sig * 31 + _recalled.Count;
+				// 待发文字 / 挂起图片也要进签名：它们变化时同样需要重画
+				sig = sig * 31 + _pendingText.Count;
+				sig = sig * 31 + _pendingPhotos.Count;
+				for (int i = 0; i < _pendingText.Count; i++)
+				{
+					sig = sig * 31 + (_pendingText[i].failed ? 97531L : 13579L);
+				}
+				for (int i = 0; i < _pendingPhotos.Count; i++)
+				{
+					sig = sig * 31 + (_pendingPhotos[i].failed ? 97531L : 13579L);
+				}
 				if (sig == _lastSig && ((Panel)_bubbles).Children.Count > 0)
 				{
 					return;
 				}
 				_lastSig = sig;
 
-				// 记下滚动位置：本来在底部就跟着到底，否则原地不动
+				// ===== 增量快路径 =====
+				// 绝大多数轮询都是"尾部多了 0~2 条消息"，只需要追加气泡。
+				// 过去一律 Children.Clear() + 全量重建：图片要重新解码、文字要重新排版，
+				// 高度会先塌后涨，滚动位置跟着乱跳。这条路径把它彻底绕开。
+				// 触发条件严格：非首次、只在尾部追加、前缀完全一致、撤回集合没变。
+				if (lastRenderedMax > 0
+					&& _renderedIds.Count > 0
+					&& list.Count > _renderedIds.Count
+					&& _recalled.Count == _renderedRecallCount
+					&& PrefixUnchanged(list, _renderedIds))
+				{
+					for (int i = _renderedIds.Count; i < list.Count; i++)
+					{
+						Msg nm = list[i];
+						UIElement nv = Bubble(nm);
+						((Panel)_bubbles).Children.Add(nv);
+						// 这条若是"刚发出去那条"的落地版，就不要再弹一次
+						if (_suppressPop > 0)
+						{
+							_suppressPop--;
+						}
+						else
+						{
+							Ui.PopIn(nv);
+						}
+						_renderedIds.Add(nm.msg_id);
+						if (nm.msg_id > _lastRenderedMax)
+						{
+							_lastRenderedMax = nm.msg_id;
+						}
+					}
+					_status.Text = list.Count + " 条消息";
+					// 真消息已追加，现在撤掉已确认的本地气泡
+					PruneDonePending();
+					if (_atBottom || _forceBottom)
+					{
+						try { _scroll.UpdateLayout(); } catch { }
+						_scroll.ScrollToVerticalOffset(double.MaxValue);
+						_forceBottom = false;
+					}
+					return;
+				}
+
+				// 记下滚动位置：本来在底部就跟着到底，否则原地不动。
+				// 注意：**不要**在这里现算"是否在底部" —— 此刻可能刚 Clear 完
+				// 或视口高度刚变，VerticalOffset 会读到 0/过期值，
+				// 于是把明明在底部的人判成"在浏览"，重新渲染后就停在最上方。
+				// 真实状态由 ViewChanged 维护在 _atBottom 里。
 				double prevOffset = _scroll.VerticalOffset;
-				// 80px 容差：键盘弹起/输入框高度变化会让"贴底"有几像素漂移，
-				// 8px 太严，导致明明在底部却被判成"用户在浏览"而不跟到底，
-				// 视觉上就是"过一会儿突然往上滑了一点"。
-				bool wasAtBottom = prevOffset >= (_scroll.ScrollableHeight - 80.0);
+				bool wasAtBottom = _atBottom;
 				// 首次进入（还没有渲染过任何消息）必须直接落到底部。
 				// 不加这条的话 prevOffset 是 0，会被当成"用户停在顶部"而恢复，
 				// 于是点进聊天看到的是最上面 —— 正常聊天应该停在最新消息。
@@ -8173,7 +8461,14 @@ public class ChatPage : Page
 						((Panel)_bubbles).Children.Add(val);
 						if (lastRenderedMax > 0 && item2.msg_id > lastRenderedMax)
 						{
-							Ui.PopIn(val);
+							if (_suppressPop > 0)
+							{
+								_suppressPop--;
+							}
+							else
+							{
+								Ui.PopIn(val);
+							}
 						}
 						if (item2.msg_id > _lastRenderedMax)
 						{
@@ -8181,7 +8476,8 @@ public class ChatPage : Page
 						}
 					}
 					bool anyNew = (lastRenderedMax > 0) && (_lastRenderedMax > lastRenderedMax);
-					if (firstLoad || wasAtBottom || anyNew)
+					// _forceBottom：发送刚发生，必须无条件贴底
+					if (firstLoad || _forceBottom || wasAtBottom || anyNew)
 					{
 						// 先强制跑一次布局，ScrollableHeight 才是准的，
 						// 这样这一次滚动就能到底，不会出现"滑过去"的过程。
@@ -8222,18 +8518,58 @@ public class ChatPage : Page
 						_scroll.ScrollToVerticalOffset(prevOffset);
 					}
 					// 把"发送中"的本地图片气泡重新挂回末尾
-					foreach (UIElement ps in _pendingShells)
+					foreach (PendingPhoto pp in _pendingPhotos)
 					{
 						try
 						{
-							if (!((Panel)_bubbles).Children.Contains(ps))
+							if (pp.ui == null)
 							{
-								((Panel)_bubbles).Children.Add(ps);
+								pp.ui = PendingPhotoBubble(pp);
+							}
+							if (!((Panel)_bubbles).Children.Contains(pp.ui))
+							{
+								((Panel)_bubbles).Children.Add(pp.ui);
 							}
 						}
 						catch
 						{
 						}
+					}
+					// 再把"待发文字"气泡挂回末尾（重画后必须重挂，否则会消失）
+					foreach (PendingText pt in _pendingText)
+					{
+						try
+						{
+							if (pt.ui == null)
+							{
+								pt.ui = PendingBubble(pt);
+							}
+							if (!((Panel)_bubbles).Children.Contains(pt.ui))
+							{
+								((Panel)_bubbles).Children.Add(pt.ui);
+							}
+						}
+						catch
+						{
+						}
+					}
+					// 真消息已经挂上去了，现在才撤掉对应的本地气泡。
+					// 放在这里而不是 SendPendingText 里，是为了不出现"空一帧"。
+					PruneDonePending();
+
+					// 记录本次渲染的完整快照，供下一次增量比对
+					_renderedIds.Clear();
+					for (int i = 0; i < list.Count; i++)
+					{
+						_renderedIds.Add(list[i].msg_id);
+					}
+					_renderedRecallCount = _recalled.Count;
+					// 这次已经贴过底了，清掉强制标记
+					_forceBottom = false;
+					if (_pendingText.Count > 0 || _pendingPhotos.Count > 0)
+					{
+						try { _scroll.UpdateLayout(); } catch { }
+						_scroll.ScrollToVerticalOffset(double.MaxValue);
 					}
 				}
 			});
@@ -8399,15 +8735,15 @@ public class ChatPage : Page
 			{
 				OpenPhotoViewer(msgRef);
 			};
-			((UIElement)wrap).AddHandler(UIElement.HoldingEvent,
-				delegate(object hs, HoldingRoutedEventArgs he)
+			// 同 HoldRow：这里也绝不能走 AddHandler（会抛 E_INVALIDARG 打断气泡构建）
+			((UIElement)wrap).Holding += delegate(object hs, HoldingRoutedEventArgs he)
+			{
+				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
 				{
-					if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
-					{
-						he.Handled = true;
-						BubbleMenu(msgRef);
-					}
-				}, true);
+					he.Handled = true;
+					BubbleMenu(msgRef);
+				}
+			};
 			return (UIElement)(object)wrap;
 		}
 		return (UIElement)(object)Ui.HoldRow((UIElement)(object)wrap, null, delegate
@@ -8502,12 +8838,307 @@ public class ChatPage : Page
 		}
 	}
 
+	/// 撤掉"服务端已确认"的本地气泡（真消息已经画上去了）
+	private void PruneDonePending()
+	{
+		for (int i = _pendingText.Count - 1; i >= 0; i--)
+		{
+			PendingText pt = _pendingText[i];
+			if (!pt.done)
+			{
+				continue;
+			}
+			if (pt.ui != null)
+			{
+				try { ((Panel)_bubbles).Children.Remove(pt.ui); } catch { }
+				pt.ui = null;
+			}
+			_pendingText.RemoveAt(i);
+		}
+	}
+
+	/// 增量渲染前提：已渲染的前缀和这次列表的前缀逐条相同。
+	/// 只要有一条不同（消息被删/撤回导致重排），就退回整页重建。
+	private static bool PrefixUnchanged(List<Msg> list, List<int> rendered)
+	{
+		if (list == null || rendered == null || rendered.Count > list.Count)
+		{
+			return false;
+		}
+		for (int i = 0; i < rendered.Count; i++)
+		{
+			if (list[i].msg_id != rendered[i])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/// 待发图片气泡：外观与真实图片消息一致（同样的 Border/圆角/内边距/小尖角），
+	/// 只是图片来自本地预览，右下角叠一行状态。失败时点一下重试。
+	private UIElement PendingPhotoBubble(PendingPhoto pp)
+	{
+		Border bub = new Border();
+		bub.Background = Theme.Accent;
+		bub.CornerRadius = new CornerRadius(11.0);
+		bub.Padding = new Thickness(21.0, 11.0, 21.0, 11.0);
+
+		StackPanel inner = new StackPanel();
+		Image pic = new Image();
+		pic.Stretch = Stretch.Uniform;
+		((FrameworkElement)pic).MaxHeight = 320.0;
+		((FrameworkElement)pic).MaxWidth = 320.0;
+		((FrameworkElement)pic).HorizontalAlignment = HorizontalAlignment.Left;
+		if (pp.preview != null)
+		{
+			pic.Source = (ImageSource)(object)pp.preview;
+		}
+		((Panel)inner).Children.Add((UIElement)(object)pic);
+
+		TextBlock st = new TextBlock();
+		st.Text = pp.failed ? "发送失败 · 点按重试" : pp.status;
+		st.FontSize = 15.0;
+		st.Foreground = (pp.failed ? Theme.Danger : Theme.Dim);
+		st.HorizontalAlignment = HorizontalAlignment.Right;
+		((FrameworkElement)st).Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		((Panel)inner).Children.Add((UIElement)(object)st);
+		pp.statusText = st;
+
+		bub.Child = (UIElement)(object)inner;
+
+		Grid wrap = new Grid();
+		((FrameworkElement)wrap).Margin = new Thickness(70.0, 4.0, 0.0, 4.0);
+		((FrameworkElement)wrap).HorizontalAlignment = HorizontalAlignment.Right;
+		((Panel)wrap).Children.Add((UIElement)(object)bub);
+		Windows.UI.Xaml.Shapes.Polygon ta = BubbleTail(true, Theme.Accent);
+		((FrameworkElement)ta).VerticalAlignment = VerticalAlignment.Bottom;
+		((Panel)wrap).Children.Add((UIElement)(object)ta);
+
+		PendingPhoto captured = pp;
+		((UIElement)wrap).Tapped += delegate(object ts, TappedRoutedEventArgs te)
+		{
+			if (captured.failed)
+			{
+				RetryPendingPhoto(captured);
+			}
+		};
+		return (UIElement)(object)wrap;
+	}
+
+	/// 重试一张失败的图片
+	private void RetryPendingPhoto(PendingPhoto pp)
+	{
+		if (pp == null)
+		{
+			return;
+		}
+		pp.failed = false;
+		pp.status = "发送中…";
+		if (pp.statusText != null)
+		{
+			pp.statusText.Text = pp.status;
+			pp.statusText.Foreground = Theme.Dim;
+		}
+		_forceBottom = true;
+		_lastSig = 0L;
+		SendPendingPhoto(pp);
+	}
+
+	/// 真正上传并发送一张待发图片（首次与重试共用）
+	private void SendPendingPhoto(PendingPhoto pp)
+	{
+		if (pp == null || _convId <= 0 || pp.data == null)
+		{
+			return;
+		}
+		Action<string> failWith = delegate(string why)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				pp.failed = true;
+				pp.status = "发送失败 · 点按重试";
+				if (pp.statusText != null)
+				{
+					pp.statusText.Text = pp.status;
+					pp.statusText.Foreground = Theme.Danger;
+				}
+				_status.Text = why;
+				_forceBottom = true;
+				_lastSig = 0L;
+			});
+		};
+
+		Api.UploadAttachment(pp.data, "photo.jpg", delegate(string path, long size)
+		{
+			if (string.IsNullOrEmpty(path))
+			{
+				failWith("上传失败");
+				return;
+			}
+			UwpCompat.UiPost(delegate
+			{
+				pp.status = "发送中…";
+				if (pp.statusText != null)
+				{
+					pp.statusText.Text = pp.status;
+				}
+			});
+			Api.SendMedia(_convId, "photo", path, "photo.jpg",
+				(size <= 0) ? pp.data.Length : size, delegate
+			{
+				UwpCompat.UiPost(delegate
+				{
+					_pendingPhotos.Remove(pp);
+					if (pp.ui != null)
+					{
+						try { ((Panel)_bubbles).Children.Remove(pp.ui); } catch { }
+						pp.ui = null;
+					}
+					_status.Text = "";
+					_forceBottom = true;
+					_lastSig = 0L;
+					Poll();
+				});
+			}, delegate(string err3)
+			{
+				failWith("发送失败：" + err3);
+			});
+		}, delegate(string err4)
+		{
+			failWith("上传失败：" + err4);
+		}, null);
+	}
+
+	/// 待发文字气泡：直接复用真实气泡的渲染（靠负数 msg_id 让它不走服务端数据），
+	/// 下面再叠一行状态（发送中… / 发送失败·点按重试）。
+	private UIElement PendingBubble(PendingText pt)
+	{
+		Msg fake = new Msg();
+		fake.msg_id = -1;
+		fake.conv_id = _convId;
+		fake.from_id = ((Api.Me != null) ? Api.Me.id : 0);
+		fake.kind = "text";
+		fake.text = pt.text;
+		fake.created_at = pt.stamp;
+
+		StackPanel box = new StackPanel();
+		try
+		{
+			((Panel)box).Children.Add(Bubble(fake));
+		}
+		catch (Exception ex)
+		{
+			Api.Err("PendingBubble 渲染失败: " + ex.Message);
+			TextBlock tb = new TextBlock();
+			tb.Text = pt.text;
+			tb.FontSize = 27.0;
+			tb.Foreground = Theme.Text;
+			tb.TextWrapping = TextWrapping.Wrap;
+			((Panel)box).Children.Add(tb);
+		}
+
+		TextBlock st = new TextBlock();
+		st.FontSize = 15.0;
+		st.Foreground = (pt.failed ? Theme.Danger : Theme.Dim);
+		st.Text = (pt.failed ? "发送失败 · 点按重试" : "发送中…");
+		st.HorizontalAlignment = HorizontalAlignment.Right;
+		((FrameworkElement)st).Margin = new Thickness(0.0, 0.0, 8.0, 6.0);
+		((Panel)box).Children.Add(st);
+
+		if (pt.failed)
+		{
+			PendingText captured = pt;
+			box.Tapped += delegate(object ts, TappedRoutedEventArgs te)
+			{
+				RetryPending(captured);
+			};
+		}
+		return box;
+	}
+
+	/// 重试一条失败的待发文字
+	private void RetryPending(PendingText pt)
+	{
+		if (pt == null)
+		{
+			return;
+		}
+		pt.failed = false;
+		pt.ui = null;          // 强制重建（去掉失败角标）
+		_forceBottom = true;
+		_lastSig = 0L;         // 让下一次渲染一定重画
+		SendPendingText(pt);
+	}
+
+	/// 真正发一条待发文字（首次发送与重试共用）
+	private void SendPendingText(PendingText pt)
+	{
+		if (pt == null || _convId <= 0)
+		{
+			return;
+		}
+		_status.Text = "发送中…";
+		Api.ActionPost("send", new Dictionary<string, object>
+		{
+			{ "conv_id", _convId },
+			{ "kind", "text" },
+			{ "text", pt.text }
+		}, delegate(string body)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				Dictionary<string, object> d = new Dictionary<string, object>();
+				try
+				{
+					d = Json.ParseObject(body);
+				}
+				catch
+				{
+				}
+				string err = Json.Str(d, "error");
+				if (err != "")
+				{
+					pt.failed = true;
+					pt.ui = null;
+					_status.Text = "发送失败：" + err;
+					_lastSig = 0L;
+					_forceBottom = true;
+					Poll();
+				}
+				else
+				{
+					// 服务端已收下：**先别拆本地气泡**，等真消息挂上去再拆。
+					// 立刻拆会出现一帧空白，然后真消息带弹入动画出现 = "闪一下又弹出来"。
+					pt.done = true;
+					_suppressPop++;
+					_status.Text = "";
+					_forceBottom = true;
+					_lastSig = 0L;
+					Poll();
+				}
+			});
+		}, delegate(string netErr)
+		{
+			UwpCompat.UiPost(delegate
+			{
+				pt.failed = true;
+				pt.ui = null;
+				_status.Text = "发送失败：" + netErr;
+				_lastSig = 0L;
+				_forceBottom = true;
+				Poll();
+			});
+		});
+	}
+
 	/// 把消息视图贴到底部。输入框变矮/来新消息之后都要补一次，
 	/// 否则可视高度变了但滚动位置没变，看起来就是"自己往上滑了一点"。
 	private void ScrollToBottomSoon()
 	{
 		try
 		{
+			_atBottom = true;
 			_scroll.UpdateLayout();
 			_scroll.ScrollToVerticalOffset(double.MaxValue);
 			// 只在输入框变矮（消息区变高）时补一次；
@@ -8525,7 +9156,8 @@ public class ChatPage : Page
 		// 之前不管是谁的消息、多久以前的，点一下都弹「要撤回吗」，
 		// 点了却失败 —— 服务端本来就只认自己的消息。
 		// 现在：不是自己的 -> 点了完全不反应；超过 2 分钟 -> 也不反应。
-		if (m == null || !m.Mine())
+		// msg_id <= 0 是本地"待发"气泡，服务端还没有这条消息，不能撤回
+		if (m == null || m.msg_id <= 0 || !m.Mine())
 		{
 			return;
 		}
@@ -8594,8 +9226,10 @@ public class ChatPage : Page
 
 	private async void PickPhoto()
 	{
-		// QQ 式发图：选完图立刻把本地图片作为一条"发送中"气泡插到列表最下面，
-		// 中央半透明圆环显示上传进度；失败显示重试，成功后由 Poll 换成真消息。
+		// 图片发送与文字同一套「界面先行」模型：
+		//   选完图 → 立刻在列表末尾画出一个和真实图片消息同样外观的气泡（本地预览）
+		//   → 上传 → 发送 → 成功后由 Poll 换成真消息
+		// 上传/发送失败时**气泡留在原地**，显示「发送失败 · 点按重试」，不会消失。
 		try
 		{
 			Windows.Storage.Pickers.FileOpenPicker picker =
@@ -8609,126 +9243,58 @@ public class ChatPage : Page
 			{
 				return;
 			}
+
 			byte[] data;
-			BitmapImage localPreview;
 			using (Stream src = await file.OpenStreamForReadAsync())
 			{
 				MemoryStream ms = new MemoryStream();
 				await src.CopyToAsync(ms);
 				data = ms.ToArray();
 			}
-			using (Stream src2 = await file.OpenStreamForReadAsync())
+			BitmapImage preview = new BitmapImage();
+			try
 			{
-				localPreview = new BitmapImage();
-				await localPreview.SetSourceAsync(src2.AsRandomAccessStream());
+				using (Stream src2 = await file.OpenStreamForReadAsync())
+				{
+					await preview.SetSourceAsync(src2.AsRandomAccessStream());
+				}
+			}
+			catch (Exception exPrev)
+			{
+				Api.Err("预览解码失败: " + exPrev.Message);
 			}
 
-			// ---- 本地预览气泡 + 圆环 ----
-			Border shell = new Border();
-			shell.Background = Theme.Card;
-			shell.CornerRadius = new CornerRadius(6.0);
-			shell.Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
-			shell.HorizontalAlignment = HorizontalAlignment.Right;
-			Grid cell = new Grid();
-			Image preview = new Image();
-			preview.Source = (ImageSource)(object)localPreview;
-			preview.Stretch = Stretch.Uniform;
-			((FrameworkElement)preview).MaxHeight = 320.0;
-			((FrameworkElement)preview).MaxWidth = 320.0;
-			preview.Opacity = 0.65;
-			((Panel)cell).Children.Add((UIElement)(object)preview);
-			TextBlock failed = new TextBlock();
-			failed.Text = "上传失败 点按重试";
-			failed.FontSize = 16.0;
-			failed.Foreground = Theme.Danger;
-			failed.HorizontalAlignment = HorizontalAlignment.Center;
-			failed.VerticalAlignment = VerticalAlignment.Center;
-			failed.Visibility = Visibility.Collapsed;
-			((Panel)cell).Children.Add((UIElement)(object)failed);
-			shell.Child = (UIElement)(object)cell;
-			((Panel)_bubbles).Children.Add((UIElement)(object)shell);
+			PendingPhoto pp = new PendingPhoto();
+			pp.data = data;
+			pp.preview = preview;
+			pp.failed = false;
+			pp.status = "发送中…";
+			_pendingPhotos.Add(pp);
+
+			// 立刻画出来，并贴底
+			try
+			{
+				pp.ui = PendingPhotoBubble(pp);
+				((Panel)_bubbles).Children.Add(pp.ui);
+			}
+			catch (Exception exUi)
+			{
+				Api.Err("图片本地气泡失败: " + exUi.Message);
+			}
+			_forceBottom = true;
+			_atBottom = true;
+			_lastSig = 0L;
 			ScrollToBottomSoon();
 
-			// 不要进度环（用户明确说可以不做），只放一行"发送中…"角标：
-			// 界面先发出去，后端确认后由 Poll 用真实消息替换。
-			TextBlock pct = new TextBlock();
-			pct.Text = "发送中…";
-			pct.FontSize = 14.0;
-			pct.Foreground = Theme.Dim;
-			pct.HorizontalAlignment = HorizontalAlignment.Right;
-			pct.Margin = new Thickness(0.0, 2.0, 6.0, 4.0);
-			Grid host2 = new Grid();
-			((Panel)host2).Children.Add((UIElement)(object)cell);
-			((Panel)host2).Children.Add((UIElement)(object)pct);
-			shell.Child = (UIElement)(object)host2;
-			// 记入挂起列表：每次轮询重画后都要重新挂回去，否则会被 Clear 掉，
-			// 看起来就是"图片气泡根本没出现"。
-			_pendingShells.Add(shell);
-
-			Action<string> done = delegate(string err2)
-			{
-				UwpCompat.UiPost(delegate
-				{
-					try { ((Panel)_bubbles).Children.Remove(shell); } catch { }
-					try { _pendingShells.Remove(shell); } catch { }
-					if (err2 != null && err2 != "")
-					{
-						_status.Text = "发送失败：" + err2;
-					}
-					else
-					{
-						_status.Text = "";
-						Poll();
-					}
-				});
-			};
-
-			// 点按重试
-			Action trySend = null;
-			trySend = delegate
-			{
-				pct.Text = "发送中…";
-				failed.Visibility = Visibility.Collapsed;
-				preview.Opacity = 0.65;
-				Api.UploadAttachment(data, "photo.jpg", delegate(string path, long size)
-				{
-					if (string.IsNullOrEmpty(path))
-					{
-						done("上传失败");
-						return;
-					}
-					pct.Text = "发送中…";
-					Api.SendMedia(_convId, "photo", path, "photo.jpg", (size <= 0) ? data.Length : size, delegate
-					{
-						done(null);
-					}, delegate(string err3)
-					{
-						done(err3);
-					});
-				}, delegate(string err4)
-				{
-					UwpCompat.UiPost(delegate
-					{
-						pct.Visibility = Visibility.Collapsed;
-						failed.Visibility = Visibility.Visible;
-						preview.Opacity = 1.0;
-					});
-				}, null);
-			};
-			shell.Tapped += delegate(object ts, TappedRoutedEventArgs te)
-			{
-				if (failed.Visibility == Visibility.Visible)
-				{
-					trySend();
-				}
-			};
-			trySend();
+			SendPendingPhoto(pp);
 		}
 		catch (Exception ex)
 		{
 			_status.Text = "选图失败：" + ex.Message;
+			Api.Err("PickPhoto 失败: " + ex.Message);
 		}
 	}
+
 
 	private void DoSend()
 	{
@@ -8742,46 +9308,35 @@ public class ChatPage : Page
 			_status.Text = "会话还没打开";
 			return;
 		}
+
+		// 【前端先行】先把消息画到界面上，再发网络请求。
+		// 之前是清空输入框、等 POST 回来才 Poll() —— 中间几百毫秒界面毫无变化，
+		// 用户以为没发出去，接着被动刷新又把位置搞乱。
+		PendingText pt = new PendingText();
+		pt.text = text;
+		pt.stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+		pt.failed = false;
+		_pendingText.Add(pt);
+
 		_input.Text = "";
-		ScrollToBottomSoon();
-		_status.Text = "发送中…";
-		Api.ActionPost("send", new Dictionary<string, object>
+		_forceBottom = true;
+		_atBottom = true;
+
+		// 立刻插到列表末尾（不等渲染循环）
+		try
 		{
-			{ "conv_id", _convId },
-			{ "kind", "text" },
-			{ "text", text }
-		}, delegate(string body)
+			pt.ui = PendingBubble(pt);
+			((Panel)_bubbles).Children.Add(pt.ui);
+			Ui.PopIn(pt.ui);   // 点完立刻弹入，这一下是唯一一次动画
+			_lastSig = 0L;             // 让下一次 Poll 一定重画
+			ScrollToBottomSoon();
+		}
+		catch (Exception exUi)
 		{
-			UwpCompat.UiPost(delegate
-			{
-				Dictionary<string, object> d = new Dictionary<string, object>();
-				try
-				{
-					d = Json.ParseObject(body);
-				}
-				catch
-				{
-				}
-				string text2 = Json.Str(d, "error");
-				if (text2 != "")
-				{
-					_status.Text = "发送失败：" + text2;
-					_input.Text = text;
-				}
-				else
-				{
-					_status.Text = "";
-					Poll();
-				}
-			});
-		}, delegate(string err2)
-		{
-			UwpCompat.UiPost(delegate
-			{
-				_status.Text = "发送失败：" + err2;
-				_input.Text = text;
-			});
-		});
+			Api.Err("DoSend 本地气泡失败: " + exUi.Message);
+		}
+
+		SendPendingText(pt);
 	}
 }
 public class NewChatPage : Page
@@ -8987,6 +9542,10 @@ public class NewChatPage : Page
 					Button val7 = val6;
 					((ButtonBase)val7).Click += (RoutedEventHandler)delegate
 					{
+						// 点完立刻反馈：灰底白字，且禁止重复提交
+						val7.IsEnabled = false;
+						((ContentControl)val7).Content = "发送中…";
+						((Control)val7).Background = Theme.Dim;
 						Api.ActionPost("request", new Dictionary<string, object>
 						{
 							{ "to_id", ff.user_id },
@@ -8999,12 +9558,20 @@ public class NewChatPage : Page
 							UwpCompat.UiPost(delegate
 							{
 								st.Text = "好友申请已发出";
+								((ContentControl)val7).Content = "已发送";
+								((Control)val7).Background = Theme.Dim;
+								((Control)val7).Foreground = Theme.Text;
+								val7.IsEnabled = false;
 							});
 						}, delegate(string e3)
 						{
 							UwpCompat.UiPost(delegate
 							{
+								// 失败要还原，否则按钮永远灰着，用户没法重试
 								st.Text = "发送失败：" + e3;
+								((ContentControl)val7).Content = "加好友";
+								((Control)val7).Background = Theme.Accent;
+								val7.IsEnabled = true;
 							});
 						});
 					};
@@ -10402,22 +10969,22 @@ public class SettingsPage : Page
 		((FrameworkElement)val).Margin = new Thickness(24.0, 0.0, 24.0, 24.0);
 		StackPanel val2 = val;
 		((Panel)val2).Children.Add((UIElement)(object)Section("背景"));
-		UIElementCollection children = ((Panel)val2).Children;
-		CheckBox val3 = new CheckBox();
-		((ContentControl)val3).Content = "深色";
-		((ToggleButton)val3).IsChecked = true;
-		((Control)val3).FontSize = 23.0;
-		((Control)val3).Foreground = Theme.Text;
-		((FrameworkElement)val3).Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
-		children.Add((UIElement)(object)val3);
-		UIElementCollection children2 = ((Panel)val2).Children;
-		val3 = new CheckBox();
-		((ContentControl)val3).Content = "浅色";
-		((ToggleButton)val3).IsChecked = false;
-		((Control)val3).FontSize = 23.0;
-		((Control)val3).Foreground = Theme.Text;
-		((FrameworkElement)val3).Margin = new Thickness(0.0, 4.0, 0.0, 4.0);
-		children2.Add((UIElement)(object)val3);
+		// 深/浅原来是两个 CheckBox —— 既不是 WP 的控件，而且**根本没接线**（点了不变）。
+		// 改成系统原生的 ToggleSwitch（WP 设置页就是这个形态），并且真的生效：
+		// 切换后写回 Theme 并重建本页（旧 Brush 已被控件持有，不重建看不到变化）。
+		ToggleSwitch themeSw = new ToggleSwitch();
+		themeSw.Header = "深色背景";
+		themeSw.IsOn = Theme.IsDark;
+		themeSw.FontSize = 20.0;
+		themeSw.Foreground = Theme.Text;
+		((FrameworkElement)themeSw).Margin = new Thickness(0.0, 6.0, 0.0, 6.0);
+		themeSw.Toggled += delegate(object s1, RoutedEventArgs e1)
+		{
+			themeSw.IsOn = ((ToggleSwitch)s1).IsOn;
+			Theme.SetDark(((ToggleSwitch)s1).IsOn);
+			Nav.To((Page)(object)new SettingsPage());
+		};
+		((Panel)val2).Children.Add((UIElement)(object)themeSw);
 		((Panel)val2).Children.Add((UIElement)(object)Section("主题色"));
 		Grid val4 = null;
 		for (int i = 0; i < Accents.Length; i++)
@@ -10644,6 +11211,22 @@ public class SettingsPage : Page
 		StackPanel val = new StackPanel();
 		((FrameworkElement)val).Margin = new Thickness(24.0, 12.0, 24.0, 24.0);
 		StackPanel val2 = val;
+		// 作者与仓库：以前关于页没有这两项，证书里的名字又被误当成作者。
+		TextBlock author = new TextBlock();
+		author.Text = "作者：swim111";
+		author.FontSize = 20.0;
+		author.Foreground = Theme.Text;
+		((FrameworkElement)author).Margin = new Thickness(0.0, 0.0, 0.0, 4.0);
+		((Panel)val2).Children.Add((UIElement)(object)author);
+
+		TextBlock repo = new TextBlock();
+		repo.Text = "github.com/swim111";
+		repo.FontSize = 17.0;
+		repo.Foreground = Theme.Accent;
+		repo.IsTextSelectionEnabled = true;
+		((FrameworkElement)repo).Margin = new Thickness(0.0, 0.0, 0.0, 12.0);
+		((Panel)val2).Children.Add((UIElement)(object)repo);
+
 		TextBlock val3 = new TextBlock();
 		val3.Text = "点这里上传，帮我们定位问题";
 		val3.FontSize = 16.0;
@@ -10682,7 +11265,8 @@ public class SettingsPage : Page
 			});
 		}));
 		((Panel)val2).Children.Add(Kv("账号", (Api.Me == null || !(Api.Me.username != "")) ? "演示账号" : Api.Me.username));
-		((Panel)val2).Children.Add(Kv("版本", "1.0 · 2026"));
+		// 版本号必须是真实的：写死成 "1.0 · 2026" 会让用户没法自查装的是哪一版
+		((Panel)val2).Children.Add(Kv("版本", Updater.AppVersionText()));
 		((Panel)val2).Children.Add(Kv("设计语言", "metro — windows phone 8"));
 		((Panel)val2).Children.Add(Kv("技术栈", "MangoTile for Jetpack Compose"));
 		((Panel)val2).Children.Add(Kv("字体", "selawik"));
@@ -10725,17 +11309,6 @@ public class SettingsPage : Page
 					//IL_0016: Unknown result type (might be due to invalid IL or missing references)
 					UwpCompat.Alert("检查更新", "检查失败：" + err);
 				});
-			});
-		}));
-		((Panel)val2).Children.Add((UIElement)(object)Ui.Ghost("重置演示", delegate
-		{
-			//IL_000b: Unknown result type (might be due to invalid IL or missing references)
-			//IL_0011: Invalid comparison between Unknown and I4
-			UwpCompat.Confirm("重置演示", "会清掉本地登录态，确定？", delegate
-				{
-				Api.ClearCookies();
-				Api.Me = null;
-				Nav.To((Page)(object)new LoginPage());
 			});
 		}));
 		((Panel)val2).Children.Add((UIElement)(object)Ui.Ghost("退出登录", delegate
@@ -11536,6 +12109,12 @@ public static class Updater
 		public long size;
 
 		public string sha256 = "";
+
+		/// 更新内容（服务端 SChat-UWP.json 的 notes 字段，经 uwpNotes 下发）
+		public string notes = "";
+
+		/// 本机版本号，弹窗里一起显示，避免用户不知道自己在哪版
+		public string localVer = "";
 	}
 
 	/// 本机安装的包版本号，编码规则和服务端 public/SChat-UWP.json 一致：
@@ -11577,7 +12156,9 @@ public static class Updater
 					name = Json.Str(d, "uwpName"),
 					url = Json.Str(d, "uwpUrl"),
 					size = Json.Long(d, "uwpSize"),
-					sha256 = Json.Str(d, "uwpSha256")
+					sha256 = Json.Str(d, "uwpSha256"),
+					notes = Json.Str(d, "uwpNotes"),
+					localVer = AppVersionText()
 				};
 				LastInfo = obj;
 				if (ok != null)
@@ -11841,7 +12422,14 @@ public static class Updater
 	{
 		string ver = (info == null) ? "" : ((!(info.name == "")) ? info.name : info.code.ToString());
 		string size = ((info == null || info.size <= 0) ? "" : ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）"));
-		return "发现新版本 " + ver + size + "\n\n" +
+		string cur = (info == null) ? "" : ("当前 " + info.localVer + " → ");
+		string body = "";
+		if (info != null && !string.IsNullOrEmpty(info.notes))
+		{
+			// 更新内容是用户在意的第一件事，放最前面
+			body = info.notes.Trim() + "\n\n";
+		}
+		return body + "发现新版本 " + ver + size + "\n" + cur + "\n" +
 			"「确定」→ 自动更新\n" +
 			"  应用内直接下载并安装，装完自动重启。\n" +
 			"  （若系统不允许应用自装，会弹出安装包让你手动点一下）\n\n" +

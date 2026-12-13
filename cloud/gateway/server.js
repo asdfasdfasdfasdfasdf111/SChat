@@ -53,7 +53,9 @@ if (!KEY) {
 // open=true 表示不要 session token（登录/迁移发生在拿到 token 之前）。
 const ROUTES = {
   boot: { fn: 'boot', args: ['since', 'token'] },
-  poll: { fn: 'poll', args: ['since', 'conv', 'full', 'token'] },
+  // before：安卓 ChatApi.sync(since, before) 会带 &before= 用于翻更早的历史；
+  // 过去白名单里没有它，网关直接把参数丢了 → "加载更多"拿到的是同一批数据。
+  poll: { fn: 'poll', args: ['since', 'before', 'conv', 'full', 'token'] },
   recalls: { fn: 'recalls', args: ['conv', 'token'] },
   // 登录：只比对哈希，不签发 token，所以不需要 token。
   auth_login: { fn: 'auth_login', args: ['username', 'pass_hash'], open: true, text: true },
@@ -497,6 +499,14 @@ async function refreshRelease() {
     url: APK_PATH,
     size: Number(asset.size || 0),
     sha256: sha,
+    // 原始资产列表：让 UWP/WP81 也能从同一个 release 自动认领自己的包，
+    // 不必每次手工往 public/dl 里拷。
+    rawAssets: (rel.assets || []).map((a) => ({
+      name: a.name,
+      size: a.size,
+      digest: a.digest,
+      browser_download_url: a.browser_download_url,
+    })),
     notes: typeof rel.body === 'string' ? rel.body : '',
     // 下面三项只服务端用，不出现在响应里
     _tag: String(rel.tag_name || ''),
@@ -597,31 +607,62 @@ function readWp81() {
 // UWP（appx）版本信息：从 public/SChat-UWP.json 读 code/name，
 // size 与 sha256 对 public/dl/SChat.appx 现算。文件不在就 code=0，
 // 客户端据此判断"这一版没发 appx"，不会误提示更新。
+/**
+ * 从 GitHub release 资产里找 UWP 包。
+ * 约定：资产名形如 SChat90602.appx，code 直接从文件名解析。
+ * 目的：**不再手工把 appx 拷进 public/dl**。发版时把包传到 GitHub release，
+ * 线上 server.js 会自动认到它（本地文件优先，本地没有才走这里）。
+ */
+function uwpAssetFromRelease() {
+  const d = relCache && relCache.data
+  if (!d || !Array.isArray(d.rawAssets)) return null
+  for (const a of d.rawAssets) {
+    const m = /^SChat(\d{4,6})\.appx$/i.exec(String(a.name || ''))
+    if (!m) continue
+    return {
+      code: Number(m[1]),
+      name: 'UWP ' + String(m[1]).replace(/^(\d)(\d)(\d)(\d)(\d)$/, '$1.$2.$3'),
+      notes: String(d.notes || ''),
+      url: APPX_PATH,
+      size: Number(a.size || 0),
+      sha256: String(a.digest || '').replace(/^sha256:/i, '').toLowerCase(),
+      downloadUrl: String(a.browser_download_url || ''),
+    }
+  }
+  return null
+}
+
 const UWP_META = path.join(__dirname, 'public', 'SChat-UWP.json')
 const uwpCache = { stamp: '', meta: null }
 
 function readUwp() {
   let st
-  try { st = fs.statSync(LOCAL_APPX) } catch { return null }
-  if (!st.isFile() || st.size <= 0) return null
+  try { st = fs.statSync(LOCAL_APPX) } catch {
+    // 本地没放包 -> 自动认领 GitHub release 里的 SChat<code>.appx
+    return uwpAssetFromRelease()
+  }
+  if (!st.isFile() || st.size <= 0) return uwpAssetFromRelease()
 
   const stamp = `${st.size}:${st.mtimeMs}`
   if (uwpCache.meta && uwpCache.stamp === stamp) return uwpCache.meta
 
   let code = 0
   let name = ''
+  let notes = ''
   try {
     const j = JSON.parse(fs.readFileSync(UWP_META, 'utf8'))
     if (j && typeof j === 'object') {
       code = Number(j.code) || 0
       name = String(j.name || '')
+      // 更新内容：客户端在弹窗里直接显示，别再让用户问"这版改了什么"
+      notes = String(j.notes || '')
     }
   } catch { /* 没有 JSON 就只给 size/sha，code=0 */ }
 
   let sha = ''
   try { sha = crypto.createHash('sha256').update(fs.readFileSync(LOCAL_APPX)).digest('hex') } catch { }
 
-  const meta = { code, name, url: APPX_PATH, size: st.size, sha256: sha }
+  const meta = { code, name, notes, url: APPX_PATH, size: st.size, sha256: sha }
   uwpCache.meta = meta
   uwpCache.stamp = stamp
   return meta
@@ -650,6 +691,37 @@ const publicRelease = (d) => {
     uwpUrl: u ? u.url : '',
     uwpSize: u ? u.size : 0,
     uwpSha256: u ? u.sha256 : '',
+    uwpNotes: u ? (u.notes || '') : '',
+  }
+}
+
+// ---------------------------------------------------------------- 好友关系缓存
+const frCache = new Map() // token -> { at, ready, friendIds:Set, peerOfConv:{} }
+
+async function friendCheck(token) {
+  const hit = frCache.get(token)
+  if (hit && Date.now() - hit.at < 60000) return hit
+  try {
+    const text = await callUpstream('boot', { token })
+    const obj = JSON.parse(text)
+    const set = new Set()
+    for (const f of (obj.friends || [])) {
+      const id = Number(f.user_id || f.id || f.friend_id || 0)
+      if (id > 0) set.add(id)
+    }
+    const map = {}
+    for (const c of (obj.chats || [])) {
+      const cid = Number(c.id || c.conv_id || 0)
+      const pid = Number(c.peer_id || c.to_id || c.user_id || 0)
+      if (cid > 0 && pid > 0) map[cid] = pid
+    }
+    const rec = { at: Date.now(), ready: true, friendIds: set, peerOfConv: map }
+    frCache.set(token, rec)
+    return rec
+  } catch {
+    const rec = { at: Date.now(), ready: false, friendIds: new Set(), peerOfConv: {} }
+    frCache.set(token, rec)
+    return rec
   }
 }
 
@@ -782,7 +854,15 @@ async function handleAppx(req, res) {
       return sendFile(req, res, LOCAL_APPX, st.size, 'application/vnd.ms-appx', 'SChat-UWP.appx')
     }
   } catch { /* 落空 */ }
-  return json(res, 404, { error: 'UWP 包暂未放置', hint: '把 SChat.appx 放到 gateway/public/dl/' })
+  // 本地没有 -> 自动从 GitHub release 取（302 到资产直链）
+  try {
+    const a = uwpAssetFromRelease()
+    if (a && a.downloadUrl) {
+      res.writeHead(302, { location: a.downloadUrl, 'cache-control': 'no-store' })
+      return res.end()
+    }
+  } catch { /* 落空 */ }
+  return json(res, 404, { error: 'UWP 包暂未放置', hint: '把 SChat.exe 传成 GitHub release 资产名 SChat<code>.appx，或放到 gateway/public/dl/' })
 }
 
 
@@ -845,8 +925,12 @@ async function handleUpload(req, res, url) {
     try { obj = JSON.parse(text) } catch { return json(res, 502, { error: '上游返回非 JSON' }) }
     if (!obj || obj.error || !obj.id) return json(res, 200, { error: (obj && obj.error) || '上传失败' })
     // 与老站同形状：{path, size}，客户端把 path 当图片地址用
+    // 【必须带 sharecode】平台网关对 /dl/blob/N 做了门禁：
+    // 不带 ?sharecode= 直接 403（实测），客户端拿到裸地址就会显示图片裂开/发送失败。
+    const sc = String(url.searchParams.get('sharecode') || '').trim()
+    const q = sc ? ('?sharecode=' + encodeURIComponent(sc)) : ''
     return json(res, 200, {
-      path: publicBase(req) + '/dl/blob/' + obj.id,
+      path: publicBase(req) + '/dl/blob/' + obj.id + q,
       size: obj.size || part.data.length,
     })
   } catch (e) {
@@ -1006,7 +1090,22 @@ async function handleApi(req, res, url) {
       const { data, cache } = await getRelease()
       return json(res, 200, publicRelease(data), { 'x-schat-release-cache': cache })
     } catch (e) {
-      return json(res, 502, { error: '版本信息暂不可用', detail: String(e.message || e).slice(0, 200) })
+      // 【重要】GitHub 限流(403)/不可达时**不能**让整个版本接口挂掉。
+      // wp81*/uwp* 全部来自本地 public/*.json 与本地包，跟 GitHub 无关；
+      // 一挂就会导致客户端连"有没有新版本"都问不出来，自动更新整条链断掉。
+      // 用上次缓存（若有）或空值降级，仍返回 200，并把原因写进 notes。
+      const fallback = (relCache && relCache.data)
+        ? relCache.data
+        : { versionCode: 0, versionName: '', url: APK_PATH, size: 0, sha256: '', notes: '' }
+      let body
+      try {
+        body = publicRelease(fallback)
+      } catch {
+        body = { versionCode: 0, versionName: '', url: APK_PATH, size: 0, sha256: '', notes: '' }
+      }
+      body.notes = String(body.notes || '')
+        + `\n(远程版本源暂不可用：${String((e && e.message) || e).slice(0, 80)})`
+      return json(res, 200, body, { 'x-schat-release-degraded': '1' })
     }
   }
 
@@ -1046,14 +1145,60 @@ async function handleApi(req, res, url) {
       if (since && /^-?\d+$/.test(since)) args.since = since
       const conv = url.searchParams.get('conv')
       if (conv && /^-?\d+$/.test(conv)) args.conv = conv
+      const before = url.searchParams.get('before')
+      if (before && /^-?\d+$/.test(before)) args.before = before
       const text = await callUpstream(slice.from, args)
       let obj
       try { obj = JSON.parse(text) } catch { return json(res, 502, { error: '上游返回非 JSON', action }) }
       if (obj && obj.error) return json(res, 200, obj)
-      return json(res, 200, { [slice.key]: obj[slice.key] !== undefined ? obj[slice.key] : [] })
+      let arr = obj[slice.key] !== undefined ? obj[slice.key] : []
+      // 【网关侧按会话切片】上游 poll 的 conv 参数被忽略（实测返回全部会话），
+      // 过去把过滤责任推给客户端 —— 客户端一忘就是"聊天页画进别的会话的消息"。
+      // 这里在网关补一层：调用方显式给了 conv 才过滤，不给就照旧全量返回，
+      // 因此对安卓端（sync 不带 conv）完全无影响。
+      if (conv && /^-?\d+$/.test(conv) && Array.isArray(arr)) {
+        const want = Number(conv)
+        arr = arr.filter((m) => m && Number(m.conv_id) === want)
+      }
+      // 统一字段名：上游给的是 id / user_id，客户端历史上各写一套别名
+      // （WP 端为了兼容反编译产物写了 msg_id|id、from_id|user_id|sender_id 三级别名）。
+      // 在网关补别名，让两端能用同一套名字；原字段一律保留，不破坏老客户端。
+      if (slice.key === 'messages' && Array.isArray(arr)) {
+        for (const m of arr) {
+          if (!m || typeof m !== 'object') continue
+          if (m.msg_id === undefined && m.id !== undefined) m.msg_id = m.id
+          if (m.from_id === undefined && m.user_id !== undefined) m.from_id = m.user_id
+          if (m.from_name === undefined && m.username !== undefined) m.from_name = m.username
+        }
+      }
+      return json(res, 200, { [slice.key]: arr })
     } catch (e) {
       return json(res, 502, { error: '上游失败', detail: String(e.message || e).slice(0, 200), action })
     }
+  }
+
+  // ---- 发消息前校验好友关系 ----
+  // 现状：服务端 send 不检查关系，只要拿到 conv_id 就能发（实测：
+  // swim111 只有 1 个好友，却挂着 10 个会话，非好友也能被骚扰）。
+  // 这里在网关补一层：非好友直接拒，并给出可读原因。
+  if (action === 'send') {
+    try {
+      const convId = Number(body.conv_id || url.searchParams.get('conv_id') || 0)
+      const peerRaw = body.peer_id || url.searchParams.get('peer_id')
+      if (convId > 0) {
+        const who = await friendCheck(token)
+        if (who && who.ready) {
+          const peer = Number(peerRaw || who.peerOfConv[convId] || 0)
+          // peer 为 0 表示查不到对应关系（群聊/系统会话），放行，避免误伤
+          if (peer > 0 && !who.friendIds.has(peer)) {
+            return json(res, 200, {
+              error: '对方还不是你的好友，先发送好友申请',
+              action,
+            })
+          }
+        }
+      }
+    } catch { /* 校验本身失败不阻断发送，避免误伤正常聊天 */ }
   }
 
   // ---- 写操作：POST 到 009 里的函数 ----

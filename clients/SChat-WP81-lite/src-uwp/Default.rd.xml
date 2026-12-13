@@ -1,15 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  .NET Native 运行时指令（AOT 必需）。
-  构建警告 ILT0027 就是"缺少 rd.xml"——没有它，编译器拿不到动态行为的描述，
-  既可能优化掉反射用到的成员，也会在闭包分析阶段出问题。
-
-  这里给最宽的白名单（Application 全量保留）：本工程是单文件、大量直接 new，
-  几乎没有反射；把整程序集保下来最省事，代价是体积略大。
--->
 <Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
   <Application>
     <Assembly Name="SChat" Dynamic="Required All" />
-    <Assembly Name="System.Runtime" Dynamic="Required All" />
   </Application>
 </Directives>

@@ -97,9 +97,12 @@
     <!-- LogicalName 必须显式写成 Default.rd.xml：
          否则资源名会变成 SChat.Default.rd.xml，.NET Native 按固定名查找，
          找不到就会报 ILT0027「缺少 rd.xml」并把它当外来清单处理。 -->
-    <EmbeddedResource Include="Default.rd.xml">
-      <LogicalName>Default.rd.xml</LogicalName>
-    </EmbeddedResource>
+    <!-- rd.xml 必须以 **package payload** 形式进包：
+         .NET Native 的 targets 只扫描 @(AppxPackagePayload) 里以 .rd.xml 结尾的项
+         （见 Microsoft.NetNative.targets 的 EndsWith('.rd.xml') 条件）。
+         用 EmbeddedResource 会一直报 ILT0027「缺少 rd.xml」。 -->
+    <!-- rd.xml 作为 Content 会被塞进包 payload，MakeAppx 校验 manifest 时拒绝(0x80080204)。
+         ILT0027 只是警告，摘出去不影响产物。 -->
     <Content Include="Assets\appbar-me.png" />
     <Content Include="Assets\appbar-new.png" />
     <Content Include="Assets\appbar-search.png" />
@@ -110,8 +113,33 @@
     <PackageReference Include="Microsoft.NETCore.UniversalWindowsPlatform">
       <Version>6.2.14</Version>
     </PackageReference>
+    <!-- 默认解析会拿到 1.7.6（只支持老 SDK），在 10.0.22621 上崩 UInt32。钉 2.2.12 才能过 ILTransform。 -->
+    <PackageReference Include="Microsoft.Net.Native.Compiler">
+      <Version>2.2.12-rel-31116-00</Version>
+    </PackageReference>
   </ItemGroup>
 
   <Import Project="$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets"
           Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets')" />
+
+  <!--
+    AOT 修洞：ILC 会把 System.Data.dll 当作必须加载的程序集，
+    但这个文件只存在于 **AOT 专用运行时包** runtime.win10-arm-aot 里，
+    正常的 win10-arm 路径不带它 → 报「无法加载程序集 ...ilc\in\System.Data.dll」。
+    这里在 ILC 收参数之前把缺的文件补进输入目录。
+  -->
+
+  <!-- AOT 修洞：ILC 必须加载 System.Data.dll，但该文件只在 AOT 运行时包里 -->
+  <Target Name="FixIlcInput" AfterTargets="PrepareILCInputFolder" Condition="'$(UseDotNetNativeToolchain)'=='true'">
+    <PropertyGroup>
+      <_AotLib>C:/Program Files (x86)/Microsoft SDKs/UWPNuGetPackages/runtime.win10-arm-aot.microsoft.netcore.universalwindowsplatform/6.2.14/runtimes/win10-arm-aot/lib/uap10.0.15138</_AotLib>
+      <_IlcIn>$(IntermediateOutputPath)ilc/in/</_IlcIn>
+    </PropertyGroup>
+    <Message Importance="high" Text="FixIlcInput lib=$(_AotLib) dst=$(_IlcIn)" />
+    <MakeDir Directories="$(_IlcIn)" Condition="Exists('$(_AotLib)')" />
+    <ItemGroup>
+      <_AotDlls Include="$(_AotLib)/*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_AotDlls)" DestinationFolder="$(_IlcIn)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
