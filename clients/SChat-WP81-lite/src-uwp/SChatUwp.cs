@@ -8546,6 +8546,12 @@ public class ChatPage : Page
 	/// 于是把明明在底部的人判成"在浏览"，表现为发完消息弹回最上方。
 	private bool _atBottom = true;
 
+	/// 「回到底部」悬浮胶囊（往上翻历史时右下角浮出，点了回底；
+	/// 不在底部期间收到新消息时额外显示条数，借鉴 QQ/Telegram 的常见做法）。
+	private Border _scrollBottomBtn;
+	private TextBlock _scrollBottomText;
+	private int _missedWhileUp;
+
 	/// 置 true 后，下一次渲染无条件贴底（发送、发图、点重试时设）。
 	private bool _forceBottom = true;
 
@@ -8807,7 +8813,17 @@ public class ChatPage : Page
 			{
 				try
 				{
-					_atBottom = _scroll.VerticalOffset >= (_scroll.ScrollableHeight - 80.0);
+					bool nowBottom = _scroll.VerticalOffset >= (_scroll.ScrollableHeight - 80.0);
+					if (nowBottom) { _missedWhileUp = 0; }
+					_atBottom = nowBottom;
+					if (_scrollBottomBtn != null)
+					{
+						// 回到底部按钮：往上翻且内容够长时才出现（借鉴 QQ 的交互），
+						// 内容不足一屏时出现它只是噪音
+						bool show = !nowBottom && _scroll.ScrollableHeight > 120.0;
+						_scrollBottomBtn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+						if (!show) { _scrollBottomText.Text = ""; }
+					}
 				}
 				catch
 				{
@@ -8817,6 +8833,56 @@ public class ChatPage : Page
 		catch
 		{
 		}
+		// 「回到底部」胶囊：右下角悬浮，圆角 18、accent 底白字 ↓（+未读条数）
+		Border sbb = new Border();
+		sbb.Background = Theme.Accent;
+		sbb.CornerRadius = new CornerRadius(18.0);
+		((FrameworkElement)sbb).HorizontalAlignment = (HorizontalAlignment)2;
+		((FrameworkElement)sbb).VerticalAlignment = (VerticalAlignment)2;
+		((FrameworkElement)sbb).Margin = new Thickness(0.0, 0.0, 14.0, 14.0);
+		((FrameworkElement)sbb).Visibility = Visibility.Collapsed;
+		StackPanel sbp = new StackPanel();
+		sbp.Orientation = Orientation.Horizontal;
+		TextBlock sarrow = new TextBlock();
+		sarrow.Text = "\uE74B";
+		sarrow.FontFamily = new FontFamily("Segoe MDL2 Assets");
+		sarrow.FontSize = 14.0;
+		sarrow.Foreground = Theme.Text;
+		((FrameworkElement)sarrow).VerticalAlignment = VerticalAlignment.Center;
+		TextBlock stxt = new TextBlock();
+		((FrameworkElement)stxt).Margin = new Thickness(5.0, 0.0, 0.0, 0.0);
+		stxt.FontSize = 13.0;
+		stxt.Foreground = Theme.Text;
+		((FrameworkElement)stxt).VerticalAlignment = VerticalAlignment.Center;
+		stxt.Visibility = Visibility.Collapsed;
+		sbp.Children.Add((UIElement)(object)sarrow);
+		sbp.Children.Add((UIElement)(object)stxt);
+		sbb.Child = (UIElement)(object)sbp;
+		Button sbbt = new Button();
+		sbbt.Content = (UIElement)(object)sbp;
+		sbbt.MinWidth = 36.0;
+		sbbt.Height = 36.0;
+		sbbt.Padding = new Thickness(11.0, 6.0, 11.0, 6.0);
+		sbbt.Background = Theme.Transparent;
+		sbbt.BorderThickness = new Thickness(0.0);
+		sbbt.Foreground = Theme.Text;
+		sbbt.Click += delegate
+		{
+			try
+			{
+				_forceBottom = true;
+				_missedWhileUp = 0;
+				_scrollBottomText.Text = "";
+				_scrollBottomText.Visibility = Visibility.Collapsed;
+				_scrollBottomBtn.Visibility = Visibility.Collapsed;
+				_scroll.UpdateLayout();
+				_scroll.ScrollToVerticalOffset(double.MaxValue);
+			}
+			catch { }
+		};
+		sbb.Child = (UIElement)(object)sbbt;
+		_scrollBottomBtn = sbb;
+		_scrollBottomText = stxt;
 		// 内容高度"迟到"时重新贴底。
 		// 图片气泡的 Image 在解码完成前是 0 高、解码完才长到 320；
 		// 文字换行重排、头像到达同理。只靠"渲染时滚一次"必然漏掉这些，
@@ -8845,6 +8911,9 @@ public class ChatPage : Page
 		_scroll.Opacity = 0.0;
 		Grid.SetRow((FrameworkElement)(object)_scroll, 1);
 		((Panel)val2).Children.Add((UIElement)(object)_scroll);
+		// 胶囊挂在消息区同一行（Row 1），绝对定位到右下角，不参与布局推挤
+		Grid.SetRow((FrameworkElement)(object)_scrollBottomBtn, 1);
+		((Panel)val2).Children.Add((UIElement)(object)_scrollBottomBtn);
 		StackPanel val12 = new StackPanel();
 		((Panel)val12).Children.Add((UIElement)(object)Ui.Hairline());
 		val4 = new Grid();
@@ -8904,6 +8973,7 @@ public class ChatPage : Page
 					Api.Err("@ 补全失败: " + exAt.Message);
 				}
 			}, true);
+		((FrameworkElement)val15).VerticalAlignment = VerticalAlignment.Bottom;
 		Grid.SetColumn((FrameworkElement)(object)val15, 0);
 		((Panel)val13).Children.Add((UIElement)(object)val15);
 		val14 = new Button();
@@ -8936,7 +9006,8 @@ public class ChatPage : Page
 					Api.Err("+ 面板失败: " + exPlus.Message);
 				}
 			}, true);
-		Grid.SetColumn((FrameworkElement)(object)val16, 1);
+				((FrameworkElement)val16).VerticalAlignment = VerticalAlignment.Bottom;
+Grid.SetColumn((FrameworkElement)(object)val16, 1);
 		((Panel)val13).Children.Add((UIElement)(object)val16);
 		Border val17 = new Border();
 		val17.BorderBrush = Theme.Dim;
@@ -9302,6 +9373,18 @@ public class ChatPage : Page
 					return;
 				}
 				_lastSig = sig;
+				// 不在底部时来了新消息：胶囊上显示 "+N 条"（QQ/Telegram 常见做法）
+				try
+				{
+					if (!_atBottom && !_forceBottom && list.Count > _renderedIds.Count)
+					{
+						_missedWhileUp += list.Count - _renderedIds.Count;
+						_scrollBottomText.Text = _missedWhileUp + " 条新消息";
+						_scrollBottomText.Visibility = Visibility.Visible;
+						_scrollBottomBtn.Visibility = Visibility.Visible;
+					}
+				}
+				catch { }
 
 				// ===== 增量快路径 =====
 				// 绝大多数轮询都是"尾部多了 0~2 条消息"，只需要追加气泡。
@@ -9748,14 +9831,15 @@ public class ChatPage : Page
 				if (he.HoldingState == Windows.UI.Input.HoldingState.Started)
 				{
 					he.Handled = true;
-					BubbleMenu(msgRef);
+					BubbleMenu(msgRef, (FrameworkElement)wrap);
 				}
 			};
 			return (UIElement)(object)wrap;
 		}
+		FrameworkElement bubbleWrap = wrap;
 		return (UIElement)(object)Ui.HoldRow((UIElement)(object)wrap, null, delegate
 		{
-			BubbleMenu(mm);
+			BubbleMenu(mm, bubbleWrap);
 		});
 	}
 
@@ -10539,44 +10623,65 @@ public class ChatPage : Page
 		}
 	}
 
-	private void BubbleMenu(Msg m)
+	/// 气泡长按菜单（借鉴 QQWP 的交互模式：原生 MenuFlyout.ShowAt，
+	/// 弹在长按的气泡旁边，系统自带紧凑样式与选中高亮）。
+	/// 注意：MenuFlyout 是 Windows.UI.Xaml.Controls.Input 的标准 API，非第三方代码。
+	private void BubbleMenu(Msg m, FrameworkElement anchor)
 	{
-		// 【只允许撤回自己的、且 2 分钟内的消息】
-		// 之前不管是谁的消息、多久以前的，点一下都弹「要撤回吗」，
-		// 点了却失败 —— 服务端本来就只认自己的消息。
-		// 现在：不是自己的 -> 点了完全不反应；超过 2 分钟 -> 也不反应。
-		// msg_id <= 0 是本地"待发"气泡，服务端还没有这条消息，不能撤回
-		if (m == null || m.msg_id <= 0 || !m.Mine())
-		{
-			return;
-		}
+		if (m == null) { return; }
+		bool mine = m.Mine();
+		bool isPending = m.msg_id <= 0;
 		double ageSec = MsgAgeSeconds(m);
-		if (ageSec > 120.0)
+		bool canRecall = mine && !isPending && ageSec <= 120.0;
+
+		var menu = new MenuFlyout();
+		// 复制：任何消息都有
+		if (!string.IsNullOrEmpty(m.text))
 		{
-			Api.Diag("recall 超时忽略 msg=" + m.msg_id + " age=" + (int)ageSec);
-			return;
+			Msg mCopy = m;
+			var copy = new MenuFlyoutItem { Text = "复制" };
+			copy.Click += delegate { CopyMsgText(mCopy); };
+			menu.Items.Add(copy);
 		}
-		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0010: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0011: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0013: Invalid comparison between Unknown and I4
-		// 「取消 -> 直接返回」的结构在异步对话框下要反过来：把确认后的动作放进回调。
-		UwpCompat.Confirm("消息", "这条消息要撤回吗？", delegate
+		// 撤回：只对自己的 2 分钟内的消息出现（服务端本来只认自己的）
+		if (canRecall)
 		{
-			Api.ActionPost("recall", new Dictionary<string, object> { { "msg_id", m.msg_id } }, delegate
+			Msg mRecall = m;
+			var recall = new MenuFlyoutItem { Text = "撤回" };
+			recall.Click += delegate
 			{
-				UwpCompat.UiPost(delegate
+				Api.ActionPost("recall", new Dictionary<string, object> { { "msg_id", mRecall.msg_id } }, delegate
 				{
-					Poll();
-				});
-			}, delegate(string err)
-			{
-				UwpCompat.UiPost(delegate
+					UwpCompat.UiPost(delegate { Poll(); });
+				}, delegate(string err)
 				{
-					_status.Text = "撤回失败：" + err;
+					UwpCompat.UiPost(delegate { _status.Text = "撤回失败：" + err; });
 				});
-			});
-		});
+			};
+			menu.Items.Add(recall);
+		}
+		if (menu.Items.Count == 0) { return; }
+		try
+		{
+			menu.ShowAt(anchor);
+		}
+		catch (Exception exM)
+		{
+			Api.Err("BubbleMenu ShowAt: " + exM.Message);
+		}
+	}
+
+	/// 复制消息文本到剪贴板
+	private void CopyMsgText(Msg m)
+	{
+		try
+		{
+			var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+			dp.SetText(m.text ?? "");
+			Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+			_status.Text = "已复制";
+		}
+		catch (Exception ex) { _status.Text = "复制失败：" + ex.Message; }
 	}
 
 	/// 消息距今多少秒。服务端时间形如 "2026-12-13 00:14:09"。
