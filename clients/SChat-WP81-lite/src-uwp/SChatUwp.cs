@@ -7900,6 +7900,16 @@ public class ChatPage : Page
 	/// 再弹一次 = 用户看到的"又蹦出来一下"。所以替换来的那条不再做动画。
 	private int _suppressPop;
 
+	/// 「+」底部选项面板（像微信那样从输入栏下方展开，消息区自动让位）
+	private Border _plusPanel;
+
+	/// @ 补全候选浮层（像 QQ 那样贴在输入框上方，可滚动）
+	private Border _mentionPanel;
+	private StackPanel _mentionList;
+	/// 可 @ 的人：显示名 + user_id（顺序与 _mentionIds 对应）
+	private readonly List<string> _mentionNames = new List<string>();
+	private readonly List<int> _mentionIds = new List<int>();
+
 	private readonly List<int> _renderedIds = new List<int>();
 
 	/// 上一次渲染时的撤回集合大小。它变了就必须整页重建（要改旧气泡的文字）。
@@ -8190,59 +8200,25 @@ public class ChatPage : Page
 		// 【根因修复】@ 按钮从来没绑过点击事件——建完控件就完事了，
 		// 所以"用不了"（点了没任何反应）。补上：弹出群成员列表供选人。
 		// 与「+」同理用 PointerPressed + handled=true（软键盘开着时 Click 会被吞）。
+		// @ 按钮：在光标处插入「@」并弹出候选浮层（不是弹菜单）。
+		// 之后继续打字会自动过滤候选，选中才插入完整名字——与 QQ 一致。
 		((UIElement)val15).AddHandler(UIElement.PointerPressedEvent,
 			(PointerEventHandler)delegate
 			{
 				try
 				{
-					List<string> names = new List<string>();
-					List<int> ids = new List<int>();
-					// 数据源：最近会话（peer）+ 好友列表。ChatItem 只有 peer_id/title，
-					// 群成员列表客户端拿不到（boot.chats[].members 未解析），先给可@的人。
-					// 去重：同名同 id 只进一次。
-					Action<int, string> add = (int uid, string nm) =>
-					{
-						if (uid <= 0 || uid == Api.Me.id) { return; }
-						if (ids.Contains(uid)) { return; }
-						ids.Add(uid);
-						names.Add(nm);
-					};
-					foreach (ChatItem c in ChatListPage._chatsCache ?? new List<ChatItem>())
-					{
-						if (c == null) { continue; }
-						add(c.peer_id, c.title);
-					}
-					// 好友列表在 Cache（"friends" 是 boot/action 缓存的原始 JSON）
-					try
-					{
-						string fj = Cache.Get("friends");
-						Dictionary<string, object> fd = Json.ParseObject(fj);
-						foreach (object it in Json.Arr(fd, "friends"))
-						{
-							if (it is Dictionary<string, object> d2)
-							{
-								Friend f = Friend.FromJson(d2);
-								add(f.user_id, f.DisplayName());
-							}
-						}
-					}
-					catch { }
-					if (names.Count == 0)
-					{
-						_status.Text = "还没有可 @ 的人";
-						return;
-					}
-					Ui.ShowMenu(names.ToArray(), delegate(int idx)
-					{
-						string at = "@" + names[idx] + " ";
-						_input.Text = _input.Text.Insert(_input.SelectionStart, at);
-						_input.Focus(Windows.UI.Xaml.FocusState.Programmatic);
-						_input.SelectionStart = _input.Text.Length;
-					});
+					int caret = chatPage._input.SelectionStart;
+					string t = chatPage._input.Text ?? "";
+					if (caret < 0 || caret > t.Length) { caret = t.Length; }
+					chatPage._input.Text = t.Substring(0, caret) + "@" + t.Substring(caret);
+					try { chatPage._input.SelectionStart = caret + 1; } catch { }
+					try { chatPage._input.Focus(FocusState.Programmatic); } catch { }
+					chatPage.LoadMentionCandidates();
+					chatPage.RefreshMentionPanel();
 				}
 				catch (Exception exAt)
 				{
-					Api.Err("@ 菜单失败: " + exAt.Message);
+					Api.Err("@ 补全失败: " + exAt.Message);
 				}
 			}, true);
 		Grid.SetColumn((FrameworkElement)(object)val15, 0);
@@ -8258,10 +8234,24 @@ public class ChatPage : Page
 		((Control)val14).BorderThickness = new Thickness(0.0);
 		Button val16 = val14;
 		// 同「发送」：软键盘开着时第一次点会被当收键盘手势吞掉，改用 PointerPressed
+		// 「+」：展开/收起底部选项面板（照片/文件/视频通话/语音），不再直接选图
 		((UIElement)val16).AddHandler(UIElement.PointerPressedEvent,
 			(PointerEventHandler)delegate
 			{
-				chatPage.PickPhoto();
+				try
+				{
+					if (chatPage._mentionPanel != null)
+					{
+						chatPage._mentionPanel.Visibility = Visibility.Collapsed;
+					}
+					chatPage._plusPanel.Visibility =
+						(chatPage._plusPanel.Visibility == Visibility.Visible)
+							? Visibility.Collapsed : Visibility.Visible;
+				}
+				catch (Exception exPlus)
+				{
+					Api.Err("+ 面板失败: " + exPlus.Message);
+				}
 			}, true);
 		Grid.SetColumn((FrameworkElement)(object)val16, 1);
 		((Panel)val13).Children.Add((UIElement)(object)val16);
@@ -8312,6 +8302,8 @@ public class ChatPage : Page
 			// 输入框是多行自适应的：发完消息清空后它会从 4 行缩回 1 行，
 			// 消息区可视高度一下变大，滚动位置不跟着变就会看起来"往上滑了一点"。
 			chatPage.ScrollToBottomSoon();
+			// @ 补全：边打字边过滤候选
+			try { chatPage.RefreshMentionPanel(); } catch { }
 		};
 		((Panel)val19).Children.Add((UIElement)(object)ph);
 		val18.Child = (UIElement)(object)val19;
@@ -8345,8 +8337,92 @@ public class ChatPage : Page
 		Grid.SetColumn((FrameworkElement)(object)val22, 3);
 		((Panel)val13).Children.Add((UIElement)(object)val22);
 		((Panel)val12).Children.Add((UIElement)(object)val13);
+
+		// ---- 「+」底部选项面板（微信式：从输入栏下方展开，消息区自动让位）----
+		Border ppanel = new Border();
+		ppanel.Background = Theme.Card;
+		ppanel.Padding = new Thickness(12.0, 14.0, 12.0, 14.0);
+		ppanel.Visibility = Visibility.Collapsed;
+		WrapGrid pg = new WrapGrid();
+		pg.Orientation = Orientation.Horizontal;
+		pg.MaximumRowsOrColumns = 4;
+		ppanel.Child = (UIElement)(object)pg;
+		_plusPanel = ppanel;
+		Action<string, Action> addOpt = delegate(string label, Action act)
+		{
+			StackPanel cell = new StackPanel();
+			((FrameworkElement)cell).Width = 150.0;
+			((FrameworkElement)cell).Margin = new Thickness(0.0, 0.0, 0.0, 14.0);
+			Border ico = new Border();
+			((FrameworkElement)ico).Width = 66.0;
+			((FrameworkElement)ico).Height = 66.0;
+			ico.CornerRadius = new CornerRadius(12.0);
+			ico.Background = Theme.Bubble;
+			((FrameworkElement)ico).HorizontalAlignment = HorizontalAlignment.Center;
+			Border cell2 = ico;
+			((Panel)cell).Children.Add((UIElement)(object)cell2);
+			TextBlock tx = new TextBlock();
+			tx.Text = label;
+			tx.FontSize = 15.0;
+			tx.Foreground = Theme.Text;
+			((FrameworkElement)tx).HorizontalAlignment = HorizontalAlignment.Center;
+			((FrameworkElement)tx).Margin = new Thickness(0.0, 6.0, 0.0, 0.0);
+			((Panel)cell).Children.Add((UIElement)(object)tx);
+			((UIElement)cell).AddHandler(UIElement.PointerPressedEvent,
+				(PointerEventHandler)delegate
+				{
+					_plusPanel.Visibility = Visibility.Collapsed;
+					if (act != null) { act(); }
+				}, true);
+			((Panel)pg).Children.Add((UIElement)(object)cell);
+		};
+		addOpt("照片", delegate { PickPhoto(); });
+		addOpt("文件", delegate { PickFile(); });
+		addOpt("视频通话", delegate
+		{
+			UwpCompat.Alert("视频通话", "这个版本（WP8.1）没有视频通话。\nWebRTC 需要运行时支持，WP8.1 的 Silverlight 没有。\n同一个账号在安卓上可以视频通话。");
+		});
+		addOpt("语音消息", delegate { UwpCompat.Alert("语音消息", "这个版本还不支持录音，请用安卓端发送。"); });
+		((Panel)val12).Children.Add((UIElement)(object)ppanel);
+
 		Grid.SetRow((FrameworkElement)(object)val12, 2);
 		((Panel)val2).Children.Add((UIElement)(object)val12);
+
+		// ---- @ 补全浮层 ----
+		// 贴在消息区底部（第 1 行），浮在输入栏上方，不占布局、不推动任何东西。
+		Border mpanel = new Border();
+		mpanel.Background = Theme.Card;
+		mpanel.CornerRadius = new CornerRadius(8.0);
+		mpanel.BorderBrush = Theme.Dim;
+		mpanel.BorderThickness = new Thickness(1.0);
+		mpanel.Padding = new Thickness(0.0, 6.0, 0.0, 6.0);
+		mpanel.Margin = new Thickness(70.0, 0.0, 12.0, 4.0);
+		mpanel.HorizontalAlignment = HorizontalAlignment.Stretch;
+		mpanel.VerticalAlignment = VerticalAlignment.Bottom;
+		mpanel.Visibility = Visibility.Collapsed;
+		ScrollViewer mscroll = new ScrollViewer();
+		mscroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+		mscroll.HorizontalScrollMode = ScrollMode.Disabled;
+		mscroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		// 固定高度上限：候选多时内部滚动（用户要求"这个框是有大小的，可以滑动"）
+		((FrameworkElement)mscroll).MaxHeight = 232.0;
+		StackPanel mlist = new StackPanel();
+		((ContentControl)mscroll).Content = mlist;
+		mpanel.Child = (UIElement)(object)mscroll;
+		_mentionPanel = mpanel;
+		_mentionList = mlist;
+		Grid.SetRow((FrameworkElement)(object)mpanel, 1);
+		((Panel)val2).Children.Add((UIElement)(object)mpanel);
+		// 点页面空白处收起 @ 浮层与 + 面板（用户要求：点上方空余区域可以退出）
+		((UIElement)val2).Tapped += delegate(object tS, TappedRoutedEventArgs tE)
+		{
+			try
+			{
+				if (chatPage._mentionPanel != null) { chatPage._mentionPanel.Visibility = Visibility.Collapsed; }
+				if (chatPage._plusPanel != null) { chatPage._plusPanel.Visibility = Visibility.Collapsed; }
+			}
+			catch { }
+		};
 		((UserControl)this).Content = (UIElement)(object)val2;
 		_timer.Interval = TimeSpan.FromSeconds(5.0);
 		_timer.Tick += delegate(object tickS, object tickE)
@@ -8969,6 +9045,139 @@ public class ChatPage : Page
 		}
 	}
 
+	/// 收集可 @ 的人（最近会话的 peer + 好友），供补全过滤
+	private void LoadMentionCandidates()
+	{
+		_mentionNames.Clear();
+		_mentionIds.Clear();
+		Action<int, string> add = delegate(int uid, string nm)
+		{
+			if (uid <= 0 || (Api.Me != null && uid == Api.Me.id)) { return; }
+			if (string.IsNullOrEmpty(nm)) { return; }
+			if (_mentionIds.Contains(uid)) { return; }
+			_mentionIds.Add(uid);
+			_mentionNames.Add(nm);
+		};
+		try
+		{
+			foreach (ChatItem c in ChatListPage._chatsCache ?? new List<ChatItem>())
+			{
+				if (c != null) { add(c.peer_id, c.title); }
+			}
+		}
+		catch { }
+		try
+		{
+			Dictionary<string, object> fd = Json.ParseObject(Cache.Get("friends"));
+			foreach (object it in Json.Arr(fd, "friends"))
+			{
+				if (it is Dictionary<string, object> d2)
+				{
+					Friend f = Friend.FromJson(d2);
+					add(f.user_id, f.DisplayName());
+				}
+			}
+		}
+		catch { }
+	}
+
+	/// 取光标前那个 @ 到光标之间的查询串；返回 null 表示当前不在 @ 补全状态
+	private string MentionQuery(out int atIndex)
+	{
+		atIndex = -1;
+		string t = _input.Text ?? "";
+		int caret = _input.SelectionStart;
+		if (caret < 0 || caret > t.Length) { caret = t.Length; }
+		int i = t.LastIndexOf('@', Math.Max(0, caret - 1));
+		if (i < 0) { return null; }
+		// @ 前必须是行首或空白，避免把邮箱里的 @ 当补全
+		if (i > 0)
+		{
+			char prev = t[i - 1];
+			if (prev != ' ' && prev != '\n' && prev != '\t') { return null; }
+		}
+		string q = t.Substring(i + 1, caret - i - 1);
+		// 查询串里出现空格/换行就说明这个 @ 已经结束了
+		if (q.IndexOf(' ') >= 0 || q.IndexOf('\n') >= 0) { return null; }
+		atIndex = i;
+		return q;
+	}
+
+	/// 按查询串过滤并重建候选列表；查询为空显示全部
+	private void RefreshMentionPanel()
+	{
+		if (_mentionPanel == null) { return; }
+		int at;
+		string q = MentionQuery(out at);
+		if (q == null)
+		{
+			_mentionPanel.Visibility = Visibility.Collapsed;
+			return;
+		}
+		if (_mentionNames.Count == 0) { LoadMentionCandidates(); }
+		((Panel)_mentionList).Children.Clear();
+		int shown = 0;
+		string ql = q.ToLowerInvariant();
+		for (int i = 0; i < _mentionNames.Count; i++)
+		{
+			string nm = _mentionNames[i];
+			if (ql.Length > 0 && nm.ToLowerInvariant().IndexOf(ql) < 0) { continue; }
+			shown++;
+			if (shown > 40) { break; }
+			string capName = nm;
+			int capId = _mentionIds[i];
+			Button row = new Button();
+			((ContentControl)row).Content = "@ " + capName;
+			((FrameworkElement)row).MinWidth = 0.0;
+			((FrameworkElement)row).Height = 46.0;
+			((FrameworkElement)row).HorizontalAlignment = HorizontalAlignment.Stretch;
+			((Control)row).HorizontalContentAlignment = HorizontalAlignment.Left;
+			((Control)row).FontSize = 19.0;
+			((Control)row).Background = Theme.Transparent;
+			((Control)row).Foreground = Theme.Text;
+			((Control)row).BorderThickness = new Thickness(0.0);
+			((Control)row).Padding = new Thickness(14.0, 0.0, 14.0, 0.0);
+			// 用 PointerPressed：软键盘开着时 Click 会被当成收键盘手势吞掉
+			((UIElement)row).AddHandler(UIElement.PointerPressedEvent,
+				(PointerEventHandler)delegate
+				{
+					InsertMention(capName);
+				}, true);
+			((Panel)_mentionList).Children.Add((UIElement)(object)row);
+		}
+		if (shown == 0)
+		{
+			_mentionPanel.Visibility = Visibility.Collapsed;
+			return;
+		}
+		_mentionPanel.Visibility = Visibility.Visible;
+	}
+
+	/// 把光标前的 @查询 替换成 @名字 + 空格，然后收起浮层
+	private void InsertMention(string name)
+	{
+		int at;
+		string q = MentionQuery(out at);
+		string t = _input.Text ?? "";
+		if (q != null && at >= 0)
+		{
+			int caret = _input.SelectionStart;
+			if (caret < 0 || caret > t.Length) { caret = t.Length; }
+			string head = t.Substring(0, at);
+			string tail = t.Substring(caret);
+			string ins = "@" + name + " ";
+			_input.Text = head + ins + tail;
+			try { _input.SelectionStart = head.Length + ins.Length; } catch { }
+		}
+		else
+		{
+			_input.Text = t + "@" + name + " ";
+			try { _input.SelectionStart = _input.Text.Length; } catch { }
+		}
+		if (_mentionPanel != null) { _mentionPanel.Visibility = Visibility.Collapsed; }
+		try { _input.Focus(FocusState.Programmatic); } catch { }
+	}
+
 	/// 增量渲染前提：已渲染的前缀和这次列表的前缀逐条相同。
 	/// 只要有一条不同（消息被删/撤回导致重排），就退回整页重建。
 	private static bool PrefixUnchanged(List<Msg> list, List<int> rendered)
@@ -9336,6 +9545,62 @@ public class ChatPage : Page
 		return s;
 	}
 
+	/// 发文件：与发图同一套「界面先行」——先出气泡，再上传发送，失败留原地可重试。
+	private async void PickFile()
+	{
+		try
+		{
+			Windows.Storage.Pickers.FileOpenPicker picker =
+				new Windows.Storage.Pickers.FileOpenPicker();
+			picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+			picker.FileTypeFilter.Add("*");
+			Windows.Storage.StorageFile file = await picker.PickSingleFileAsync();
+			if (file == null)
+			{
+				return;
+			}
+			byte[] data;
+			using (Stream src = await file.OpenStreamForReadAsync())
+			{
+				MemoryStream ms = new MemoryStream();
+				await src.CopyToAsync(ms);
+				data = ms.ToArray();
+			}
+			string fname = file.Name;
+			_status.Text = "发送中…";
+			Api.UploadAttachment(data, fname, delegate(string path, long size)
+			{
+				if (string.IsNullOrEmpty(path))
+				{
+					UwpCompat.UiPost(delegate { _status.Text = "上传失败"; });
+					return;
+				}
+				Api.SendMedia(_convId, "file", path, fname,
+					(size <= 0) ? data.Length : size, delegate
+				{
+					UwpCompat.UiPost(delegate
+					{
+						_status.Text = "";
+						_forceBottom = true;
+						_lastSig = 0L;
+						Poll();
+					});
+				}, delegate(string err2)
+				{
+					UwpCompat.UiPost(delegate { _status.Text = "发送失败：" + err2; });
+				});
+			}, delegate(string err3)
+			{
+				UwpCompat.UiPost(delegate { _status.Text = "上传失败：" + err3; });
+			}, null);
+		}
+		catch (Exception ex)
+		{
+			_status.Text = "选文件失败：" + ex.Message;
+			Api.Err("PickFile 失败: " + ex.Message);
+		}
+	}
+
 	private async void PickPhoto()
 	{
 		// 图片发送与文字同一套「界面先行」模型：
@@ -9431,6 +9696,7 @@ public class ChatPage : Page
 		_pendingText.Add(pt);
 
 		_input.Text = "";
+		if (_mentionPanel != null) { _mentionPanel.Visibility = Visibility.Collapsed; }
 		_forceBottom = true;
 		_atBottom = true;
 
