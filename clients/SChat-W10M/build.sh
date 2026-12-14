@@ -19,7 +19,7 @@ fi
 
 echo "== 2. 打包源码"
 TMP="$(mktemp -d /tmp/w10m.XXXXXX)"
-tar czf "$TMP/w10m.tgz" -C "$SRC" --exclude='bin' --exclude='obj' --exclude='AppPackages' --exclude='._*' .
+COPYFILE_DISABLE=1 tar czf "$TMP/w10m.tgz" -C "$SRC" --exclude='bin' --exclude='obj' --exclude='AppPackages' --exclude='._*' .
 scp -q -o ConnectTimeout=20 -i ~/.ssh/w11 -P 2222 "$TMP/w10m.tgz" 'asus@192.168.1.64:C:/Users/ASUS/w10m.tgz'
 
 echo "== 3. 上传构建脚本"

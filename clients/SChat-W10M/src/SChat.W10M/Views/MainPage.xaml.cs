@@ -10,6 +10,7 @@ using SChat.Core;
 using SChat.Core.Model;
 using SChat.W10M.Platform;
 using Windows.UI;
+using Windows.UI.Input;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;

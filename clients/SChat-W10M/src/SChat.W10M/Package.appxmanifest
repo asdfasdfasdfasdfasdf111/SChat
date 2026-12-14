@@ -60,9 +60,9 @@
     <Capability Name="internetClient" />
     <Capability Name="privateNetworkClientServer" />
     <uap:Capability Name="picturesLibrary" />
+    <rescap:Capability Name="packageManagement" />
     <DeviceCapability Name="location" />
     <DeviceCapability Name="webcam" />
     <DeviceCapability Name="microphone" />
-    <rescap:Capability Name="packageManagement" />
   </Capabilities>
 </Package>
