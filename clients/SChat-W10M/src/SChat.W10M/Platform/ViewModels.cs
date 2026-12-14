@@ -11,7 +11,12 @@ namespace SChat.W10M.Platform
 {
     public static class Avatars
     {
-        static readonly string[] Palette = { "#FF2A9D8F", "#FFE76F51", "#FF264653", "#FFE9A23B", "#FF6A4C93", "#FF1982C4", "#FF8AC926", "#FFC1121F" };
+        // 旧 SChat 那 12 色盘：每个首字母哈希到一种，保证「五彩斑斓」而不是同一个色
+        static readonly string[] Palette =
+        {
+            "#FF00ABA9", "#FF60A917", "#FFAA00FF", "#FFFA6800", "#FF008A00", "#FFD80073",
+            "#FF0050EF", "#FF6A00FF", "#FFE51400", "#FFF0A30A", "#FFF472D0", "#FF647687"
+        };
         static readonly Dictionary<string, WeakReference<BitmapImage>> cache = new Dictionary<string, WeakReference<BitmapImage>>();
 
         public static string InitialOf(string name)

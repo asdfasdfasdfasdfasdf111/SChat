@@ -1,6 +1,7 @@
-// SChat W10M — WP 风格的对话框（更新弹窗 / 确认框都走它）。
-// 样子照 Windows Phone 的 MessageDialog：全屏暗幕 + 一块面板，
-// 标题左对齐加粗、正文小一号，按钮是底部右侧的文字按钮（Accent 色，不是大色块）。
+// SChat W10M — WP 风格的对话框（更新弹窗 / 关于 / 确认框都走它），从零写的一套。
+// 版式照 Windows Phone 的 MessageDialog：全屏暗幕 + 贴在屏幕底部的面板；
+// 标题左对齐加粗、正文可滚动（再长也不会把按钮挤出屏幕）、
+// 按钮是右下角的文字按钮（Accent 色）。
 using System;
 using System.Threading.Tasks;
 using Windows.UI;
@@ -24,7 +25,6 @@ namespace SChat.W10M.Platform
             {
                 var accent = (Brush)Application.Current.Resources["AccentBrush"];
                 var text = (Brush)Application.Current.Resources["TextBrush"];
-                var bg = (Brush)Application.Current.Resources["BgBrush"];
 
                 var popup = new Popup();
                 var shade = new Grid { Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)) };
@@ -32,8 +32,8 @@ namespace SChat.W10M.Platform
                 var panel = new Grid
                 {
                     Background = new SolidColorBrush(Color.FromArgb(255, 0x1C, 0x1C, 0x1E)),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(24, 0, 24, 0)
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(12, 0, 12, 12)
                 };
                 panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -42,39 +42,39 @@ namespace SChat.W10M.Platform
                 var t = new TextBlock
                 {
                     Text = title ?? "",
-                    FontSize = 24,
+                    FontSize = 20,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = text,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(20, 20, 20, 0)
+                    Margin = new Thickness(20, 18, 20, 0)
                 };
                 Grid.SetRow(t, 0);
                 panel.Children.Add(t);
 
+                // 正文可滚：再长也不会把按钮顶出屏幕
                 var m = new TextBlock
                 {
                     Text = msg ?? "",
                     FontSize = 15,
                     Foreground = text,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(20, 8, 20, 4)
+                    LineHeight = 22
                 };
                 var ms = new ScrollViewer
                 {
                     Content = m,
-                    MaxHeight = 420,
+                    MaxHeight = 300,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Margin = new Thickness(0, 0, 0, 8)
+                    Margin = new Thickness(20, 8, 20, 0)
                 };
                 Grid.SetRow(ms, 1);
                 panel.Children.Add(ms);
 
-                // 底部：右对齐的文字按钮（WP 的 MessageDialog 就长这样）
                 var btns = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(0, 0, 8, 8)
+                    Margin = new Thickness(0, 8, 8, 8)
                 };
 
                 if (onCancel != null)

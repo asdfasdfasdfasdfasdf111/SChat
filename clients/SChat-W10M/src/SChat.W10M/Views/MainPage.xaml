@@ -205,28 +205,68 @@
                 <PivotItem.Header>
                     <TextBlock Text="我" Style="{StaticResource PivotHeaderStyle}" />
                 </PivotItem.Header>
-                <StackPanel Margin="0,8,0,24">
-                    <StackPanel Orientation="Horizontal">
-                        <Border x:Name="_meAvatar" Width="64" Height="64" Background="{StaticResource AccentBrush}">
-                            <TextBlock x:Name="_meInitial" FontSize="26" Foreground="White"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="_meName" FontSize="24" Foreground="{StaticResource TextBrush}" />
-                            <TextBlock x:Name="_meSub" FontSize="14" Foreground="{StaticResource DimBrush}" />
-                        </StackPanel>
-                    </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,12,0,24">
 
-                    <Button Content="设置" Click="OnSettings" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Center" FontSize="18" Height="48" Margin="0,24,0,0" />
-                    <Button Content="检查更新" Click="OnCheckUpdate" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Center" FontSize="18" Height="48" Margin="0,8,0,0" />
-                    <Button Content="退出登录" Click="OnLogout" HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Center" FontSize="18" Height="48" Margin="0,8,0,0"
-                            Foreground="{StaticResource DangerBrush}" />
-                    <TextBlock x:Name="_meStatus" FontSize="14" Foreground="{StaticResource DimBrush}"
-                               Margin="0,12,0,0" TextWrapping="Wrap" />
-                </StackPanel>
+                        <!-- 头像 + 名字（居中） -->
+                        <Border x:Name="_meAvatar" Width="96" Height="96" CornerRadius="48"
+                                Background="{StaticResource AccentBrush}" HorizontalAlignment="Center">
+                            <TextBlock x:Name="_meInitial" FontSize="40" FontFamily="Segoe UI Light"
+                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock x:Name="_meName" FontSize="26" Foreground="{StaticResource TextBrush}"
+                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
+                        <TextBlock x:Name="_meSub" FontSize="14" Foreground="{StaticResource DimBrush}"
+                                   HorizontalAlignment="Center" Margin="0,2,0,16" />
+
+                        <!-- WP 式的设置行：图标 + 文字 + › -->
+                        <Button Click="OnSettings" Style="{StaticResource MeRowStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE713;" FontSize="18" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Grid.Column="1" Text="设置" FontSize="18" Foreground="{StaticResource TextBrush}"
+                                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="22" Foreground="{StaticResource DimBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <Button Click="OnAbout" Style="{StaticResource MeRowStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE946;" FontSize="18" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Grid.Column="1" Text="关于" FontSize="18" Foreground="{StaticResource TextBrush}"
+                                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="22" Foreground="{StaticResource DimBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <Button Click="OnLogout" Style="{StaticResource MeRowStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE7E8;" FontSize="18" Foreground="{StaticResource DangerBrush}" />
+                                <TextBlock Grid.Column="1" Text="退出登录" FontSize="18" Foreground="{StaticResource DangerBrush}"
+                                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <TextBlock x:Name="_meStatus" FontSize="13" Foreground="{StaticResource DimBrush}"
+                                   Margin="16,12,16,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
             </PivotItem>
 
         </Pivot>

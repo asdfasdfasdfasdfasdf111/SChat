@@ -62,17 +62,26 @@ namespace SChat.W10M.Views
 
         public MainPage() { InitializeComponent(); }
 
+        DispatcherTimer _bootTimer;
+
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            App.ForegroundChatId = 0;
-            Session.Event += OnEvent;
-            ReloadChats();
-            RefreshMe();
-            Updater.CheckAndPromptAsync();
+            try
+            {
+                App.ForegroundChatId = 0;
+                Session.Event += OnEvent;
+                ReloadChats();
+                RefreshMe();
+            }
+            catch (Exception ex) { App.LogCrash("MainPage.OnNavigatedTo", ex); _status.Text = ex.Message; }
             _refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _refresh.Tick += (s, a) => ReloadChats();
             _refresh.Start();
+            // 更新检查延后 1.5 秒：先把首页画出来，再去问版本
+            _bootTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            _bootTimer.Tick += (s, a) => { _bootTimer.Stop(); Updater.CheckAndPromptAsync(); };
+            _bootTimer.Start();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -80,6 +89,7 @@ namespace SChat.W10M.Views
             base.OnNavigatedFrom(e);
             Session.Event -= OnEvent;
             if (_refresh != null) _refresh.Stop();
+            if (_bootTimer != null) { _bootTimer.Stop(); _bootTimer = null; }
         }
 
         void OnEvent(DcEvent ev)
@@ -126,8 +136,17 @@ namespace SChat.W10M.Views
 
             Chats.Clear();
             int unread = 0;
+            int shown = 0;
             foreach (ChatlistItem it in items)
             {
+                // 不是好友的单聊不列出来（群聊照列）
+                if (!it.Chat.IsGroup)
+                {
+                    uint peer = 0;
+                    foreach (uint mid in it.Chat.Members) if (mid != ContactId.Self) { peer = mid; break; }
+                    if (peer != 0 && !ctx.IsFriend(peer)) continue;
+                }
+                shown++;
                 unread += it.FreshCount;
                 Msg m = it.LastMsg;
                 string title = ctx.GetChatName(it.ChatId);
@@ -151,8 +170,8 @@ namespace SChat.W10M.Views
                     UnreadText = n > 0 ? (n > 99 ? "99+" : n.ToString()) : ""
                 });
             }
-            _recentLine.Text = items.Count == 0 ? "" : (unread > 0 ? (unread + " 条未读 · ") : "") + items.Count + " 个会话";
-            _chatsStatus.Text = items.Count == 0 ? "还没有会话" : "";
+            _recentLine.Text = shown == 0 ? "" : (unread > 0 ? (unread + " 条未读 · ") : "") + shown + " 个会话";
+            _chatsStatus.Text = shown == 0 ? "还没有会话" : "";
             Tiles.UpdateBadge();
         }
 
@@ -292,13 +311,10 @@ namespace SChat.W10M.Views
             _meAvatar.Background = Avatars.BrushFor(name);
         }
 
-        async void OnCheckUpdate(object sender, RoutedEventArgs e)
+        void OnAbout(object sender, RoutedEventArgs e)
         {
-            var info = await Updater.CheckAsync();
-            if (info == null) { _meStatus.Text = "检查更新失败"; return; }
-            if (!Updater.IsNewer(info)) { _meStatus.Text = "已经是最新版本 " + Updater.AppVersionText(); return; }
-            _meStatus.Text = "";
-            await Updater.PromptAsync(info);
+            WpDialog.Choice("SChat", "UWP " + Updater.AppVersionText() + "\n\n" +
+                "账号：" + App.Context.SelfAddr + "\n数据走 SChat 网关。", null, null);
         }
 
         async void OnLogout(object sender, RoutedEventArgs e)

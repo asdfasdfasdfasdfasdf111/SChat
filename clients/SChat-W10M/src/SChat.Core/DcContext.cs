@@ -127,6 +127,10 @@ namespace SChat.Core
                 if (File.Exists(p)) ScApi.Token = File.ReadAllText(p).Trim();
             }
             catch { }
+            // 记着自己的 user id：boot 还没回来（或回不来）的时候也要能认出「哪条是我发的」
+            int mvid;
+            if (int.TryParse(GetConfig("me_id"), out mvid) && mvid > 0)
+                _me = new ScUser { Id = mvid };
         }
 
         void SaveConfig()
@@ -254,6 +258,7 @@ namespace SChat.Core
             }
             _me = r.User;
             _self = MakeSelf(r.User);
+            if (_me != null) SetConfig("me_id", _me.Id.ToString(CultureInfo.InvariantCulture));
             SetConfig("configured", "1");
             SetConfig("configured_addr", addr);
             bool ok = await LoadBootAsync().ConfigureAwait(false);
@@ -330,6 +335,13 @@ namespace SChat.Core
 
         async Task LoopAsync(CancellationToken ct)
         {
+            // 先把 boot 跑完再开始轮询：boot 会带 me（判断「哪条是自己发的」全靠它）。
+            // 不这么做，poll(since=0) 回来的历史消息会在 _me == null 时被全判成对方发的。
+            if (_me == null)
+            {
+                try { await LoadBootAsync().ConfigureAwait(false); }
+                catch (Exception ex) { Note("boot: " + ex.Message); }
+            }
             while (!ct.IsCancellationRequested)
             {
                 try { await PollOnceAsync(ct).ConfigureAwait(false); }
@@ -402,7 +414,12 @@ namespace SChat.Core
             if (b == null) return false;
             lock (_lock)
             {
-                if (b.Me != null) { _me = b.Me; _self = MakeSelf(b.Me); }
+                if (b.Me != null)
+                {
+                    _me = b.Me;
+                    _self = MakeSelf(b.Me);
+                    _config["me_id"] = _me.Id.ToString(CultureInfo.InvariantCulture);
+                }
                 foreach (ScUser u in b.Friends)
                 {
                     _friendIds.Add((uint)u.Id);
@@ -863,6 +880,12 @@ namespace SChat.Core
                 _friendIds.Add((uint)hit.Id);
             }
             return (uint)hit.Id;
+        }
+
+        /// <summary>是不是真好友（群聊不算；自己算）。</summary>
+        public bool IsFriend(uint userId)
+        {
+            lock (_lock) return userId == ContactId.Self || _friendIds.Contains(userId);
         }
 
         public List<uint> GetContacts(string query)

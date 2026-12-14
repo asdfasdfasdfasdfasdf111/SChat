@@ -76,23 +76,18 @@ namespace SChat.W10M.Platform
             return info != null && info.code > LocalCode && !string.IsNullOrEmpty(info.url);
         }
 
-        /// <summary>更新弹窗正文 —— 恢复 9.8.7 那版（用户说最早那个版本最好）。</summary>
+        /// <summary>更新弹窗正文（重新写过的一版，段落清楚）。</summary>
         public static string DescribeChoice(Info info)
         {
-            string ver = (info == null) ? "" : ((!(info.name == "")) ? info.name : info.code.ToString());
-            string size = ((info == null || info.size <= 0) ? "" : ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）"));
-            string cur = (info == null) ? "" : ("当前 " + info.localVer + " → ");
-            string body = "";
-            if (info != null && !string.IsNullOrEmpty(info.notes))
-            {
-                body = info.notes.Trim() + "\n\n";
-            }
-            return body + "发现新版本 " + ver + size + "\n" + cur + "\n" +
-                "「确定」→ 自动更新\n" +
-                "  应用内直接下载并安装，装完自动重启。\n" +
-                "  （若系统不允许应用自装，会弹出安装包让你手动点一下）\n\n" +
-                "「取消」→ 手动下载\n" +
-                "  浏览器下载 appx，在「下载」里点它即可安装。";
+            string ver = (info == null) ? "" : ((info.name != "") ? info.name : info.code.ToString());
+            string size = (info == null || info.size <= 0) ? "" : ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）");
+            string cur = (info == null) ? "" : ("当前 " + info.localVer);
+            string body = (info != null && !string.IsNullOrEmpty(info.notes)) ? info.notes.Trim() + "\n\n" : "";
+            return body +
+                "发现新版本 " + ver + size + "\n" +
+                cur + " → " + ver + "\n\n" +
+                "「确定」应用内更新：下载并安装，装完自动重启\n" +
+                "「取消」用浏览器下载安装包";
         }
 
         /// <summary>启动后检查一次；有新版本就弹更新弹窗。</summary>

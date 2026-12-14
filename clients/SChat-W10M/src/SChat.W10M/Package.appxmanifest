@@ -9,7 +9,7 @@
   <!-- 包身份沿用旧 SChat.UWP（SChatDev）：装到手机上就是「升级」，
        ApplicationData（schat_token 等）也能接着用。版本 10.0.0.0 = code 100000。 -->
   <Identity Name="SChat.UWP" Publisher="CN=SChatDev"
-            Version="10.0.4.0" ProcessorArchitecture="arm" />
+            Version="10.0.5.0" ProcessorArchitecture="arm" />
 
   <mp:PhoneIdentity PhoneProductId="a7c5f120-6b44-4e1d-9c33-8f0d2b41e5a1"
                     PhonePublisherId="00000000-0000-0000-0000-000000000000" />

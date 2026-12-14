@@ -17,6 +17,7 @@ using Windows.System;
 using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
@@ -41,6 +42,8 @@ namespace SChat.W10M.Views
         public bool HasBody = true;
         public ImageSource Picture;
         public bool HasPicture { get { return Picture != null; } }
+        public string PictureUrl = "";
+        public string FileUrl = "";
     }
 
     public sealed partial class ChatPage : Page
@@ -158,14 +161,18 @@ namespace SChat.W10M.Views
             string body;
             bool hasBody = true;
             ImageSource pic = null;
+            string picUrl = "";
+            string fileUrl = "";
             if (m.ViewType == ViewType.Image && !string.IsNullOrEmpty(m.File))
             {
-                try { pic = new BitmapImage(new Uri(ScApi.BlobUrl(m.File))); } catch (Exception) { }
+                picUrl = ScApi.BlobUrl(m.File);
+                try { pic = new BitmapImage(new Uri(picUrl)); } catch (Exception) { }
                 body = m.Text ?? "";
                 hasBody = body != "";
             }
             else if (m.ViewType == ViewType.File && !string.IsNullOrEmpty(m.File))
             {
+                fileUrl = ScApi.BlobUrl(m.File);
                 body = "📎 " + (string.IsNullOrEmpty(m.FileName) ? "文件" : m.FileName);
             }
             else if (m.ViewType == ViewType.Voice || m.ViewType == ViewType.Audio)
@@ -182,6 +189,8 @@ namespace SChat.W10M.Views
                 Body = body,
                 HasBody = hasBody,
                 Picture = pic,
+                PictureUrl = picUrl,
+                FileUrl = fileUrl,
                 TimeText = t == DateTime.MinValue ? "" : t.ToString("HH:mm"),
                 Align = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
                 BubbleBrush = mine ? MineBubble : TheirBubble,
@@ -219,6 +228,85 @@ namespace SChat.W10M.Views
             {
                 try { _messages.ScrollIntoView(target, ScrollIntoViewAlignment.Default); } catch (Exception) { }
             });
+        }
+
+        // ── 点图片看大图（捏合缩放），点文件用浏览器打开 ──────
+        void OnMessageClick(object sender, ItemClickEventArgs e)
+        {
+            var row = e.ClickedItem as BubbleRow;
+            if (row == null) return;
+            if (row.HasPicture) OpenViewer(row.PictureUrl);
+            else if (!string.IsNullOrEmpty(row.FileUrl)) OpenFile(row.FileUrl);
+        }
+
+        async void OpenFile(string url)
+        {
+            try { await Windows.System.Launcher.LaunchUriAsync(new Uri(url)); }
+            catch (Exception) { _status.Text = "打不开这个文件"; }
+        }
+
+        void OpenViewer(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            try
+            {
+                double sw = Window.Current.Bounds.Width, sh = Window.Current.Bounds.Height;
+                if (sw <= 0) sw = 360;
+                if (sh <= 0) sh = 640;
+
+                var shade = new Grid { Background = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0)) };
+
+                var sv = new ScrollViewer
+                {
+                    ZoomMode = ZoomMode.Enabled,
+                    MinZoomFactor = 0.5f,
+                    MaxZoomFactor = 5f,
+                    HorizontalScrollMode = ScrollMode.Auto,
+                    VerticalScrollMode = ScrollMode.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Width = sw,
+                    Height = sh
+                };
+
+                // Image 直接当 Content 会按像素原尺寸参与布局（比屏幕大 → 一开就停在左上角），
+                // 包一层按视口定尺寸的 Grid，Image 在里面 Uniform 适配，缩放交给 ScrollViewer。
+                var fit = new Grid { Width = sw, Height = sh };
+                var img = new Image
+                {
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                try
+                {
+                    var bi = new BitmapImage();
+                    bi.DecodePixelWidth = 720;
+                    bi.UriSource = new Uri(url, UriKind.Absolute);
+                    img.Source = bi;
+                }
+                catch (Exception) { }
+                fit.Children.Add(img);
+                sv.Content = fit;
+                shade.Children.Add(sv);
+
+                var hint = new TextBlock
+                {
+                    Text = "双指缩放 · 点空白处关闭",
+                    FontSize = 14,
+                    Foreground = new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 14, 0, 0),
+                    IsHitTestVisible = false
+                };
+                shade.Children.Add(hint);
+
+                var popup = new Popup { Child = shade };
+                shade.Tapped += delegate { popup.IsOpen = false; };
+                popup.IsOpen = true;
+            }
+            catch (Exception) { }
         }
 
         // ── 输入 / 发送 ─────────────────────────────────────

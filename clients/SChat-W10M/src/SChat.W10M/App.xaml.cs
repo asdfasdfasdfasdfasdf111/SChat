@@ -116,8 +116,8 @@ namespace SChat.W10M
                 Session.MessageArrived += OnMessageArrived;
                 if (Context.IsConfigured)
                 {
-                    Context.StartIo();
-                    var arranging = BackgroundWork.ApplyAsync();
+                    try { Context.StartIo(); } catch (Exception ex) { LogCrash("StartIo", ex); }
+                    try { var arranging = BackgroundWork.ApplyAsync(); } catch (Exception ex) { LogCrash("BackgroundWork", ex); }
                 }
                 SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
             }

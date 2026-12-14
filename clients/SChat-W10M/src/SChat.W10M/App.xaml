@@ -20,6 +20,17 @@
 
             <platform:BoolToVisibilityConverter x:Key="BoolToVisibility" />
 
+            <!-- 「我」页的设置行：整行可点、无边框。 -->
+            <Style x:Key="MeRowStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="16,0,16,0" />
+                <Setter Property="Height" Value="56" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+
             <!-- WP Pivot 的大标题（Segoe UI Light 34）。 -->
             <Style x:Key="PivotHeaderStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="34" />
