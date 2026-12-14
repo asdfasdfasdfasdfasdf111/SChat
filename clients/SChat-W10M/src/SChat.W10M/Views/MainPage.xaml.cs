@@ -1,11 +1,8 @@
-// SChat W10M — 主页（五个 Pivot：最近 / 公共频道 / 联系人 / 动态 / 我）。
-//
-// 「最近」用列表就是 DeltaChatW10M 的那一张（ChatRow），点进去是它的 ChatPage；
-// 公共频道 / 联系人 / 动态 / 我 这三个 tab 的数据从 SChat 网关（ScApi）来。
+// SChat W10M — 主页：五页 Pivot（最近 / 公共频道 / 联系人 / 动态 / 我）+ 底部应用栏。
+// 数据全部走 DcContext（SChat.Core，DeltaChat 那套形状的适配层）。
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Threading.Tasks;
 using SChat.Core;
 using SChat.Core.Model;
 using SChat.W10M.Platform;
@@ -19,13 +16,34 @@ using Windows.UI.Xaml.Navigation;
 
 namespace SChat.W10M.Views
 {
-    public sealed class HotRow
+    public sealed class ChatRowVm
+    {
+        public uint ChatId;
+        public string Title = "";
+        public string Preview = "";
+        public string TimeText = "";
+        public string Initial = "?";
+        public string UnreadText = "";
+        public Brush AvatarBrush;
+        public bool HasUnread { get { return UnreadText != ""; } }
+    }
+
+    public sealed class HotVm
     {
         public string Title = "";
         public string Subtitle = "";
     }
 
-    public sealed class FeedRow
+    public sealed class PeopleVm
+    {
+        public uint Id;
+        public string Name = "";
+        public string Subtitle = "";
+        public string Initial = "?";
+        public Brush AvatarBrush;
+    }
+
+    public sealed class FeedVm
     {
         public string Author = "";
         public string Text = "";
@@ -34,17 +52,15 @@ namespace SChat.W10M.Views
 
     public sealed partial class MainPage : Page
     {
-        public ObservableCollection<ChatRow> Chats { get; } = new ObservableCollection<ChatRow>();
-        public ObservableCollection<HotRow> Hot { get; } = new ObservableCollection<HotRow>();
-        public ObservableCollection<FeedRow> Feed { get; } = new ObservableCollection<FeedRow>();
+        public ObservableCollection<ChatRowVm> Chats { get; } = new ObservableCollection<ChatRowVm>();
+        public ObservableCollection<HotVm> Hot { get; } = new ObservableCollection<HotVm>();
+        public ObservableCollection<PeopleVm> People { get; } = new ObservableCollection<PeopleVm>();
+        public ObservableCollection<FeedVm> Feed { get; } = new ObservableCollection<FeedVm>();
 
         DispatcherTimer _refresh;
-        bool _hotLoaded, _feedLoaded, _peopleLoaded;
+        bool _hotLoaded, _peopleLoaded, _feedLoaded;
 
-        public MainPage()
-        {
-            InitializeComponent();
-        }
+        public MainPage() { InitializeComponent(); }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -76,20 +92,31 @@ namespace SChat.W10M.Views
                 case DcEventId.MsgFailed:
                 case DcEventId.MsgRead:
                 case DcEventId.MsgDeleted:
-                case DcEventId.MsgsNoticed:
                 case DcEventId.ChatModified:
                 case DcEventId.ChatDeleted:
                 case DcEventId.ChatlistChanged:
                 case DcEventId.ChatlistItemChanged:
+                    ReloadChats();
+                    break;
                 case DcEventId.ContactsChanged:
                     ReloadChats();
                     if (_peopleLoaded) LoadPeople();
                     break;
                 case DcEventId.Error:
                 case DcEventId.Warning:
-                    _status.Text = ev.Text;
+                    _status.Text = ev.Text ?? "";
                     break;
             }
+        }
+
+        static string ShortTime(DateTime t)
+        {
+            if (t == DateTime.MinValue) return "";
+            t = t.ToLocalTime();
+            DateTime now = DateTime.Now;
+            if (t.Date == now.Date) return t.ToString("HH:mm");
+            if (t.Year == now.Year) return t.ToString("MM-dd");
+            return t.ToString("yyyy-MM-dd");
         }
 
         // ── 最近 ────────────────────────────────────────────
@@ -97,78 +124,64 @@ namespace SChat.W10M.Views
         {
             var ctx = App.Context;
             List<ChatlistItem> items = ctx.GetChatlist(false, null);
-            var existing = new Dictionary<uint, ChatRow>();
-            foreach (var r in Chats) existing[r.ChatId] = r;
-            var fresh = new List<ChatRow>();
+
+            Chats.Clear();
             int unread = 0;
-            foreach (var item in items)
+            foreach (ChatlistItem it in items)
             {
-                ChatRow row;
-                if (existing.TryGetValue(item.ChatId, out row)) row.Update(ctx, item);
-                else row = ChatRow.From(ctx, item);
-                fresh.Add(row);
-                unread += item.FreshCount;
+                unread += it.FreshCount;
+                Msg m = it.LastMsg;
+                string title = ctx.GetChatName(it.ChatId);
+                string preview = "";
+                DateTime when = it.Chat.Created;
+                if (m != null)
+                {
+                    preview = m.Text ?? "";
+                    if (preview == "") preview = m.HasFile ? "[附件]" : "";
+                    when = m.Timestamp;
+                }
+                int n = it.FreshCount;
+                Chats.Add(new ChatRowVm
+                {
+                    ChatId = it.ChatId,
+                    Title = title,
+                    Preview = preview,
+                    TimeText = ShortTime(when),
+                    Initial = Avatars.InitialOf(title),
+                    AvatarBrush = Avatars.BrushFor(title),
+                    UnreadText = n > 0 ? (n > 99 ? "99+" : n.ToString()) : ""
+                });
             }
-            bool same = fresh.Count == Chats.Count;
-            for (int i = 0; same && i < fresh.Count; i++) same = ReferenceEquals(fresh[i], Chats[i]);
-            if (!same)
-            {
-                Chats.Clear();
-                foreach (var r in fresh) Chats.Add(r);
-            }
-            _recentLeft.Text = unread > 0 ? ("未读 " + unread) : "";
-            _recentRight.Text = Chats.Count + " 个会话";
-            _chatsStatus.Text = Chats.Count == 0 ? Strings.Get("MainEmpty.Text") : "";
+            _recentLine.Text = items.Count == 0 ? "" : (unread > 0 ? (unread + " 条未读 · ") : "") + items.Count + " 个会话";
+            _chatsStatus.Text = items.Count == 0 ? "还没有会话" : "";
             Tiles.UpdateBadge();
         }
 
         void OnChatClick(object sender, ItemClickEventArgs e)
         {
-            var row = e.ClickedItem as ChatRow;
+            var row = e.ClickedItem as ChatRowVm;
             if (row != null) Frame.Navigate(typeof(ChatPage), row.ChatId);
         }
 
         void OnChatHolding(object sender, HoldingRoutedEventArgs e)
         {
             if (e.HoldingState != HoldingState.Started) return;
-            ShowChatMenu(sender as FrameworkElement);
-        }
-
-        void OnChatRightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            ShowChatMenu(sender as FrameworkElement);
-        }
-
-        void ShowChatMenu(FrameworkElement element)
-        {
-            var row = element == null ? null : element.DataContext as ChatRow;
+            var el = sender as FrameworkElement;
+            var row = el == null ? null : el.DataContext as ChatRowVm;
             if (row == null) return;
             var ctx = App.Context;
             var chat = ctx.GetChat(row.ChatId);
             if (chat == null) return;
             var menu = new MenuFlyout();
-            menu.Items.Add(Item(chat.Visibility == ChatVisibility.Pinned ? Strings.Get("MenuUnpin") : Strings.Get("MenuPin"),
-                () => ctx.SetChatVisibility(chat.Id, chat.Visibility == ChatVisibility.Pinned ? ChatVisibility.Normal : ChatVisibility.Pinned)));
-            menu.Items.Add(Item(chat.IsMuted ? Strings.Get("MenuUnmute") : Strings.Get("MenuMute"),
-                () => ctx.SetChatMuted(chat.Id, !chat.IsMuted)));
-            if (!row.IsGroup)
-                menu.Items.Add(Item(row.IsBlocked ? Strings.Get("MenuUnblock") : Strings.Get("MenuBlock"),
-                    () => { if (row.IsBlocked) ctx.UnblockChat(chat.Id); else ctx.BlockChat(chat.Id); }));
-            menu.Items.Add(Item(Strings.Get("MenuDeleteChat"), async () =>
-            {
-                var dialog = new ContentDialog
-                {
-                    Title = Strings.Get("MenuDeleteChat"),
-                    Content = Strings.Format("DeleteChatConfirm", row.Title),
-                    PrimaryButtonText = Strings.Get("Delete"),
-                    SecondaryButtonText = Strings.Get("Cancel"),
-                };
-                if (await dialog.ShowAsync() == ContentDialogResult.Primary) ctx.DeleteChat(chat.Id);
-            }));
-            menu.ShowAt(element);
+            menu.Items.Add(MenuItem(chat.Visibility == ChatVisibility.Pinned ? "取消置顶" : "置顶",
+                () => { ctx.SetChatVisibility(chat.Id, chat.Visibility == ChatVisibility.Pinned ? ChatVisibility.Normal : ChatVisibility.Pinned); ReloadChats(); }));
+            menu.Items.Add(MenuItem(chat.IsMuted ? "取消静音" : "静音",
+                () => { ctx.SetChatMuted(chat.Id, !chat.IsMuted); ReloadChats(); }));
+            menu.Items.Add(MenuItem("删除会话", () => { ctx.DeleteChat(chat.Id); ReloadChats(); }));
+            menu.ShowAt(el);
         }
 
-        static MenuFlyoutItem Item(string text, Action action)
+        static MenuFlyoutItem MenuItem(string text, Action action)
         {
             var item = new MenuFlyoutItem { Text = text };
             item.Click += (s, e) => action();
@@ -196,109 +209,43 @@ namespace SChat.W10M.Views
             Hot.Clear();
             foreach (ScHotItem h in list)
             {
-                string sub = h.Subtitle == "" ? "匿名" : h.Subtitle;
+                string sub = string.IsNullOrEmpty(h.Subtitle) ? "匿名" : h.Subtitle;
                 if (h.Heat > 0) sub += "   ·   ★ " + h.Heat;
-                Hot.Add(new HotRow { Title = h.Title == "" ? ("话题 " + h.Id) : h.Title, Subtitle = sub });
+                Hot.Add(new HotVm { Title = string.IsNullOrEmpty(h.Title) ? ("话题 " + h.Id) : h.Title, Subtitle = sub });
             }
             _hotStatus.Text = Hot.Count == 0 ? "还没有热门帖子" : "";
         }
 
-        // 联系人页（9.9.7 的样子）：一条「好友申请 / 加好友」入口 + 「好友 · N」+ 三列大头像（86）。
-        // 数据走新后端（DcContext.GetContacts / GetContact），点击是最简单的：拿会话 → 进聊天页。
         void LoadPeople()
         {
             _peopleLoaded = true;
             var ctx = App.Context;
-            var ids = ctx.GetContacts(null);
-            _peopleCount.Text = "好友 · " + ids.Count;
-            _peopleGrid.Children.Clear();
-
-            Grid row = null;
-            for (int i = 0; i < ids.Count; i++)
+            People.Clear();
+            foreach (uint id in ctx.GetContacts(null))
             {
-                if (i % 3 == 0)
-                {
-                    row = new Grid { Margin = new Thickness(24, 0, 24, 0) };
-                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    _peopleGrid.Children.Add(row);
-                }
-                var c = ctx.GetContact(ids[i]);
+                Contact c = ctx.GetContact(id);
                 if (c == null) continue;
-                string name = c.DisplayName ?? "";
-                var cell = new Button
+                string name = c.DisplayName;
+                People.Add(new PeopleVm
                 {
-                    Background = new SolidColorBrush(Colors.Transparent),
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(0),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch
-                };
-                var box = new StackPanel { Margin = new Thickness(6, 8, 6, 8) };
-                box.Children.Add(AvatarBlock(name, 86));
-                box.Children.Add(new TextBlock
-                {
-                    Text = name,
-                    FontSize = 17,
-                    Foreground = (Brush)Application.Current.Resources["TextBrush"],
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxHeight = 24,
-                    Margin = new Thickness(0, 4, 0, 0)
+                    Id = id,
+                    Name = name,
+                    Subtitle = c.Addr,
+                    Initial = Avatars.InitialOf(name),
+                    AvatarBrush = Avatars.BrushFor(name)
                 });
-                cell.Content = box;
-                uint peer = ids[i];
-                cell.Click += (s, e) => OpenChatWith(peer);
-                Grid.SetColumn(cell, i % 3);
-                if (row != null) row.Children.Add(cell);
-                if (row != null && i % 3 == 2) row = null;
             }
-            _peopleStatus.Text = ids.Count == 0 ? "还没有好友" : "";
+            _peopleStatus.Text = People.Count == 0 ? "还没有好友" : "";
         }
 
-        static Border AvatarBlock(string name, double size)
+        void OnFriendClick(object sender, ItemClickEventArgs e)
         {
-            string initial = Avatars.InitialOf(name);
-            var b = new Border
-            {
-                Width = size,
-                Height = size,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Background = new SolidColorBrush(AvatarColor(initial))
-            };
-            b.Child = new TextBlock
-            {
-                Text = initial,
-                FontSize = size * 0.36,
-                Foreground = new SolidColorBrush(Colors.White),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            return b;
+            var row = e.ClickedItem as PeopleVm;
+            if (row == null) return;
+            OpenChatWith(row.Id);
         }
 
-        // 旧 SChat 的 12 色头像盘 + Java String.hashCode（和 9.9.7 一致）
-        static readonly Color[] AvatarPalette =
-        {
-            Color.FromArgb(255, 0, 171, 169), Color.FromArgb(255, 96, 169, 23),
-            Color.FromArgb(255, 170, 0, 255), Color.FromArgb(255, 250, 104, 0),
-            Color.FromArgb(255, 0, 138, 0), Color.FromArgb(255, 216, 0, 115),
-            Color.FromArgb(255, 0, 80, 239), Color.FromArgb(255, 106, 0, 255),
-            Color.FromArgb(255, 229, 20, 0), Color.FromArgb(255, 240, 163, 10),
-            Color.FromArgb(255, 244, 114, 208), Color.FromArgb(255, 100, 118, 135)
-        };
-
-        static Color AvatarColor(string initial)
-        {
-            int h = 0;
-            foreach (char ch in initial ?? "?") h = h * 31 + ch;
-            return AvatarPalette[(h & 0x7FFFFFFF) % AvatarPalette.Length];
-        }
-
-        void OnPeopleRequests(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
-
-        // 最简单的点击：有会话就用，没有就 start 建一个，然后进聊天页。
+        // 最简单的点击：有会话就进；没有就 start 建一个再进。
         void OpenChatWith(uint userId)
         {
             uint chatId = App.Context.GetChatIdByContactId(userId);
@@ -315,12 +262,11 @@ namespace SChat.W10M.Views
             Feed.Clear();
             foreach (ScPostItem p in list)
             {
-                string when = p.CreatedAt.Length >= 16 ? p.CreatedAt.Substring(5, 11) : p.CreatedAt;
-                Feed.Add(new FeedRow
+                Feed.Add(new FeedVm
                 {
-                    Author = p.Author == "" ? "匿名" : p.Author,
+                    Author = string.IsNullOrEmpty(p.Author) ? "匿名" : p.Author,
                     Text = p.Text,
-                    Meta = when + "   ♥ " + p.Likes + "   " + p.Comments + " 评论"
+                    Meta = ShortTime(DateTime.MinValue) + (p.Likes + " ♥   " + p.Comments + " 评论")
                 });
             }
             _feedStatus.Text = Feed.Count == 0 ? "还没有动态" : "";
@@ -340,11 +286,10 @@ namespace SChat.W10M.Views
         // ── 我 ─────────────────────────────────────────────
         void RefreshMe()
         {
-            var ctx = App.Context;
-            string name = ctx.SelfAddr;
-            _meName.Text = name == "" ? "SChat" : name;
+            string name = App.Context.SelfAddr;
+            _meName.Text = string.IsNullOrEmpty(name) ? "SChat" : name;
             _meSub.Text = "已登录";
-            _meInitial.Text = name == "" ? "?" : name.Substring(0, 1).ToUpperInvariant();
+            _meInitial.Text = string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpperInvariant();
             _meAvatar.Background = Avatars.BrushFor(name);
         }
 
@@ -374,18 +319,10 @@ namespace SChat.W10M.Views
             App.UpdateBackButton(Frame);
         }
 
-        // ── 底部 AppBar ────────────────────────────────────
+        // ── 底部应用栏 ─────────────────────────────────────
         void OnNewChat(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
-        void OnQr(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(QrPage)); }
-        void OnSettings(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(SettingsPage)); }
         void OnSearch(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
+        void OnSettings(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(SettingsPage)); }
         void OnMe(object sender, RoutedEventArgs e) { try { _pivot.SelectedIndex = 4; } catch (Exception) { } }
-
-        void OnRefresh(object sender, RoutedEventArgs e)
-        {
-            App.Context.StartIo();
-            App.Context.Interrupt();
-            _status.Text = Strings.Get("Refreshing");
-        }
     }
 }

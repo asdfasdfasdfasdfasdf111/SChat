@@ -98,8 +98,7 @@ namespace SChat.W10M
                 root.Navigate(Context.IsConfigured ? typeof(MainPage) : typeof(LoginPage));
             if (!string.IsNullOrEmpty(uri))
             {
-                if (Context.IsConfigured) root.Navigate(typeof(QrPage), uri);
-                else root.Navigate(typeof(LoginPage), uri);
+                root.Navigate(Context.IsConfigured ? typeof(MainPage) : typeof(LoginPage));
             }
             Window.Current.Activate();
         }

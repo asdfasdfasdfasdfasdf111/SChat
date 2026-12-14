@@ -113,7 +113,6 @@
     </Compile>
     <Compile Include="Platform\BackgroundWork.cs" />
     <Compile Include="Platform\Converters.cs" />
-    <Compile Include="Platform\Files.cs" />
     <Compile Include="Platform\Session.cs" />
     <Compile Include="Platform\Strings.cs" />
     <Compile Include="Platform\Tiles.cs" />
@@ -121,13 +120,9 @@
     <Compile Include="Platform\WpDialog.cs" />
     <Compile Include="Platform\Toasts.cs" />
     <Compile Include="Platform\ViewModels.cs" />
-    <Compile Include="Platform\VoiceRecorder.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Views\ChatPage.xaml.cs">
       <DependentUpon>ChatPage.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="Views\GroupPage.xaml.cs">
-      <DependentUpon>GroupPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\LoginPage.xaml.cs">
       <DependentUpon>LoginPage.xaml</DependentUpon>
@@ -137,12 +132,6 @@
     </Compile>
     <Compile Include="Views\NewChatPage.xaml.cs">
       <DependentUpon>NewChatPage.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="Views\QrPage.xaml.cs">
-      <DependentUpon>QrPage.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="Views\QrScanPage.xaml.cs">
-      <DependentUpon>QrScanPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\SettingsPage.xaml.cs">
       <DependentUpon>SettingsPage.xaml</DependentUpon>
@@ -178,10 +167,6 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="Views\GroupPage.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
     <Page Include="Views\LoginPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -191,14 +176,6 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="Views\NewChatPage.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="Views\QrPage.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="Views\QrScanPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

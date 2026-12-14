@@ -7,67 +7,38 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Background="{StaticResource BgBrush}">
 
-    <Grid>
+    <Grid Margin="12,32,12,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Style="{StaticResource TitleBarStyle}">
-            <TextBlock x:Uid="SettingsTitle" Style="{StaticResource PageTitleStyle}" />
+        <Grid Height="48">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="_back" Click="OnBack" Width="48" MinWidth="0" Height="48"
+                    Background="Transparent" BorderThickness="0" Padding="0"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+                           Foreground="{StaticResource TextBrush}" />
+            </Button>
+            <TextBlock Grid.Column="1" Text="设置" FontSize="30" FontFamily="Segoe UI Light"
+                       Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
         </Grid>
 
-        <ScrollViewer Grid.Row="1" Padding="12,4,12,16">
-            <StackPanel>
-                <TextBlock x:Uid="SettingsProfileHeader" FontWeight="SemiBold" Margin="0,8,0,0" />
-                <TextBlock x:Name="_addr" FontSize="12" Foreground="{StaticResource DimTextBrush}" />
-                <TextBox x:Name="_displayName" x:Uid="SettingsDisplayName" Margin="0,6,0,0" LostFocus="OnSettingChanged" />
-                <TextBox x:Name="_statusText" x:Uid="SettingsStatus" Margin="0,6,0,0" TextWrapping="Wrap" AcceptsReturn="True" LostFocus="OnSettingChanged" />
+        <StackPanel Grid.Row="1" Margin="0,8,0,0">
+            <TextBlock x:Name="_account" FontSize="17" Foreground="{StaticResource TextBrush}" />
+            <TextBlock x:Name="_about" FontSize="13" Foreground="{StaticResource DimBrush}" Margin="0,4,0,0" />
 
-                <TextBlock x:Uid="SettingsChatHeader" FontWeight="SemiBold" Margin="0,20,0,0" />
-                <ToggleSwitch x:Name="_mdns" x:Uid="SettingsReadReceipts" Toggled="OnSettingChanged" />
-                <ToggleSwitch x:Name="_e2ee" x:Uid="SettingsE2ee" Toggled="OnSettingChanged" />
-                <ComboBox x:Name="_showEmails" x:Uid="SettingsShowEmails" HorizontalAlignment="Stretch" Margin="0,6,0,0" SelectionChanged="OnComboChanged" />
-                <ToggleSwitch x:Name="_deleteServer" x:Uid="SettingsDeleteServer" Toggled="OnSettingChanged" />
-                <ToggleSwitch x:Name="_bccSelf" x:Uid="SettingsBccSelf" Toggled="OnSettingChanged" />
-                <ToggleSwitch x:Name="_builtInTls" x:Uid="SettingsBuiltInTls" Toggled="OnSettingChanged" />
-                <TextBlock x:Uid="SettingsBuiltInTlsHint" TextWrapping="Wrap" FontSize="12" Margin="0,-4,0,0"
-                           Foreground="{StaticResource DimTextBrush}" />
-
-                <TextBlock x:Uid="SettingsNotifyHeader" FontWeight="SemiBold" Margin="0,20,0,0" />
-                <ToggleSwitch x:Name="_notifications" x:Uid="SettingsNotifications" Toggled="OnSettingChanged" />
-                <ToggleSwitch x:Name="_sound" x:Uid="SettingsSound" Toggled="OnSettingChanged" />
-                <ComboBox x:Name="_background" x:Uid="SettingsBackground" HorizontalAlignment="Stretch" Margin="0,6,0,0" SelectionChanged="OnBackgroundChanged" />
-                <TextBlock x:Uid="SettingsBackgroundHint" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
-                           Foreground="{StaticResource DimTextBrush}" />
-                <TextBlock x:Name="_backgroundState" FontSize="12" Margin="0,4,0,0" Foreground="{StaticResource DimTextBrush}" />
-
-                <TextBlock x:Uid="SettingsLanguageHeader" FontWeight="SemiBold" Margin="0,20,0,0" />
-                <ComboBox x:Name="_language" HorizontalAlignment="Stretch" Margin="0,6,0,0" SelectionChanged="OnLanguageChanged" />
-
-                <Button x:Uid="SettingsSave" Style="{StaticResource AccentButtonStyle}" AllowFocusOnInteraction="False" Click="OnSave" />
-
-                <TextBlock x:Uid="SettingsKeyHeader" FontWeight="SemiBold" Margin="0,24,0,0" />
-                <TextBlock x:Name="_fingerprint" FontFamily="Consolas" FontSize="12" IsTextSelectionEnabled="True" Margin="0,4,0,0" />
-                <TextBlock x:Uid="SettingsKeyHint" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0" Foreground="{StaticResource DimTextBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Uid="SettingsSendSetup" AllowFocusOnInteraction="False" Click="OnSendSetupMessage" />
-                    <Button x:Uid="SettingsImportKey" Margin="8,0,0,0" AllowFocusOnInteraction="False" Click="OnImportKey" />
-                </StackPanel>
-                <Button x:Uid="SettingsExportKey" Margin="0,8,0,0" AllowFocusOnInteraction="False" Click="OnExportKey" />
-
-                <TextBlock x:Uid="SettingsAccountHeader" FontWeight="SemiBold" Margin="0,24,0,0" />
-                <TextBlock x:Name="_servers" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource DimTextBrush}" />
-                <Button x:Uid="SettingsSignOut" Margin="0,8,0,0" AllowFocusOnInteraction="False" Click="OnSignOut" />
-
-                <TextBlock x:Uid="SettingsLogHeader" FontWeight="SemiBold" Margin="0,24,0,0" />
-                <ToggleSwitch x:Name="_enableLog" x:Uid="SettingsEnableLog" Toggled="OnSettingChanged" />
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <Button x:Uid="SettingsCopyLog" AllowFocusOnInteraction="False" Click="OnCopyLog" />
-                    <Button x:Uid="SettingsShareLog" Margin="8,0,0,0" AllowFocusOnInteraction="False" Click="OnShareLog" />
-                </StackPanel>
-                <TextBlock x:Name="_log" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,6,0,0" />
-            </StackPanel>
-        </ScrollViewer>
+            <Button Content="检查更新" Click="OnCheckUpdate" FontSize="17" Height="46"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,24,0,0" />
+            <Button Content="退出登录" Click="OnLogout" FontSize="17" Height="46"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,8,0,0"
+                    Foreground="{StaticResource DangerBrush}" />
+            <TextBlock x:Name="_status" FontSize="14" Foreground="{StaticResource DimBrush}"
+                       Margin="0,12,0,0" TextWrapping="Wrap" />
+        </StackPanel>
     </Grid>
 </Page>

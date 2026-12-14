@@ -1,7 +1,6 @@
 <!--
   SChat W10M — 全局资源。
-  配色沿用旧 SChat（深色：#000 背景、#1BA1E2 强调、#1F1F1F 对方气泡）。
-  RequestedTheme 固定为 Dark：手机系统主题是深是浅都不影响这里的取色。
+  配色：黑底 + #1BA1E2 强调（和旧 SChat 那套一致）。RequestedTheme 固定 Dark。
 -->
 <Application
     x:Class="SChat.W10M.App"
@@ -15,59 +14,17 @@
             <Color x:Key="AccentColor">#FF1BA1E2</Color>
             <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
             <SolidColorBrush x:Key="BgBrush" Color="#FF000000" />
-            <SolidColorBrush x:Key="CardBrush" Color="#FF1C1C1E" />
-            <SolidColorBrush x:Key="HairlineBrush" Color="#FF2C2C2E" />
             <SolidColorBrush x:Key="TextBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="DimBrush" Color="#FF86868B" />
             <SolidColorBrush x:Key="DangerBrush" Color="#FFFF5252" />
-            <SolidColorBrush x:Key="OutgoingBubbleBrush" Color="#FF1BA1E2" />
-            <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#FF1F1F1F" />
-            <SolidColorBrush x:Key="InfoBubbleBrush" Color="#FF2C2C2E" />
-            <SolidColorBrush x:Key="DimTextBrush" Color="#FF86868B" />
-            <SolidColorBrush x:Key="VerifiedBrush" Color="#FF7BC043" />
-            <SolidColorBrush x:Key="RequestBrush" Color="#FFE9A23B" />
-            <SolidColorBrush x:Key="ErrorBrush" Color="#FFFF5252" />
 
-            <platform:TimeConverter x:Key="TimeConverter" />
             <platform:BoolToVisibilityConverter x:Key="BoolToVisibility" />
-            <platform:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
-            <platform:UnreadConverter x:Key="UnreadConverter" />
-            <platform:MessageAlignmentConverter x:Key="MessageAlignment" />
-            <platform:MessageBrushConverter x:Key="MessageBrush" />
-            <platform:StringVisibilityConverter x:Key="StringVisibility" />
 
-            <Style x:Key="PageTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="20" />
-                <Setter Property="Foreground" Value="White" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Margin" Value="12,0,0,0" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            </Style>
-
-            <Style x:Key="TitleBarStyle" TargetType="Grid">
-                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
-                <Setter Property="Height" Value="48" />
-            </Style>
-
-            <Style x:Key="AccentButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
-                <Setter Property="Foreground" Value="White" />
-                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                <Setter Property="Margin" Value="0,12,0,0" />
-            </Style>
-
-            <!-- 旧 SChat 的大标题（42pt Light）与小号灰字。 -->
-            <Style x:Key="TitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="42" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <!-- WP Pivot 的大标题（Segoe UI Light 34）。 -->
+            <Style x:Key="PivotHeaderStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="34" />
                 <Setter Property="FontFamily" Value="Segoe UI Light" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            </Style>
-
-            <Style x:Key="DimStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="16" />
-                <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>
