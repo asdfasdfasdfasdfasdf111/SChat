@@ -1,0 +1,28 @@
+# build output
+bin/
+obj/
+AppPackages/
+BundleArtifacts/
+*.appx
+*.appxbundle
+*.appxupload
+*.appxsym
+*.user
+*.suo
+.vs/
+TestResults/
+
+# signing key (regenerate with tools/make-cert.ps1)
+*.pfx
+*_TemporaryKey.pfx
+
+# generated icons (regenerate with tools/make-assets.ps1)
+src/DeltaChat.W10M/Assets/*.png
+
+# local test data: accounts, keys, credentials
+tools/CoreTests/data/
+tools/interop/accounts/
+tools/interop/handoff/
+*.eml
+__pycache__/
+*.pyc

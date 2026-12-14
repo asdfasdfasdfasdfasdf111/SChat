@@ -1,0 +1,715 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AboutBackground" xml:space="preserve">
+    <value>מצב רקע</value>
+  </data>
+  <data name="AboutOutbox" xml:space="preserve">
+    <value>הודעות הממתינות לשליחה</value>
+  </data>
+  <data name="AboutText" xml:space="preserve">
+    <value>‏לקוח Delta Chat ל-Windows 10 Mobile, מבוסס על תוסף פרוטוקול DeltaChat של Miranda NG. GPL-2.0-or-later.</value>
+  </data>
+  <data name="AboutWakeups" xml:space="preserve">
+    <value>התעוררויות רקע</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>הוספה</value>
+  </data>
+  <data name="AttachCamera" xml:space="preserve">
+    <value>מצלמה</value>
+  </data>
+  <data name="AttachFile" xml:space="preserve">
+    <value>קובץ</value>
+  </data>
+  <data name="AttachImage" xml:space="preserve">
+    <value>תמונה</value>
+  </data>
+  <data name="BackgroundAlways" xml:space="preserve">
+    <value>להישאר מחובר (משתמש בהרשאת המיקום)</value>
+  </data>
+  <data name="BackgroundHeld" xml:space="preserve">
+    <value>הפעלה מוחזקת</value>
+  </data>
+  <data name="BackgroundOff" xml:space="preserve">
+    <value>לא לעשות דבר</value>
+  </data>
+  <data name="BackgroundPeriodic" xml:space="preserve">
+    <value>לבדוק כל 15 דקות</value>
+  </data>
+  <data name="BackgroundRegistered" xml:space="preserve">
+    <value>טיימר נרשם</value>
+  </data>
+  <data name="BlockContactConfirm" xml:space="preserve">
+    <value>‏לחסום את {0}? לא תקבל עוד הודעות מאיש קשר זה.</value>
+  </data>
+  <data name="CameraDenied" xml:space="preserve">
+    <value>‏לא ניתנה גישה למצלמה. אפשר זאת בהגדרות &gt; פרטיות &gt; מצלמה.</value>
+  </data>
+  <data name="CameraFailed" xml:space="preserve">
+    <value>‏לא ניתן היה לפתוח את המצלמה.</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>ביטול</value>
+  </data>
+  <data name="CannotSend" xml:space="preserve">
+    <value>אינך יכול לכתוב לצ'אט הזה.</value>
+  </data>
+  <data name="ChatAccept.Content" xml:space="preserve">
+    <value>אישור</value>
+  </data>
+  <data name="ChatBlock.Content" xml:space="preserve">
+    <value>חסימה</value>
+  </data>
+  <data name="ChatClear.Label" xml:space="preserve">
+    <value>ניקוי צ'אט</value>
+  </data>
+  <data name="ChatClearText" xml:space="preserve">
+    <value>למחוק את כל הודעות הצ'אט הזה בטלפון הזה?</value>
+  </data>
+  <data name="ChatClearTitle" xml:space="preserve">
+    <value>ניקוי צ'אט</value>
+  </data>
+  <data name="ChatContactInfo.Label" xml:space="preserve">
+    <value>איש קשר</value>
+  </data>
+  <data name="ChatForwardedLabel.Text" xml:space="preserve">
+    <value>הועבר</value>
+  </data>
+  <data name="ChatGroupInfo.Label" xml:space="preserve">
+    <value>קבוצה</value>
+  </data>
+  <data name="ChatInput.PlaceholderText" xml:space="preserve">
+    <value>הודעה</value>
+  </data>
+  <data name="ChatMuteToggle.Label" xml:space="preserve">
+    <value>השתקה</value>
+  </data>
+  <data name="ChatRequestBadge.Text" xml:space="preserve">
+    <value>בקשה</value>
+  </data>
+  <data name="ChatRequestText.Text" xml:space="preserve">
+    <value>זהו איש קשר חדש. אשר כדי להשיב, או חסום.</value>
+  </data>
+  <data name="ChatSend.Content" xml:space="preserve">
+    <value>שליחה</value>
+  </data>
+  <data name="ChatSetupImport.Content" xml:space="preserve">
+    <value>הזנת קוד הגדרה</value>
+  </data>
+  <data name="ContactName" xml:space="preserve">
+    <value>שם</value>
+  </data>
+  <data name="ContactRequest" xml:space="preserve">
+    <value>בקשת קשר</value>
+  </data>
+  <data name="Copied" xml:space="preserve">
+    <value>הועתק.</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>יצירה</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>מחיקה</value>
+  </data>
+  <data name="DeleteChatConfirm" xml:space="preserve">
+    <value>למחוק את הצ'אט עם {0} ואת כל הודעותיו בטלפון הזה?</value>
+  </data>
+  <data name="Encrypted" xml:space="preserve">
+    <value>מוצפן מקצה לקצה</value>
+  </data>
+  <data name="Error" xml:space="preserve">
+    <value>שגיאה</value>
+  </data>
+  <data name="ExportKeyWarning" xml:space="preserve">
+    <value>המפתח הסודי יועתק ללוח כטקסט. כל מי שישיג אותו יוכל לקרוא את הודעותיך — הדבק אותו רק במקום שאתה סומך עליו, ואז נקה את הלוח.</value>
+  </data>
+  <data name="FileTooLarge" xml:space="preserve">
+    <value>‏הקובץ גדול מ-25 MB.</value>
+  </data>
+  <data name="Fingerprint" xml:space="preserve">
+    <value>טביעת אצבע</value>
+  </data>
+  <data name="FingerprintMatches" xml:space="preserve">
+    <value>טביעת האצבע של {0} תואמת.</value>
+  </data>
+  <data name="FingerprintMismatch" xml:space="preserve">
+    <value>‏טביעת האצבע של {0} אינה תואמת למפתח המוכר כאן.</value>
+  </data>
+  <data name="ForwardHint" xml:space="preserve">
+    <value>בחר את הצ'אט שאליו להעביר את ההודעה.</value>
+  </data>
+  <data name="ForwardTitle" xml:space="preserve">
+    <value>העברה אל</value>
+  </data>
+  <data name="From" xml:space="preserve">
+    <value>מאת</value>
+  </data>
+  <data name="Group" xml:space="preserve">
+    <value>קבוצה</value>
+  </data>
+  <data name="GroupAddMember.Content" xml:space="preserve">
+    <value>הוספת חבר</value>
+  </data>
+  <data name="GroupChatWith" xml:space="preserve">
+    <value>צ'אט עם חבר זה</value>
+  </data>
+  <data name="GroupInvite.Content" xml:space="preserve">
+    <value>‏QR הזמנה</value>
+  </data>
+  <data name="GroupLeave.Label" xml:space="preserve">
+    <value>יציאה מהקבוצה</value>
+  </data>
+  <data name="GroupLeaveConfirm" xml:space="preserve">
+    <value>לצאת מהקבוצה הזו? תפסיק לקבל את הודעותיה.</value>
+  </data>
+  <data name="GroupLeft" xml:space="preserve">
+    <value>יצאת</value>
+  </data>
+  <data name="GroupMembers" xml:space="preserve">
+    <value>‏{0} חברים</value>
+  </data>
+  <data name="GroupMembersHeader.Text" xml:space="preserve">
+    <value>חברים</value>
+  </data>
+  <data name="GroupName.PlaceholderText" xml:space="preserve">
+    <value>שם הקבוצה</value>
+  </data>
+  <data name="GroupNamePlaceholder" xml:space="preserve">
+    <value>שם הקבוצה</value>
+  </data>
+  <data name="GroupOpenChat.Label" xml:space="preserve">
+    <value>פתיחת צ'אט</value>
+  </data>
+  <data name="GroupPartlyUnencrypted" xml:space="preserve">
+    <value>לא לכל החברים יש עדיין מפתח; ההודעות נשלחות ללא הצפנה עד שיהיה.</value>
+  </data>
+  <data name="GroupRemoveMember" xml:space="preserve">
+    <value>הסרה מהקבוצה</value>
+  </data>
+  <data name="GroupSaveName.Content" xml:space="preserve">
+    <value>שינוי שם</value>
+  </data>
+  <data name="GroupVerified" xml:space="preserve">
+    <value>קבוצה מאומתת (החברים חייבים להיות מאומתים)</value>
+  </data>
+  <data name="GroupVerifiedInfo" xml:space="preserve">
+    <value>קבוצה מאומתת · מוצפנת מקצה לקצה</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>ייבוא</value>
+  </data>
+  <data name="ImportKeyText" xml:space="preserve">
+    <value>‏הדבק מפתח סודי OpenPGP במבנה ASCII-armor. הוא יחליף את המפתח בטלפון הזה.</value>
+  </data>
+  <data name="InviteDone" xml:space="preserve">
+    <value>‏{0} הצטרף ומאומת.</value>
+  </data>
+  <data name="InviteProgress" xml:space="preserve">
+    <value>‏{0} מצטרף… {1}%</value>
+  </data>
+  <data name="JoinContactQuestion" xml:space="preserve">
+    <value>להגדיר צ'אט מאומת עם {0}?</value>
+  </data>
+  <data name="JoinDone" xml:space="preserve">
+    <value>‏{0} אומת.</value>
+  </data>
+  <data name="JoinFailed" xml:space="preserve">
+    <value>האימות נכשל.</value>
+  </data>
+  <data name="JoinGroupQuestion" xml:space="preserve">
+    <value>‏להצטרף לקבוצה “{0}” (הוזמנת על ידי {1})?</value>
+  </data>
+  <data name="JoinProgress" xml:space="preserve">
+    <value>‏מאמת את {0}… {1}%</value>
+  </data>
+  <data name="JoinStarted" xml:space="preserve">
+    <value>לחיצת היד החלה. היא תסתיים כשהצד השני יהיה מקוון.</value>
+  </data>
+  <data name="KeyImportFailed" xml:space="preserve">
+    <value>לא ניתן היה לייבא את המפתח.</value>
+  </data>
+  <data name="KeyImported" xml:space="preserve">
+    <value>המפתח יובא.</value>
+  </data>
+  <data name="KeyPassphrase" xml:space="preserve">
+    <value>משפט סיסמה (אם למפתח יש)</value>
+  </data>
+  <data name="LoginAccountFailed" xml:space="preserve">
+    <value>לא ניתן ליצור את החשבון:</value>
+  </data>
+  <data name="LoginAddress.PlaceholderText" xml:space="preserve">
+    <value>כתובת דוא״ל</value>
+  </data>
+  <data name="LoginAdvanced.Content" xml:space="preserve">
+    <value>הגדרות שרת מתקדמות</value>
+  </data>
+  <data name="LoginBadCode" xml:space="preserve">
+    <value>זה אינו קוד חשבון.</value>
+  </data>
+  <data name="LoginChatmailHint.Text" xml:space="preserve">
+    <value>‏אין חשבון דוא״ל? שרת chatmail ייצור לך אחד מיד: סרוק או הדבק קוד DCACCOUNT, למשל מ-https://delta.chat/chatmail.</value>
+  </data>
+  <data name="LoginCodeBox.PlaceholderText" xml:space="preserve">
+    <value>dcaccount:https://..., dclogin:... או DCBACKUP...</value>
+  </data>
+  <data name="LoginConnecting" xml:space="preserve">
+    <value>מתחבר…</value>
+  </data>
+  <data name="LoginCreatingAccount" xml:space="preserve">
+    <value>יוצר את החשבון…</value>
+  </data>
+  <data name="LoginFailed" xml:space="preserve">
+    <value>הכניסה נכשלה.</value>
+  </data>
+  <data name="LoginImapHeader.Text" xml:space="preserve">
+    <value>‏נכנס (IMAP)</value>
+  </data>
+  <data name="LoginImapHost.PlaceholderText" xml:space="preserve">
+    <value>‏שרת IMAP ‏(imap.example.org)</value>
+  </data>
+  <data name="LoginImapUser.PlaceholderText" xml:space="preserve">
+    <value>‏שם משתמש IMAP (אם אינו הכתובת)</value>
+  </data>
+  <data name="LoginIntro.Text" xml:space="preserve">
+    <value>‏Delta Chat עובד דרך חשבון הדוא״ל שלך: ההודעות מוצפנות מקצה לקצה עם Autocrypt ונשלחות כדואר רגיל. היכנס עם הכתובת והסיסמה שלך, או צור חשבון chatmail באמצעות קוד.</value>
+  </data>
+  <data name="LoginNeedBoth" xml:space="preserve">
+    <value>הזן את הכתובת ואת הסיסמה.</value>
+  </data>
+  <data name="LoginPassword.PlaceholderText" xml:space="preserve">
+    <value>סיסמה</value>
+  </data>
+  <data name="LoginPasteCode.Content" xml:space="preserve">
+    <value>הדבקת קוד</value>
+  </data>
+  <data name="LoginPort.PlaceholderText" xml:space="preserve">
+    <value>פורט</value>
+  </data>
+  <data name="LoginProviderHint.Text" xml:space="preserve">
+    <value>‏Gmail, Yahoo, Yandex ו-Mail.ru דורשים סיסמת יישום ולא את סיסמת החשבון. השרתים מנוחשים מהכתובת כשמשאירים ריק.</value>
+  </data>
+  <data name="LoginScanCode.Content" xml:space="preserve">
+    <value>סריקת קוד</value>
+  </data>
+  <data name="LoginSecondDeviceHeader.Text" xml:space="preserve">
+    <value>כבר משתמש ב-Delta Chat במכשיר אחר?</value>
+  </data>
+  <data name="LoginSecondDeviceHint.Text" xml:space="preserve">
+    <value>הוסף את הטלפון הזה כמכשיר שני: במכשיר האחר פתח הגדרות ‏› הוסף מכשיר שני וסרוק את קוד ה-QR המוצג. שני המכשירים חייבים להיות באותה רשת Wi-Fi; החשבון, המפתח והצ'אטים יועתקו.</value>
+  </data>
+  <data name="LoginSecondDevicePaste.Content" xml:space="preserve">
+    <value>הדבקת קוד</value>
+  </data>
+  <data name="LoginSecondDeviceScan.Content" xml:space="preserve">
+    <value>סריקת קוד QR</value>
+  </data>
+  <data name="LoginSignIn.Content" xml:space="preserve">
+    <value>כניסה</value>
+  </data>
+  <data name="LoginSmtpHeader.Text" xml:space="preserve">
+    <value>‏יוצא (SMTP)</value>
+  </data>
+  <data name="LoginSmtpHost.PlaceholderText" xml:space="preserve">
+    <value>‏שרת SMTP ‏(smtp.example.org)</value>
+  </data>
+  <data name="LoginSmtpPassword.PlaceholderText" xml:space="preserve">
+    <value>‏סיסמת SMTP (אם שונה)</value>
+  </data>
+  <data name="LoginSmtpUser.PlaceholderText" xml:space="preserve">
+    <value>‏שם משתמש SMTP (אם שונה)</value>
+  </data>
+  <data name="LoginTransferFailed" xml:space="preserve">
+    <value>לא ניתן להוסיף את הטלפון הזה כמכשיר שני.</value>
+  </data>
+  <data name="LoginTransferImporting" xml:space="preserve">
+    <value>מגדיר את החשבון…</value>
+  </data>
+  <data name="LoginTransferLogTitle" xml:space="preserve">
+    <value>‏יומן ההעברה</value>
+  </data>
+  <data name="LoginTransferReceiving" xml:space="preserve">
+    <value>מקבל…</value>
+  </data>
+  <data name="LoginTransferring" xml:space="preserve">
+    <value>מקבל את החשבון מהמכשיר האחר…</value>
+  </data>
+  <data name="LoginUseCode.Content" xml:space="preserve">
+    <value>השתמש בקוד</value>
+  </data>
+  <data name="MainAbout.Label" xml:space="preserve">
+    <value>אודות</value>
+  </data>
+  <data name="MainArchived.Label" xml:space="preserve">
+    <value>צ'אטים בארכיון</value>
+  </data>
+  <data name="MainEmpty.Text" xml:space="preserve">
+    <value>אין עדיין צ'אטים. הקש + כדי לכתוב לכתובת, או השתמש בקוד QR כדי להכיר בבטחה משתמש Delta Chat אחר.</value>
+  </data>
+  <data name="MainExit.Label" xml:space="preserve">
+    <value>יציאה</value>
+  </data>
+  <data name="MainNewChat.Label" xml:space="preserve">
+    <value>צ'אט חדש</value>
+  </data>
+  <data name="MainQr.Label" xml:space="preserve">
+    <value>קוד QR</value>
+  </data>
+  <data name="MainRefresh.Label" xml:space="preserve">
+    <value>רענון</value>
+  </data>
+  <data name="MainSettings.Label" xml:space="preserve">
+    <value>הגדרות</value>
+  </data>
+  <data name="MenuAccept" xml:space="preserve">
+    <value>אישור</value>
+  </data>
+  <data name="MenuArchive" xml:space="preserve">
+    <value>העברה לארכיון</value>
+  </data>
+  <data name="MenuBlock" xml:space="preserve">
+    <value>חסימה</value>
+  </data>
+  <data name="MenuContactInfo" xml:space="preserve">
+    <value>‏פרטי איש הקשר</value>
+  </data>
+  <data name="MenuCopy" xml:space="preserve">
+    <value>העתקת טקסט</value>
+  </data>
+  <data name="MenuDelete" xml:space="preserve">
+    <value>מחיקה אצלי</value>
+  </data>
+  <data name="MenuDeleteChat" xml:space="preserve">
+    <value>מחיקת צ'אט</value>
+  </data>
+  <data name="MenuDeleteContact" xml:space="preserve">
+    <value>מחיקת איש קשר</value>
+  </data>
+  <data name="MenuDeleteForAll" xml:space="preserve">
+    <value>מחיקה אצל כולם</value>
+  </data>
+  <data name="MenuDetails" xml:space="preserve">
+    <value>פרטים</value>
+  </data>
+  <data name="MenuEdit" xml:space="preserve">
+    <value>עריכה</value>
+  </data>
+  <data name="MenuForward" xml:space="preserve">
+    <value>העברה</value>
+  </data>
+  <data name="MenuGroupInfo" xml:space="preserve">
+    <value>‏פרטי הקבוצה</value>
+  </data>
+  <data name="MenuMute" xml:space="preserve">
+    <value>השתקה</value>
+  </data>
+  <data name="MenuPin" xml:space="preserve">
+    <value>הצמדה</value>
+  </data>
+  <data name="MenuReact" xml:space="preserve">
+    <value>תגובה</value>
+  </data>
+  <data name="MenuRemoveReaction" xml:space="preserve">
+    <value>הסרת תגובה</value>
+  </data>
+  <data name="MenuReply" xml:space="preserve">
+    <value>השבה</value>
+  </data>
+  <data name="MenuResend" xml:space="preserve">
+    <value>שליחה מחדש</value>
+  </data>
+  <data name="MenuSaveAs" xml:space="preserve">
+    <value>שמירה בשם…</value>
+  </data>
+  <data name="MenuUnarchive" xml:space="preserve">
+    <value>הוצאה מהארכיון</value>
+  </data>
+  <data name="MenuUnblock" xml:space="preserve">
+    <value>‏ביטול חסימה</value>
+  </data>
+  <data name="MenuUnmute" xml:space="preserve">
+    <value>ביטול השתקה</value>
+  </data>
+  <data name="MenuUnpin" xml:space="preserve">
+    <value>ביטול הצמדה</value>
+  </data>
+  <data name="MicDenied" xml:space="preserve">
+    <value>‏לא ניתן גישה למיקרופון. אפשר זאת בהגדרות &gt; פרטיות &gt; מיקרופון.</value>
+  </data>
+  <data name="NewChatByAddress.Content" xml:space="preserve">
+    <value>צ'אט חדש</value>
+  </data>
+  <data name="NewChatGroup.Content" xml:space="preserve">
+    <value>קבוצה חדשה</value>
+  </data>
+  <data name="NewChatHint.Text" xml:space="preserve">
+    <value>ההודעה הראשונה לכתובת חדשה נשלחת ללא הצפנה; ההצפנה מתחילה ברגע שהצד השני משיב עם Delta Chat. שרתי chatmail אינם מקבלים דואר לא מוצפן כלל: איתם, הכירו דרך קוד QR או קישור הזמנה.</value>
+  </data>
+  <data name="NewChatQuery.PlaceholderText" xml:space="preserve">
+    <value>שם או כתובת דוא״ל</value>
+  </data>
+  <data name="NewChatQueryPlaceholder" xml:space="preserve">
+    <value>כתובת דוא״ל</value>
+  </data>
+  <data name="NewChatScan.Content" xml:space="preserve">
+    <value>קוד QR</value>
+  </data>
+  <data name="NewChatTitle.Text" xml:space="preserve">
+    <value>צ'אט חדש</value>
+  </data>
+  <data name="NewChatWith" xml:space="preserve">
+    <value>צ'אט עם {0}</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>לא</value>
+  </data>
+  <data name="NotEncrypted" xml:space="preserve">
+    <value>עדיין לא מוצפן</value>
+  </data>
+  <data name="PreviewAudio" xml:space="preserve">
+    <value>🎵 אודיו</value>
+  </data>
+  <data name="PreviewFile" xml:space="preserve">
+    <value>📎</value>
+  </data>
+  <data name="PreviewImage" xml:space="preserve">
+    <value>📷 תמונה</value>
+  </data>
+  <data name="PreviewSetupMessage" xml:space="preserve">
+    <value>הודעת הגדרה של Autocrypt</value>
+  </data>
+  <data name="PreviewSticker" xml:space="preserve">
+    <value>מדבקה</value>
+  </data>
+  <data name="PreviewVideo" xml:space="preserve">
+    <value>🎬 וידאו</value>
+  </data>
+  <data name="PreviewVoice" xml:space="preserve">
+    <value>🎤 הודעה קולית</value>
+  </data>
+  <data name="QrCameraDenied" xml:space="preserve">
+    <value>‏לא ניתן לאפליקציה להשתמש במצלמה. אפשר זאת בהגדרות &gt; פרטיות &gt; מצלמה.</value>
+  </data>
+  <data name="QrCodeBox.PlaceholderText" xml:space="preserve">
+    <value>https://i.delta.chat/#... או OPENPGP4FPR:...</value>
+  </data>
+  <data name="QrCopy.Content" xml:space="preserve">
+    <value>העתקה</value>
+  </data>
+  <data name="QrDialogTitle" xml:space="preserve">
+    <value>קוד QR</value>
+  </data>
+  <data name="QrGroupIntro" xml:space="preserve">
+    <value>כל מי שסורק את הקוד הזה, או פותח את הקישור, מצטרף לקבוצה זו כחבר מאומת.</value>
+  </data>
+  <data name="QrIsAccountCode" xml:space="preserve">
+    <value>זהו קוד חשבון; השתמש בו במסך הכניסה.</value>
+  </data>
+  <data name="QrMyCodeTab.Header" xml:space="preserve">
+    <value>הקוד שלי</value>
+  </data>
+  <data name="QrMyIntro.Text" xml:space="preserve">
+    <value>תן למשתמש Delta Chat אחר לסרוק את הקוד הזה, או שלח לו את הקישור, כדי להגדיר איתך צ'אט מאומת ומוצפן.</value>
+  </data>
+  <data name="QrNoCamera" xml:space="preserve">
+    <value>לא נמצאה מצלמה.</value>
+  </data>
+  <data name="QrNotUnderstood" xml:space="preserve">
+    <value>הקוד הזה אינו מובן:</value>
+  </data>
+  <data name="QrOpenCamera.Content" xml:space="preserve">
+    <value>פתיחת מצלמה</value>
+  </data>
+  <data name="QrPaste.Content" xml:space="preserve">
+    <value>הדבקה</value>
+  </data>
+  <data name="QrScanIntro.Text" xml:space="preserve">
+    <value>סרוק את הקוד של האדם האחר במצלמה, או הדבק את קישור ההזמנה שלו למטה.</value>
+  </data>
+  <data name="QrScanStatus.Text" xml:space="preserve">
+    <value>כוון את המצלמה אל הקוד.</value>
+  </data>
+  <data name="QrScanTab.Header" xml:space="preserve">
+    <value>סריקה</value>
+  </data>
+  <data name="QrScanTitle.Text" xml:space="preserve">
+    <value>סריקת קוד QR</value>
+  </data>
+  <data name="QrShare.Content" xml:space="preserve">
+    <value>שיתוף</value>
+  </data>
+  <data name="QrTitle.Text" xml:space="preserve">
+    <value>קוד QR</value>
+  </data>
+  <data name="QrUse.Content" xml:space="preserve">
+    <value>שימוש</value>
+  </data>
+  <data name="Received" xml:space="preserve">
+    <value>התקבל</value>
+  </data>
+  <data name="RecordFailed" xml:space="preserve">
+    <value>לא ניתן היה להקליט.</value>
+  </data>
+  <data name="Refreshing" xml:space="preserve">
+    <value>בודק הודעות…</value>
+  </data>
+  <data name="ReplyingTo" xml:space="preserve">
+    <value>משיב ל</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>שמירה</value>
+  </data>
+  <data name="SecurityAutomatic" xml:space="preserve">
+    <value>אוטומטי</value>
+  </data>
+  <data name="SecurityPlain" xml:space="preserve">
+    <value>ללא הצפנה</value>
+  </data>
+  <data name="Sent" xml:space="preserve">
+    <value>נשלח</value>
+  </data>
+  <data name="SettingsAccountHeader.Text" xml:space="preserve">
+    <value>חשבון</value>
+  </data>
+  <data name="SettingsBackground.Header" xml:space="preserve">
+    <value>כשהאפליקציה אינה על המסך</value>
+  </data>
+  <data name="SettingsBackgroundHint.Text" xml:space="preserve">
+    <value>‏Windows 10 Mobile משהה אפליקציות שיוצאות מהמסך. הבדיקה התקופתית חסכונית בסוללה; חיבור קבוע שומר על IMAP IDLE פתוח על ידי הכרזת האפליקציה כאפליקציית מעקב מיקום — שום מיקום אינו נקרא בפועל.</value>
+  </data>
+  <data name="SettingsBccSelf.Header" xml:space="preserve">
+    <value>שליחת עותק של ההודעות הנשלחות לעצמך (ריבוי מכשירים)</value>
+  </data>
+  <data name="SettingsBuiltInTls.Header" xml:space="preserve">
+    <value>‏תמיד להשתמש ב-TLS 1.3 של האפליקציה (ולא של המערכת)</value>
+  </data>
+  <data name="SettingsBuiltInTlsHint.Text" xml:space="preserve">
+    <value>‏Windows 10 Mobile עצמה מדברת רק TLS 1.2; שרתים הזקוקים ל-1.3, כמו שרתי chatmail, מטופלים על ידי האפליקציה אוטומטית. הפעל זאת אם שרת ממשיך להיכשל עם ה-TLS של המערכת.</value>
+  </data>
+  <data name="SettingsChatHeader.Text" xml:space="preserve">
+    <value>צ'אטים</value>
+  </data>
+  <data name="SettingsCopyLog.Content" xml:space="preserve">
+    <value>‏העתקת יומן</value>
+  </data>
+  <data name="SettingsDeleteServer.Header" xml:space="preserve">
+    <value>מחיקת הודעות מהשרת כשנמחקות כאן</value>
+  </data>
+  <data name="SettingsDisplayName.Header" xml:space="preserve">
+    <value>שם תצוגה</value>
+  </data>
+  <data name="SettingsE2ee.Header" xml:space="preserve">
+    <value>הצפנה מקצה לקצה (כשהצד השני תומך)</value>
+  </data>
+  <data name="SettingsEnableLog.Header" xml:space="preserve">
+    <value>‏הפעלת יומן</value>
+  </data>
+  <data name="SettingsExportKey.Content" xml:space="preserve">
+    <value>העתקת מפתח סודי ללוח</value>
+  </data>
+  <data name="SettingsImportKey.Content" xml:space="preserve">
+    <value>ייבוא מפתח</value>
+  </data>
+  <data name="SettingsKeyHeader.Text" xml:space="preserve">
+    <value>מפתח הצפנה</value>
+  </data>
+  <data name="SettingsKeyHint.Text" xml:space="preserve">
+    <value>כדי להשתמש באותה זהות כמו מכשיר Delta Chat אחר, שלח הודעת הגדרה של Autocrypt מאותו מכשיר ופתח אותה כאן, או מכאן אליו.</value>
+  </data>
+  <data name="SettingsLanguageHeader.Text" xml:space="preserve">
+    <value>שפה</value>
+  </data>
+  <data name="SettingsLogHeader.Text" xml:space="preserve">
+    <value>יומן</value>
+  </data>
+  <data name="SettingsNotifications.Header" xml:space="preserve">
+    <value>התראה על הודעות חדשות</value>
+  </data>
+  <data name="SettingsNotifyHeader.Text" xml:space="preserve">
+    <value>התראות</value>
+  </data>
+  <data name="SettingsProfileHeader.Text" xml:space="preserve">
+    <value>פרופיל</value>
+  </data>
+  <data name="SettingsReadReceipts.Header" xml:space="preserve">
+    <value>שליחת אישורי קריאה</value>
+  </data>
+  <data name="SettingsSave.Content" xml:space="preserve">
+    <value>שמירה</value>
+  </data>
+  <data name="SettingsSendSetup.Content" xml:space="preserve">
+    <value>שליחת הודעת הגדרה</value>
+  </data>
+  <data name="SettingsShareLog.Content" xml:space="preserve">
+    <value>‏שיתוף יומן</value>
+  </data>
+  <data name="SettingsShowEmails.Header" xml:space="preserve">
+    <value>הצגת דוא״ל רגיל</value>
+  </data>
+  <data name="SettingsSignOut.Content" xml:space="preserve">
+    <value>יציאה ומחיקת הנתונים בטלפון הזה</value>
+  </data>
+  <data name="SettingsSound.Header" xml:space="preserve">
+    <value>צליל</value>
+  </data>
+  <data name="SettingsStatus.Header" xml:space="preserve">
+    <value>טקסט חתימה (נשלח בתחתית)</value>
+  </data>
+  <data name="SettingsTitle.Text" xml:space="preserve">
+    <value>הגדרות</value>
+  </data>
+  <data name="SetupCodeText" xml:space="preserve">
+    <value>הזן את קוד ההגדרה המוצג במכשיר ששלח הודעה זו. המפתח שלך בטלפון זה יוחלף במפתח מאותו מכשיר.</value>
+  </data>
+  <data name="SetupCodeTitle" xml:space="preserve">
+    <value>הודעת הגדרה של Autocrypt</value>
+  </data>
+  <data name="SetupFailed" xml:space="preserve">
+    <value>הקוד לא התקבל.</value>
+  </data>
+  <data name="SetupImported" xml:space="preserve">
+    <value>המפתח יובא. ההודעות יוצפנו כעת באותו מפתח כמו במכשיר האחר שלך.</value>
+  </data>
+  <data name="SetupSentText" xml:space="preserve">
+    <value>הודעת ההגדרה נשלחה לכתובת שלך. במכשיר האחר, פתח אותה והזן קוד זה:</value>
+  </data>
+  <data name="ShowEmailsAccepted" xml:space="preserve">
+    <value>מאנשי קשר שאושרו</value>
+  </data>
+  <data name="ShowEmailsAll" xml:space="preserve">
+    <value>הכל</value>
+  </data>
+  <data name="ShowEmailsOff" xml:space="preserve">
+    <value>לא, צ'אטים בלבד</value>
+  </data>
+  <data name="SignOutConfirm" xml:space="preserve">
+    <value>פעולה זו מסירה את החשבון, המפתח וכל הצ'אטים מהטלפון הזה. ההודעות יישארו בשרת רק אם לא נמחקו ממנו. להמשיך?</value>
+  </data>
+  <data name="SignOutTitle" xml:space="preserve">
+    <value>יציאה</value>
+  </data>
+  <data name="SignatureUnknown" xml:space="preserve">
+    <value>החתימה לא אומתה</value>
+  </data>
+  <data name="SignatureValid" xml:space="preserve">
+    <value>החתימה אומתה</value>
+  </data>
+  <data name="State" xml:space="preserve">
+    <value>מצב</value>
+  </data>
+  <data name="Verified" xml:space="preserve">
+    <value>מאומת</value>
+  </data>
+  <data name="VerifiedContact" xml:space="preserve">
+    <value>איש קשר מאומת · מוצפן מקצה לקצה</value>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>כן</value>
+  </data>
+  <data name="You" xml:space="preserve">
+    <value>אתה</value>
+  </data>
+</root>

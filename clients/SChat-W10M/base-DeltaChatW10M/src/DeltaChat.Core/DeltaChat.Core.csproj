@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      The protocol library: a C# translation of Miranda NG's DeltaChat plugin together with
+      the part of deltachat-core the plugin calls into. The plugin itself is a thin layer
+      over the Rust core's C API (dc_context_new, dc_configure, dc_send_text_msg, the event
+      emitter ...); a phone cannot load that core, so the pieces it needs - IMAP, SMTP, MIME,
+      OpenPGP with Autocrypt, SecureJoin - are here in managed code, behind the same shape of
+      API so that DcContext reads like the plugin's use of dc_context_t.
+
+      netstandard1.4, and only that. A UWP project can consume .NET Standard 2.0 only when
+      its TargetPlatformMinVersion is 10.0.16299 or later, and no phone ever received a build
+      that high - Windows 10 Mobile stopped at 15254 - so 1.4 is the ceiling here, not a
+      preference. It is also why BouncyCastle is pinned to 1.8.5: the last release with a
+      netstandard1.3 build. Its OpenPGP classes predate Ed25519/Cv25519 keys, which every
+      current Delta Chat uses, so only its primitives are used and the OpenPGP packet layer
+      is written here (Pgp/).
+    -->
+    <TargetFramework>netstandard1.4</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>DeltaChat.Core</AssemblyName>
+    <RootNamespace>DeltaChat.Core</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);NETSDK1215;CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Portable.BouncyCastle" Version="1.8.5" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,57 @@
+<!--
+  Application-wide resources. Teal for chrome as the Delta Chat apps use, a pale green
+  for messages you sent, near-white for messages you received.
+
+  RequestedTheme is fixed to Light. Windows 10 Mobile lets the user pick a system-wide dark
+  theme, and letting it through would repaint text this app draws over coloured backgrounds
+  into colours it was never checked against.
+-->
+<Application
+    x:Class="DeltaChat.W10M.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platform="using:DeltaChat.W10M.Platform"
+    RequestedTheme="Light">
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <Color x:Key="AccentColor">#FF218F8F</Color>
+            <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+            <SolidColorBrush x:Key="OutgoingBubbleBrush" Color="#FFDDF2E8" />
+            <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#FFF2F2F2" />
+            <SolidColorBrush x:Key="InfoBubbleBrush" Color="#FFE6E6E6" />
+            <SolidColorBrush x:Key="DimTextBrush" Color="#FF6E6E6E" />
+            <SolidColorBrush x:Key="VerifiedBrush" Color="#FF2E7D32" />
+            <SolidColorBrush x:Key="RequestBrush" Color="#FFB26A00" />
+            <SolidColorBrush x:Key="ErrorBrush" Color="#FFC62828" />
+
+            <platform:TimeConverter x:Key="TimeConverter" />
+            <platform:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+            <platform:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
+            <platform:UnreadConverter x:Key="UnreadConverter" />
+            <platform:MessageAlignmentConverter x:Key="MessageAlignment" />
+            <platform:MessageBrushConverter x:Key="MessageBrush" />
+            <platform:StringVisibilityConverter x:Key="StringVisibility" />
+
+            <Style x:Key="PageTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="20" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="12,0,0,0" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+
+            <Style x:Key="TitleBarStyle" TargetType="Grid">
+                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Height" Value="48" />
+            </Style>
+
+            <Style x:Key="AccentButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="Margin" Value="0,12,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

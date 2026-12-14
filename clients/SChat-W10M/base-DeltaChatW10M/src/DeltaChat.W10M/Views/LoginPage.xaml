@@ -1,0 +1,105 @@
+<Page
+    x:Class="DeltaChat.W10M.Views.LoginPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    mc:Ignorable="d"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Background="White">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Style="{StaticResource TitleBarStyle}">
+            <TextBlock Text="DeltaChat" Style="{StaticResource PageTitleStyle}" />
+        </Grid>
+
+        <!-- Text comes from Strings/<language>/Resources.resw by way of x:Uid; the key is the
+             uid plus the property, so x:Uid="LoginIntro" fills in LoginIntro.Text. -->
+        <ScrollViewer Grid.Row="1" Padding="16,12,16,16">
+            <StackPanel>
+                <TextBlock x:Uid="LoginIntro" TextWrapping="Wrap" Foreground="{StaticResource DimTextBrush}" />
+
+                <TextBox x:Name="_addr" x:Uid="LoginAddress" Margin="0,12,0,0" InputScope="EmailSmtpAddress"
+                         FlowDirection="LeftToRight" IsSpellCheckEnabled="False" />
+                <PasswordBox x:Name="_password" x:Uid="LoginPassword" Margin="0,8,0,0" />
+
+                <Button x:Name="_signIn" x:Uid="LoginSignIn" Style="{StaticResource AccentButtonStyle}"
+                        AllowFocusOnInteraction="False" Click="OnSignIn" />
+
+                <!-- A Grid, not a horizontal StackPanel: the text must be given a width to
+                     wrap in, or a long error runs off the phone's screen. Tapping it shows
+                     the log with the whole story. -->
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ProgressRing x:Name="_busy" Width="20" Height="20" VerticalAlignment="Top" />
+                    <TextBlock x:Name="_status" Grid.Column="1" Margin="8,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Foreground="{StaticResource DimTextBrush}" IsTextSelectionEnabled="True" Tapped="OnStatusTapped" />
+                </Grid>
+
+                <!-- Chatmail: an account made by scanning or pasting a DCACCOUNT code, no password
+                     to remember. -->
+                <TextBlock x:Uid="LoginChatmailHint" TextWrapping="Wrap" Margin="0,20,0,0"
+                           Foreground="{StaticResource DimTextBrush}" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Uid="LoginScanCode" AllowFocusOnInteraction="False" Click="OnScanCode" />
+                    <Button x:Uid="LoginPasteCode" Margin="8,0,0,0" AllowFocusOnInteraction="False" Click="OnPasteCode" />
+                </StackPanel>
+                <TextBox x:Name="_code" x:Uid="LoginCodeBox" Margin="0,8,0,0" TextWrapping="Wrap"
+                         FlowDirection="LeftToRight" IsSpellCheckEnabled="False" Visibility="Collapsed" />
+                <Button x:Name="_useCode" x:Uid="LoginUseCode" Style="{StaticResource AccentButtonStyle}"
+                        AllowFocusOnInteraction="False" Click="OnUseCode" Visibility="Collapsed" />
+
+                <!-- Second device: the account of a Delta Chat on another device, fetched over
+                     the Wi-Fi from its "Add second device" QR code (DCBACKUP). -->
+                <TextBlock x:Uid="LoginSecondDeviceHeader" FontWeight="SemiBold" Margin="0,24,0,0" />
+                <TextBlock x:Uid="LoginSecondDeviceHint" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{StaticResource DimTextBrush}" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Uid="LoginSecondDeviceScan" AllowFocusOnInteraction="False" Click="OnScanCode" />
+                    <Button x:Uid="LoginSecondDevicePaste" Margin="8,0,0,0" AllowFocusOnInteraction="False" Click="OnPasteCode" />
+                </StackPanel>
+
+                <!-- The plugin's account dialog: servers, ports and security, for the cases the
+                     guessing does not cover. -->
+                <ToggleButton x:Name="_advancedToggle" x:Uid="LoginAdvanced" Margin="0,20,0,0"
+                              AllowFocusOnInteraction="False" Checked="OnAdvancedToggled" Unchecked="OnAdvancedToggled" />
+                <StackPanel x:Name="_advanced" Visibility="Collapsed">
+                    <TextBlock x:Uid="LoginImapHeader" FontWeight="SemiBold" Margin="0,12,0,0" />
+                    <TextBox x:Name="_imapHost" x:Uid="LoginImapHost" Margin="0,4,0,0" FlowDirection="LeftToRight" />
+                    <TextBox x:Name="_imapUser" x:Uid="LoginImapUser" Margin="0,4,0,0" FlowDirection="LeftToRight" />
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="_imapPort" x:Uid="LoginPort" InputScope="Number" Margin="0,0,4,0" />
+                        <ComboBox x:Name="_imapSecurity" Grid.Column="1" Margin="4,0,0,0" HorizontalAlignment="Stretch" />
+                    </Grid>
+
+                    <TextBlock x:Uid="LoginSmtpHeader" FontWeight="SemiBold" Margin="0,12,0,0" />
+                    <TextBox x:Name="_smtpHost" x:Uid="LoginSmtpHost" Margin="0,4,0,0" FlowDirection="LeftToRight" />
+                    <TextBox x:Name="_smtpUser" x:Uid="LoginSmtpUser" Margin="0,4,0,0" FlowDirection="LeftToRight" />
+                    <PasswordBox x:Name="_smtpPassword" x:Uid="LoginSmtpPassword" Margin="0,4,0,0" />
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="_smtpPort" x:Uid="LoginPort" InputScope="Number" Margin="0,0,4,0" />
+                        <ComboBox x:Name="_smtpSecurity" Grid.Column="1" Margin="4,0,0,0" HorizontalAlignment="Stretch" />
+                    </Grid>
+                </StackPanel>
+
+                <TextBlock x:Uid="LoginProviderHint" TextWrapping="Wrap" Margin="0,20,0,0" FontSize="12"
+                           Foreground="{StaticResource DimTextBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

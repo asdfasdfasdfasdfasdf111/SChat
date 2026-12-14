@@ -1,0 +1,715 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AboutBackground" xml:space="preserve">
+    <value>Фоновый режим</value>
+  </data>
+  <data name="AboutOutbox" xml:space="preserve">
+    <value>Сообщений в очереди отправки</value>
+  </data>
+  <data name="AboutText" xml:space="preserve">
+    <value>Клиент Delta Chat для Windows 10 Mobile на основе протокольного плагина DeltaChat для Miranda NG. GPL-2.0-or-later.</value>
+  </data>
+  <data name="AboutWakeups" xml:space="preserve">
+    <value>Фоновых пробуждений</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>Добавить</value>
+  </data>
+  <data name="AttachCamera" xml:space="preserve">
+    <value>Камера</value>
+  </data>
+  <data name="AttachFile" xml:space="preserve">
+    <value>Файл</value>
+  </data>
+  <data name="AttachImage" xml:space="preserve">
+    <value>Фото</value>
+  </data>
+  <data name="BackgroundAlways" xml:space="preserve">
+    <value>Оставаться на связи (использует разрешение геолокации)</value>
+  </data>
+  <data name="BackgroundHeld" xml:space="preserve">
+    <value>сессия удерживается</value>
+  </data>
+  <data name="BackgroundOff" xml:space="preserve">
+    <value>Ничего не делать</value>
+  </data>
+  <data name="BackgroundPeriodic" xml:space="preserve">
+    <value>Проверять каждые 15 минут</value>
+  </data>
+  <data name="BackgroundRegistered" xml:space="preserve">
+    <value>таймер зарегистрирован</value>
+  </data>
+  <data name="BlockContactConfirm" xml:space="preserve">
+    <value>Заблокировать {0}? Вы больше не будете получать сообщения от этого контакта.</value>
+  </data>
+  <data name="CameraDenied" xml:space="preserve">
+    <value>Доступ к камере не разрешён. Разрешите его в Настройках &gt; Конфиденциальность &gt; Камера.</value>
+  </data>
+  <data name="CameraFailed" xml:space="preserve">
+    <value>Не удалось открыть камеру.</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="CannotSend" xml:space="preserve">
+    <value>В этот чат нельзя писать.</value>
+  </data>
+  <data name="ChatAccept.Content" xml:space="preserve">
+    <value>Принять</value>
+  </data>
+  <data name="ChatBlock.Content" xml:space="preserve">
+    <value>Заблокировать</value>
+  </data>
+  <data name="ChatClear.Label" xml:space="preserve">
+    <value>очистить чат</value>
+  </data>
+  <data name="ChatClearText" xml:space="preserve">
+    <value>Удалить все сообщения этого чата на этом телефоне?</value>
+  </data>
+  <data name="ChatClearTitle" xml:space="preserve">
+    <value>Очистить чат</value>
+  </data>
+  <data name="ChatContactInfo.Label" xml:space="preserve">
+    <value>контакт</value>
+  </data>
+  <data name="ChatForwardedLabel.Text" xml:space="preserve">
+    <value>Переслано</value>
+  </data>
+  <data name="ChatGroupInfo.Label" xml:space="preserve">
+    <value>группа</value>
+  </data>
+  <data name="ChatInput.PlaceholderText" xml:space="preserve">
+    <value>Сообщение</value>
+  </data>
+  <data name="ChatMuteToggle.Label" xml:space="preserve">
+    <value>без уведомлений</value>
+  </data>
+  <data name="ChatRequestBadge.Text" xml:space="preserve">
+    <value>Запрос</value>
+  </data>
+  <data name="ChatRequestText.Text" xml:space="preserve">
+    <value>Это новый контакт. Примите, чтобы ответить, или заблокируйте.</value>
+  </data>
+  <data name="ChatSend.Content" xml:space="preserve">
+    <value>Отправить</value>
+  </data>
+  <data name="ChatSetupImport.Content" xml:space="preserve">
+    <value>Ввести код настройки</value>
+  </data>
+  <data name="ContactName" xml:space="preserve">
+    <value>Имя</value>
+  </data>
+  <data name="ContactRequest" xml:space="preserve">
+    <value>Запрос контакта</value>
+  </data>
+  <data name="Copied" xml:space="preserve">
+    <value>Скопировано.</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Создать</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="DeleteChatConfirm" xml:space="preserve">
+    <value>Удалить чат с {0} и все его сообщения на этом телефоне?</value>
+  </data>
+  <data name="Encrypted" xml:space="preserve">
+    <value>Сквозное шифрование</value>
+  </data>
+  <data name="Error" xml:space="preserve">
+    <value>Ошибка</value>
+  </data>
+  <data name="ExportKeyWarning" xml:space="preserve">
+    <value>Секретный ключ будет скопирован в буфер обмена как текст. Любой, кто его получит, сможет читать ваши сообщения - вставляйте только в надёжное место и очистите буфер.</value>
+  </data>
+  <data name="FileTooLarge" xml:space="preserve">
+    <value>Файл больше 25 МБ.</value>
+  </data>
+  <data name="Fingerprint" xml:space="preserve">
+    <value>Отпечаток</value>
+  </data>
+  <data name="FingerprintMatches" xml:space="preserve">
+    <value>Отпечаток {0} совпадает.</value>
+  </data>
+  <data name="FingerprintMismatch" xml:space="preserve">
+    <value>Отпечаток {0} НЕ совпадает с известным ключом.</value>
+  </data>
+  <data name="ForwardHint" xml:space="preserve">
+    <value>Выберите чат, куда переслать сообщение.</value>
+  </data>
+  <data name="ForwardTitle" xml:space="preserve">
+    <value>Переслать в</value>
+  </data>
+  <data name="From" xml:space="preserve">
+    <value>От</value>
+  </data>
+  <data name="Group" xml:space="preserve">
+    <value>Группа</value>
+  </data>
+  <data name="GroupAddMember.Content" xml:space="preserve">
+    <value>Добавить участника</value>
+  </data>
+  <data name="GroupChatWith" xml:space="preserve">
+    <value>Чат с участником</value>
+  </data>
+  <data name="GroupInvite.Content" xml:space="preserve">
+    <value>QR приглашения</value>
+  </data>
+  <data name="GroupLeave.Label" xml:space="preserve">
+    <value>покинуть группу</value>
+  </data>
+  <data name="GroupLeaveConfirm" xml:space="preserve">
+    <value>Покинуть группу? Вы перестанете получать её сообщения.</value>
+  </data>
+  <data name="GroupLeft" xml:space="preserve">
+    <value>вы вышли</value>
+  </data>
+  <data name="GroupMembers" xml:space="preserve">
+    <value>Участников: {0}</value>
+  </data>
+  <data name="GroupMembersHeader.Text" xml:space="preserve">
+    <value>Участники</value>
+  </data>
+  <data name="GroupName.PlaceholderText" xml:space="preserve">
+    <value>Название группы</value>
+  </data>
+  <data name="GroupNamePlaceholder" xml:space="preserve">
+    <value>Название группы</value>
+  </data>
+  <data name="GroupOpenChat.Label" xml:space="preserve">
+    <value>открыть чат</value>
+  </data>
+  <data name="GroupPartlyUnencrypted" xml:space="preserve">
+    <value>Не у всех участников есть ключ; сообщения уходят без шифрования, пока он не появится.</value>
+  </data>
+  <data name="GroupRemoveMember" xml:space="preserve">
+    <value>Удалить из группы</value>
+  </data>
+  <data name="GroupSaveName.Content" xml:space="preserve">
+    <value>Переименовать</value>
+  </data>
+  <data name="GroupVerified" xml:space="preserve">
+    <value>Проверенная группа (участники должны быть проверены)</value>
+  </data>
+  <data name="GroupVerifiedInfo" xml:space="preserve">
+    <value>Проверенная группа · сквозное шифрование</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Импортировать</value>
+  </data>
+  <data name="ImportKeyText" xml:space="preserve">
+    <value>Вставьте секретный ключ OpenPGP в ASCII-armor. Он заменит ключ на этом телефоне.</value>
+  </data>
+  <data name="InviteDone" xml:space="preserve">
+    <value>{0} присоединился и проверен.</value>
+  </data>
+  <data name="InviteProgress" xml:space="preserve">
+    <value>{0} присоединяется… {1}%</value>
+  </data>
+  <data name="JoinContactQuestion" xml:space="preserve">
+    <value>Установить проверенный чат с {0}?</value>
+  </data>
+  <data name="JoinDone" xml:space="preserve">
+    <value>{0}: проверено.</value>
+  </data>
+  <data name="JoinFailed" xml:space="preserve">
+    <value>Проверка не удалась.</value>
+  </data>
+  <data name="JoinGroupQuestion" xml:space="preserve">
+    <value>Войти в группу «{0}» (приглашение от {1})?</value>
+  </data>
+  <data name="JoinProgress" xml:space="preserve">
+    <value>Проверка {0}… {1}%</value>
+  </data>
+  <data name="JoinStarted" xml:space="preserve">
+    <value>Обмен ключами начат. Он завершится, когда собеседник будет в сети.</value>
+  </data>
+  <data name="KeyImportFailed" xml:space="preserve">
+    <value>Не удалось импортировать ключ.</value>
+  </data>
+  <data name="KeyImported" xml:space="preserve">
+    <value>Ключ импортирован.</value>
+  </data>
+  <data name="KeyPassphrase" xml:space="preserve">
+    <value>Пароль (если ключ защищён)</value>
+  </data>
+  <data name="LoginAccountFailed" xml:space="preserve">
+    <value>Не удалось создать аккаунт:</value>
+  </data>
+  <data name="LoginAddress.PlaceholderText" xml:space="preserve">
+    <value>Адрес e-mail</value>
+  </data>
+  <data name="LoginAdvanced.Content" xml:space="preserve">
+    <value>Расширенные настройки серверов</value>
+  </data>
+  <data name="LoginBadCode" xml:space="preserve">
+    <value>Это не код аккаунта.</value>
+  </data>
+  <data name="LoginChatmailHint.Text" xml:space="preserve">
+    <value>Нет почтового аккаунта? Chatmail-сервер выдаст его мгновенно: отсканируйте или вставьте код DCACCOUNT, например с https://delta.chat/chatmail.</value>
+  </data>
+  <data name="LoginCodeBox.PlaceholderText" xml:space="preserve">
+    <value>dcaccount:https://..., dclogin:... или DCBACKUP...</value>
+  </data>
+  <data name="LoginConnecting" xml:space="preserve">
+    <value>Подключение…</value>
+  </data>
+  <data name="LoginCreatingAccount" xml:space="preserve">
+    <value>Создание аккаунта…</value>
+  </data>
+  <data name="LoginFailed" xml:space="preserve">
+    <value>Не удалось войти.</value>
+  </data>
+  <data name="LoginImapHeader.Text" xml:space="preserve">
+    <value>Входящие (IMAP)</value>
+  </data>
+  <data name="LoginImapHost.PlaceholderText" xml:space="preserve">
+    <value>IMAP-сервер (imap.example.org)</value>
+  </data>
+  <data name="LoginImapUser.PlaceholderText" xml:space="preserve">
+    <value>Имя пользователя IMAP (если не адрес)</value>
+  </data>
+  <data name="LoginIntro.Text" xml:space="preserve">
+    <value>Delta Chat работает поверх вашей почты: сообщения шифруются сквозным шифрованием Autocrypt и передаются как обычные письма. Войдите с адресом и паролем или создайте chatmail-аккаунт по коду.</value>
+  </data>
+  <data name="LoginNeedBoth" xml:space="preserve">
+    <value>Введите адрес и пароль.</value>
+  </data>
+  <data name="LoginPassword.PlaceholderText" xml:space="preserve">
+    <value>Пароль</value>
+  </data>
+  <data name="LoginPasteCode.Content" xml:space="preserve">
+    <value>Вставить код</value>
+  </data>
+  <data name="LoginPort.PlaceholderText" xml:space="preserve">
+    <value>Порт</value>
+  </data>
+  <data name="LoginProviderHint.Text" xml:space="preserve">
+    <value>Gmail, Yahoo, Яндекс и Mail.ru требуют пароль приложения вместо пароля аккаунта. Пустые поля серверов заполняются по адресу автоматически.</value>
+  </data>
+  <data name="LoginScanCode.Content" xml:space="preserve">
+    <value>Сканировать код</value>
+  </data>
+  <data name="LoginSecondDeviceHeader.Text" xml:space="preserve">
+    <value>Уже пользуетесь Delta Chat на другом устройстве?</value>
+  </data>
+  <data name="LoginSecondDeviceHint.Text" xml:space="preserve">
+    <value>Добавьте этот телефон как второе устройство: на другом устройстве откройте Настройки › Добавить второе устройство и отсканируйте показанный QR-код. Оба устройства должны быть в одной Wi-Fi-сети; аккаунт, ключ и чаты будут скопированы.</value>
+  </data>
+  <data name="LoginSecondDevicePaste.Content" xml:space="preserve">
+    <value>Вставить код</value>
+  </data>
+  <data name="LoginSecondDeviceScan.Content" xml:space="preserve">
+    <value>Сканировать QR-код</value>
+  </data>
+  <data name="LoginSignIn.Content" xml:space="preserve">
+    <value>Войти</value>
+  </data>
+  <data name="LoginSmtpHeader.Text" xml:space="preserve">
+    <value>Исходящие (SMTP)</value>
+  </data>
+  <data name="LoginSmtpHost.PlaceholderText" xml:space="preserve">
+    <value>SMTP-сервер (smtp.example.org)</value>
+  </data>
+  <data name="LoginSmtpPassword.PlaceholderText" xml:space="preserve">
+    <value>Пароль SMTP (если отличается)</value>
+  </data>
+  <data name="LoginSmtpUser.PlaceholderText" xml:space="preserve">
+    <value>Имя пользователя SMTP (если отличается)</value>
+  </data>
+  <data name="LoginTransferFailed" xml:space="preserve">
+    <value>Не удалось добавить телефон как второе устройство.</value>
+  </data>
+  <data name="LoginTransferImporting" xml:space="preserve">
+    <value>Настройка аккаунта…</value>
+  </data>
+  <data name="LoginTransferLogTitle" xml:space="preserve">
+    <value>Журнал переноса</value>
+  </data>
+  <data name="LoginTransferReceiving" xml:space="preserve">
+    <value>Получение…</value>
+  </data>
+  <data name="LoginTransferring" xml:space="preserve">
+    <value>Получение аккаунта с другого устройства…</value>
+  </data>
+  <data name="LoginUseCode.Content" xml:space="preserve">
+    <value>Использовать код</value>
+  </data>
+  <data name="MainAbout.Label" xml:space="preserve">
+    <value>о программе</value>
+  </data>
+  <data name="MainArchived.Label" xml:space="preserve">
+    <value>архив</value>
+  </data>
+  <data name="MainEmpty.Text" xml:space="preserve">
+    <value>Чатов пока нет. Нажмите +, чтобы написать по адресу, или используйте QR-код, чтобы безопасно связаться с другим пользователем Delta Chat.</value>
+  </data>
+  <data name="MainExit.Label" xml:space="preserve">
+    <value>выход</value>
+  </data>
+  <data name="MainNewChat.Label" xml:space="preserve">
+    <value>новый чат</value>
+  </data>
+  <data name="MainQr.Label" xml:space="preserve">
+    <value>QR-код</value>
+  </data>
+  <data name="MainRefresh.Label" xml:space="preserve">
+    <value>обновить</value>
+  </data>
+  <data name="MainSettings.Label" xml:space="preserve">
+    <value>настройки</value>
+  </data>
+  <data name="MenuAccept" xml:space="preserve">
+    <value>Принять</value>
+  </data>
+  <data name="MenuArchive" xml:space="preserve">
+    <value>В архив</value>
+  </data>
+  <data name="MenuBlock" xml:space="preserve">
+    <value>Заблокировать</value>
+  </data>
+  <data name="MenuContactInfo" xml:space="preserve">
+    <value>О контакте</value>
+  </data>
+  <data name="MenuCopy" xml:space="preserve">
+    <value>Копировать текст</value>
+  </data>
+  <data name="MenuDelete" xml:space="preserve">
+    <value>Удалить у себя</value>
+  </data>
+  <data name="MenuDeleteChat" xml:space="preserve">
+    <value>Удалить чат</value>
+  </data>
+  <data name="MenuDeleteContact" xml:space="preserve">
+    <value>Удалить контакт</value>
+  </data>
+  <data name="MenuDeleteForAll" xml:space="preserve">
+    <value>Удалить у всех</value>
+  </data>
+  <data name="MenuDetails" xml:space="preserve">
+    <value>Подробности</value>
+  </data>
+  <data name="MenuEdit" xml:space="preserve">
+    <value>Изменить</value>
+  </data>
+  <data name="MenuForward" xml:space="preserve">
+    <value>Переслать</value>
+  </data>
+  <data name="MenuGroupInfo" xml:space="preserve">
+    <value>О группе</value>
+  </data>
+  <data name="MenuMute" xml:space="preserve">
+    <value>Без уведомлений</value>
+  </data>
+  <data name="MenuPin" xml:space="preserve">
+    <value>Закрепить</value>
+  </data>
+  <data name="MenuReact" xml:space="preserve">
+    <value>Реакция</value>
+  </data>
+  <data name="MenuRemoveReaction" xml:space="preserve">
+    <value>Убрать реакцию</value>
+  </data>
+  <data name="MenuReply" xml:space="preserve">
+    <value>Ответить</value>
+  </data>
+  <data name="MenuResend" xml:space="preserve">
+    <value>Отправить снова</value>
+  </data>
+  <data name="MenuSaveAs" xml:space="preserve">
+    <value>Сохранить как…</value>
+  </data>
+  <data name="MenuUnarchive" xml:space="preserve">
+    <value>Из архива</value>
+  </data>
+  <data name="MenuUnblock" xml:space="preserve">
+    <value>Разблокировать</value>
+  </data>
+  <data name="MenuUnmute" xml:space="preserve">
+    <value>Включить уведомления</value>
+  </data>
+  <data name="MenuUnpin" xml:space="preserve">
+    <value>Открепить</value>
+  </data>
+  <data name="MicDenied" xml:space="preserve">
+    <value>Доступ к микрофону не разрешён. Разрешите его в Настройках &gt; Конфиденциальность &gt; Микрофон.</value>
+  </data>
+  <data name="NewChatByAddress.Content" xml:space="preserve">
+    <value>Новый чат</value>
+  </data>
+  <data name="NewChatGroup.Content" xml:space="preserve">
+    <value>Новая группа</value>
+  </data>
+  <data name="NewChatHint.Text" xml:space="preserve">
+    <value>Первое сообщение на новый адрес уходит без шифрования; шифрование включается после ответа с Delta Chat. Chatmail-серверы вообще не принимают незашифрованную почту: там знакомьтесь через QR-код или ссылку-приглашение.</value>
+  </data>
+  <data name="NewChatQuery.PlaceholderText" xml:space="preserve">
+    <value>Имя или адрес e-mail</value>
+  </data>
+  <data name="NewChatQueryPlaceholder" xml:space="preserve">
+    <value>Адрес e-mail</value>
+  </data>
+  <data name="NewChatScan.Content" xml:space="preserve">
+    <value>QR-код</value>
+  </data>
+  <data name="NewChatTitle.Text" xml:space="preserve">
+    <value>Новый чат</value>
+  </data>
+  <data name="NewChatWith" xml:space="preserve">
+    <value>Чат с {0}</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>Нет</value>
+  </data>
+  <data name="NotEncrypted" xml:space="preserve">
+    <value>Пока не зашифровано</value>
+  </data>
+  <data name="PreviewAudio" xml:space="preserve">
+    <value>🎵 Аудио</value>
+  </data>
+  <data name="PreviewFile" xml:space="preserve">
+    <value>📎</value>
+  </data>
+  <data name="PreviewImage" xml:space="preserve">
+    <value>📷 Фото</value>
+  </data>
+  <data name="PreviewSetupMessage" xml:space="preserve">
+    <value>Сообщение настройки Autocrypt</value>
+  </data>
+  <data name="PreviewSticker" xml:space="preserve">
+    <value>Стикер</value>
+  </data>
+  <data name="PreviewVideo" xml:space="preserve">
+    <value>🎬 Видео</value>
+  </data>
+  <data name="PreviewVoice" xml:space="preserve">
+    <value>🎤 Голосовое сообщение</value>
+  </data>
+  <data name="QrCameraDenied" xml:space="preserve">
+    <value>Приложению запрещён доступ к камере. Разрешите его в Параметры &gt; Конфиденциальность &gt; Камера.</value>
+  </data>
+  <data name="QrCodeBox.PlaceholderText" xml:space="preserve">
+    <value>https://i.delta.chat/#... или OPENPGP4FPR:...</value>
+  </data>
+  <data name="QrCopy.Content" xml:space="preserve">
+    <value>Копировать</value>
+  </data>
+  <data name="QrDialogTitle" xml:space="preserve">
+    <value>QR-код</value>
+  </data>
+  <data name="QrGroupIntro" xml:space="preserve">
+    <value>Любой, кто отсканирует этот код или откроет ссылку, войдёт в группу как проверенный участник.</value>
+  </data>
+  <data name="QrIsAccountCode" xml:space="preserve">
+    <value>Это код аккаунта; используйте его на экране входа.</value>
+  </data>
+  <data name="QrMyCodeTab.Header" xml:space="preserve">
+    <value>мой код</value>
+  </data>
+  <data name="QrMyIntro.Text" xml:space="preserve">
+    <value>Дайте другому пользователю Delta Chat отсканировать этот код или отправьте ссылку, чтобы установить проверенный зашифрованный чат.</value>
+  </data>
+  <data name="QrNoCamera" xml:space="preserve">
+    <value>Камера не найдена.</value>
+  </data>
+  <data name="QrNotUnderstood" xml:space="preserve">
+    <value>Код не распознан:</value>
+  </data>
+  <data name="QrOpenCamera.Content" xml:space="preserve">
+    <value>Открыть камеру</value>
+  </data>
+  <data name="QrPaste.Content" xml:space="preserve">
+    <value>Вставить</value>
+  </data>
+  <data name="QrScanIntro.Text" xml:space="preserve">
+    <value>Отсканируйте код собеседника камерой или вставьте его ссылку-приглашение ниже.</value>
+  </data>
+  <data name="QrScanStatus.Text" xml:space="preserve">
+    <value>Наведите камеру на код.</value>
+  </data>
+  <data name="QrScanTab.Header" xml:space="preserve">
+    <value>сканировать</value>
+  </data>
+  <data name="QrScanTitle.Text" xml:space="preserve">
+    <value>Сканирование QR-кода</value>
+  </data>
+  <data name="QrShare.Content" xml:space="preserve">
+    <value>Поделиться</value>
+  </data>
+  <data name="QrTitle.Text" xml:space="preserve">
+    <value>QR-код</value>
+  </data>
+  <data name="QrUse.Content" xml:space="preserve">
+    <value>Применить</value>
+  </data>
+  <data name="Received" xml:space="preserve">
+    <value>Получено</value>
+  </data>
+  <data name="RecordFailed" xml:space="preserve">
+    <value>Не удалось записать.</value>
+  </data>
+  <data name="Refreshing" xml:space="preserve">
+    <value>Проверка сообщений…</value>
+  </data>
+  <data name="ReplyingTo" xml:space="preserve">
+    <value>Ответ на</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="SecurityAutomatic" xml:space="preserve">
+    <value>Автоматически</value>
+  </data>
+  <data name="SecurityPlain" xml:space="preserve">
+    <value>Без шифрования</value>
+  </data>
+  <data name="Sent" xml:space="preserve">
+    <value>Отправлено</value>
+  </data>
+  <data name="SettingsAccountHeader.Text" xml:space="preserve">
+    <value>Аккаунт</value>
+  </data>
+  <data name="SettingsBackground.Header" xml:space="preserve">
+    <value>Когда приложение не на экране</value>
+  </data>
+  <data name="SettingsBackgroundHint.Text" xml:space="preserve">
+    <value>Windows 10 Mobile приостанавливает приложения, ушедшие с экрана. Периодическая проверка экономит батарею; постоянное подключение держит IMAP IDLE открытым, объявляя приложение геолокационным - координаты никогда не считываются.</value>
+  </data>
+  <data name="SettingsBccSelf.Header" xml:space="preserve">
+    <value>Отправлять копию исходящих себе (несколько устройств)</value>
+  </data>
+  <data name="SettingsBuiltInTls.Header" xml:space="preserve">
+    <value>Всегда использовать встроенный TLS 1.3 (а не системный)</value>
+  </data>
+  <data name="SettingsBuiltInTlsHint.Text" xml:space="preserve">
+    <value>Сама Windows 10 Mobile умеет только TLS 1.2; серверы, требующие 1.3 (например, chatmail), приложение обслуживает само автоматически. Включите, если сервер упорно не работает через системный TLS.</value>
+  </data>
+  <data name="SettingsChatHeader.Text" xml:space="preserve">
+    <value>Чаты</value>
+  </data>
+  <data name="SettingsCopyLog.Content" xml:space="preserve">
+    <value>Копировать журнал</value>
+  </data>
+  <data name="SettingsDeleteServer.Header" xml:space="preserve">
+    <value>Удалять письма с сервера при удалении здесь</value>
+  </data>
+  <data name="SettingsDisplayName.Header" xml:space="preserve">
+    <value>Отображаемое имя</value>
+  </data>
+  <data name="SettingsE2ee.Header" xml:space="preserve">
+    <value>Сквозное шифрование (когда собеседник поддерживает)</value>
+  </data>
+  <data name="SettingsEnableLog.Header" xml:space="preserve">
+    <value>Вести журнал</value>
+  </data>
+  <data name="SettingsExportKey.Content" xml:space="preserve">
+    <value>Скопировать секретный ключ в буфер</value>
+  </data>
+  <data name="SettingsImportKey.Content" xml:space="preserve">
+    <value>Импортировать ключ</value>
+  </data>
+  <data name="SettingsKeyHeader.Text" xml:space="preserve">
+    <value>Ключ шифрования</value>
+  </data>
+  <data name="SettingsKeyHint.Text" xml:space="preserve">
+    <value>Чтобы использовать ту же личность, что и на другом устройстве Delta Chat, отправьте с него сообщение настройки Autocrypt и откройте его здесь, или наоборот.</value>
+  </data>
+  <data name="SettingsLanguageHeader.Text" xml:space="preserve">
+    <value>Язык</value>
+  </data>
+  <data name="SettingsLogHeader.Text" xml:space="preserve">
+    <value>Журнал</value>
+  </data>
+  <data name="SettingsNotifications.Header" xml:space="preserve">
+    <value>Уведомлять о новых сообщениях</value>
+  </data>
+  <data name="SettingsNotifyHeader.Text" xml:space="preserve">
+    <value>Уведомления</value>
+  </data>
+  <data name="SettingsProfileHeader.Text" xml:space="preserve">
+    <value>Профиль</value>
+  </data>
+  <data name="SettingsReadReceipts.Header" xml:space="preserve">
+    <value>Отправлять уведомления о прочтении</value>
+  </data>
+  <data name="SettingsSave.Content" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="SettingsSendSetup.Content" xml:space="preserve">
+    <value>Отправить сообщение настройки</value>
+  </data>
+  <data name="SettingsShareLog.Content" xml:space="preserve">
+    <value>Поделиться журналом</value>
+  </data>
+  <data name="SettingsShowEmails.Header" xml:space="preserve">
+    <value>Показывать обычные письма</value>
+  </data>
+  <data name="SettingsSignOut.Content" xml:space="preserve">
+    <value>Выйти и удалить данные на телефоне</value>
+  </data>
+  <data name="SettingsSound.Header" xml:space="preserve">
+    <value>Звук</value>
+  </data>
+  <data name="SettingsStatus.Header" xml:space="preserve">
+    <value>Подпись (отправляется в конце сообщений)</value>
+  </data>
+  <data name="SettingsTitle.Text" xml:space="preserve">
+    <value>Настройки</value>
+  </data>
+  <data name="SetupCodeText" xml:space="preserve">
+    <value>Введите код настройки, показанный на устройстве, отправившем это сообщение. Ключ на этом телефоне будет заменён ключом того устройства.</value>
+  </data>
+  <data name="SetupCodeTitle" xml:space="preserve">
+    <value>Сообщение настройки Autocrypt</value>
+  </data>
+  <data name="SetupFailed" xml:space="preserve">
+    <value>Код не принят.</value>
+  </data>
+  <data name="SetupImported" xml:space="preserve">
+    <value>Ключ импортирован. Сообщения теперь шифруются тем же ключом, что и на другом устройстве.</value>
+  </data>
+  <data name="SetupSentText" xml:space="preserve">
+    <value>Сообщение настройки отправлено на ваш адрес. На другом устройстве откройте его и введите этот код:</value>
+  </data>
+  <data name="ShowEmailsAccepted" xml:space="preserve">
+    <value>От принятых контактов</value>
+  </data>
+  <data name="ShowEmailsAll" xml:space="preserve">
+    <value>Все</value>
+  </data>
+  <data name="ShowEmailsOff" xml:space="preserve">
+    <value>Нет, только чаты</value>
+  </data>
+  <data name="SignOutConfirm" xml:space="preserve">
+    <value>Аккаунт, ключ и все чаты будут удалены с телефона. Сообщения останутся на сервере, только если не были с него удалены. Продолжить?</value>
+  </data>
+  <data name="SignOutTitle" xml:space="preserve">
+    <value>Выйти</value>
+  </data>
+  <data name="SignatureUnknown" xml:space="preserve">
+    <value>подпись не проверена</value>
+  </data>
+  <data name="SignatureValid" xml:space="preserve">
+    <value>подпись проверена</value>
+  </data>
+  <data name="State" xml:space="preserve">
+    <value>Состояние</value>
+  </data>
+  <data name="Verified" xml:space="preserve">
+    <value>проверено</value>
+  </data>
+  <data name="VerifiedContact" xml:space="preserve">
+    <value>Проверенный контакт · сквозное шифрование</value>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>Да</value>
+  </data>
+  <data name="You" xml:space="preserve">
+    <value>Вы</value>
+  </data>
+</root>

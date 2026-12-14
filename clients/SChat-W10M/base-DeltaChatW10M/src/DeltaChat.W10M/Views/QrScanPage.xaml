@@ -1,0 +1,30 @@
+<Page
+    x:Class="DeltaChat.W10M.Views.QrScanPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    mc:Ignorable="d"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Background="Black">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Style="{StaticResource TitleBarStyle}">
+            <TextBlock x:Uid="QrScanTitle" Style="{StaticResource PageTitleStyle}" />
+        </Grid>
+
+        <CaptureElement Grid.Row="1" x:Name="_preview" Stretch="UniformToFill" />
+
+        <!-- A frame in the middle to aim with. -->
+        <Border Grid.Row="1" Width="220" Height="220" BorderBrush="#AAFFFFFF" BorderThickness="2"
+                HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+
+        <TextBlock Grid.Row="2" x:Name="_status" x:Uid="QrScanStatus" Margin="12,8" Foreground="White"
+                   TextWrapping="Wrap" TextAlignment="Center" />
+    </Grid>
+</Page>

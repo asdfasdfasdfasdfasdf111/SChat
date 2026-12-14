@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" IgnorableNamespaces="uap mp">
+  <Identity Name="DeltaChatW10M" Publisher="CN=DeltaChatW10M" Version="1.0.22.0" />
+  <mp:PhoneIdentity PhoneProductId="a3f1c8d2-7b64-4e19-9c05-2d6e8f4a1b73" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+  <Properties>
+    <DisplayName>DeltaChatW10M</DisplayName>
+    <PublisherDisplayName>DeltaChat W10M</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <!-- 14393 is the floor because the periodic check is an in-process background task,
+         which arrived in that build. Windows 10 Mobile's last release was 15254. -->
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.14393.0" MaxVersionTested="10.0.15254.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="x-generate" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="DeltaChat.W10M.App">
+      <uap:VisualElements DisplayName="DeltaChatW10M" Description="Delta Chat messenger for Windows 10 Mobile: end-to-end encrypted chat over your e-mail account." BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\Square71x71Logo.png">
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#218F8F" />
+        <uap:LockScreen BadgeLogo="Assets\BadgeLogo.png" Notification="badge" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- The periodic wake-up. EntryPoint is the app class itself: the task is
+             registered in-process, so Windows activates the app and delivers it to
+             App.OnBackgroundActivated rather than starting a separate host. -->
+        <Extension Category="windows.backgroundTasks" EntryPoint="DeltaChat.W10M.App">
+          <BackgroundTasks>
+            <Task Type="systemEvent" />
+            <Task Type="timer" />
+          </BackgroundTasks>
+        </Extension>
+        <!-- Invite links and account codes: opening one from the browser or another app
+             lands in the app. -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="openpgp4fpr" />
+        </uap:Extension>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="dcaccount" />
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <!-- "Add second device": the backup comes from another device on the same Wi-Fi. -->
+    <Capability Name="privateNetworkClientServer" />
+    <!-- Required by the always-on mode: an ExtendedExecutionSession with reason
+         LocationTracking is the one kind Windows does not time out. No position is ever
+         read - see Platform/BackgroundWork.cs. -->
+    <DeviceCapability Name="location" />
+    <!-- Reading invite QR codes. -->
+    <DeviceCapability Name="webcam" />
+    <!-- Voice messages. -->
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+  <!-- Roots the phone never received. A phone's root store stopped being updated when
+       the platform did; Let's Encrypt's ISRG roots, which chatmail relays and most mail
+       servers chain to today, are installed into this app's own container store. -->
+  <Extensions>
+    <Extension Category="windows.certificates">
+      <Certificates>
+        <Certificate StoreName="Root" Content="Assets\Certificates\isrg-root-x1.cer" />
+        <Certificate StoreName="Root" Content="Assets\Certificates\isrg-root-x2.cer" />
+        <TrustFlags ExclusiveTrust="false" />
+      </Certificates>
+    </Extension>
+  </Extensions>
+</Package>

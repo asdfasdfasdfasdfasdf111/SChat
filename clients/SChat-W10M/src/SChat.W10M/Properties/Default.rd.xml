@@ -1,0 +1,12 @@
+<!--
+  .NET Native directives. We run with .NET Native disabled (see csproj), but keep this
+  file so the project stays buildable if that ever changes.
+-->
+<Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
+  <Application>
+    <Assembly Name="*Application*" Dynamic="Required All" />
+    <Type Name="System.Collections.Generic.Dictionary{System.String,System.Object}" Serialize="Required All" Dynamic="Required All" />
+    <Type Name="System.Collections.Generic.List{System.Object}" Serialize="Required All" Dynamic="Required All" />
+    <Type Name="System.Collections.Generic.Dictionary{System.String,System.String}" Serialize="Required All" Dynamic="Required All" />
+  </Application>
+</Directives>
