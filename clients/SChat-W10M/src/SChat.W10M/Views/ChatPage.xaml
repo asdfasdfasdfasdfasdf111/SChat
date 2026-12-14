@@ -5,7 +5,7 @@
     mc:Ignorable="d"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    Background="White">
+    Background="{StaticResource BgBrush}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -35,7 +35,7 @@
         </Grid>
 
         <!-- A contact request: accept it or block it before writing back. -->
-        <Grid Grid.Row="1" x:Name="_requestBar" Visibility="Collapsed" Background="#FFFFF3E0" Padding="10,8">
+        <Grid Grid.Row="1" x:Name="_requestBar" Visibility="Collapsed" Background="#FF3A2E1F" Padding="10,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -132,7 +132,7 @@
                    Foreground="{StaticResource DimTextBrush}" />
 
         <!-- Appears when replying to a message, and says which one. -->
-        <Grid Grid.Row="4" x:Name="_contextBar" Visibility="Collapsed" Background="#FFEAF6F1" Padding="10,6">
+        <Grid Grid.Row="4" x:Name="_contextBar" Visibility="Collapsed" Background="#FF1E2B33" Padding="10,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

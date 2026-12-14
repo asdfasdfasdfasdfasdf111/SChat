@@ -75,6 +75,27 @@ namespace SChat.Core
         public readonly List<int> Blocks = new List<int>();
     }
 
+    public sealed class ScHotItem
+    {
+        public int Id;
+        public string Title = "";
+        public string Subtitle = "";
+        public int Heat;
+    }
+
+    public sealed class ScPostItem
+    {
+        public int Id;
+        public int UserId;
+        public string Author = "";
+        public string Text = "";
+        public string Image = "";
+        public string CreatedAt = "";
+        public int Likes;
+        public int Comments;
+        public bool Liked;
+    }
+
     public sealed class ScVersionInfo
     {
         public int Code;
@@ -445,6 +466,90 @@ namespace SChat.Core
             }).ConfigureAwait(false);
             if (string.IsNullOrEmpty(resp)) return 0;
             try { return Json.Int(Json.ParseObject(resp), "conv_id"); } catch { return 0; }
+        }
+
+        static string FirstStr(Dictionary<string, object> d, params string[] keys)
+        {
+            foreach (string k in keys)
+            {
+                string s = Json.Str(d, k);
+                if (s != "") return s;
+            }
+            return "";
+        }
+
+        static int FirstInt(Dictionary<string, object> d, params string[] keys)
+        {
+            foreach (string k in keys)
+            {
+                int n = Json.Int(d, k);
+                if (n != 0) return n;
+            }
+            return 0;
+        }
+
+        // ── 公共频道 / 动态 ────────────────────────────────────
+        public static async Task<List<ScHotItem>> HotAsync()
+        {
+            var list = new List<ScHotItem>();
+            string body = await GetRaw("hot").ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return list;
+            try
+            {
+                var d = Json.ParseObject(body);
+                var arr = Json.Arr(d, "hot");
+                if (arr.Count == 0) arr = Json.Arr(d, "posts");
+                foreach (object o in arr)
+                {
+                    var od = o as Dictionary<string, object>;
+                    if (od == null) continue;
+                    var h = new ScHotItem();
+                    h.Id = FirstInt(od, "id", "post_id", "channel_id");
+                    h.Title = FirstStr(od, "title", "name");
+                    if (h.Title == "") h.Title = FirstStr(od, "text", "content", "body");
+                    h.Subtitle = FirstStr(od, "subtitle", "desc", "description");
+                    if (h.Subtitle == "") h.Subtitle = FirstStr(od, "author", "username", "nickname", "name");
+                    h.Heat = FirstInt(od, "heat", "hot", "count", "members", "likes");
+                    if (h.Title.Length > 100) h.Title = h.Title.Substring(0, 100);
+                    list.Add(h);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static async Task<List<ScPostItem>> PostsAsync()
+        {
+            var list = new List<ScPostItem>();
+            string body = await GetRaw("posts").ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return list;
+            try
+            {
+                var d = Json.ParseObject(body);
+                foreach (object o in Json.Arr(d, "posts"))
+                {
+                    var od = o as Dictionary<string, object>;
+                    if (od == null) continue;
+                    var p = new ScPostItem();
+                    p.Id = FirstInt(od, "post_id", "id");
+                    p.UserId = FirstInt(od, "user_id", "author_id");
+                    p.Author = FirstStr(od, "author", "username", "nickname", "name");
+                    p.Text = FirstStr(od, "text", "content", "body");
+                    p.Image = FirstStr(od, "image");
+                    p.CreatedAt = FirstStr(od, "created_at", "time", "at");
+                    p.Likes = FirstInt(od, "likes", "like_count");
+                    p.Comments = FirstInt(od, "comments", "comment_count");
+                    p.Liked = Json.Bool(od, "liked") || Json.Bool(od, "is_liked");
+                    list.Add(p);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static Task<bool> PostSendAsync(string text)
+        {
+            return PostActionAsync("post", new Dictionary<string, object> { { "text", text ?? "" } });
         }
 
         // ── 版本（更新弹窗）────────────────────────────────────

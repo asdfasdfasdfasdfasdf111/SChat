@@ -52,21 +52,13 @@ clients/SChat-W10M/
 
 ## 更新弹窗（用户点名要「最早那个版本」）
 
-`Platform/Updater.cs` 的 `DescribeChoice` 逐字恢复 9.8.7 版：
-```
-<notes>
+`Platform/Updater.cs` 的 `DescribeChoice` 用回最早那版原文（9.6.5 起）：`notes` 在最前，
+再 `发现新版本 <name>（约 N MB）`、`当前 <localVer> →`，下面「确定」→ 自动更新 / 「取消」→ 手动下载 两段说明。
 
-发现新版本 <name>（约 N MB）
-当前 <localVer> →
-
-「确定」→ 自动更新
-  ……
-「取消」→ 手动下载
-  ……
-```
-9.9.2 / 9.9.7 那两版压成「确定=应用内更新，取消=浏览器下载」被用户否掉了。
-弹窗用 ContentDialog（主按钮 确定 / SecondaryButtonText 取消）—— 14393 没有 `CloseButtonText`
-（底座的注释里记过），所以不能用。
+弹窗本体不用 ContentDialog（那是桌面 UWP 的灰底大圆角框，9.8.5 那版专门改掉了），
+而是把旧 SChatUwp 的 `UwpCompat.ShowDialog` 原样搬到 `Platform/WpDialog.cs`：
+全屏 160 黑遮罩 + 中央面板 + 标题 25 SemiBold 居中 + 正文 17 + 两个 62 高横排按钮
+（左「取消」透明底 Accent 字，右「确定」Accent 底白字），点遮罩不关闭。
 
 ## 构建（Win11 192.168.1.64）
 

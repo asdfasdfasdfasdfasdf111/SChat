@@ -111,26 +111,10 @@ namespace SChat.W10M.Platform
 
         public static async Task PromptAsync(Info info)
         {
-            var dialog = new ContentDialog
-            {
-                Title = "发现新版本",
-                Content = new ScrollViewer
-                {
-                    Content = new TextBlock
-                    {
-                        Text = DescribeChoice(info),
-                        TextWrapping = TextWrapping.Wrap,
-                        IsTextSelectionEnabled = true
-                    }
-                },
-                PrimaryButtonText = "确定",
-                SecondaryButtonText = "取消",
-                DefaultButton = ContentDialogButton.Primary
-            };
-            ContentDialogResult r;
-            try { r = await dialog.ShowAsync(); }
+            bool ok;
+            try { ok = await WpDialog.ChoiceAsync("发现新版本", DescribeChoice(info)); }
             catch (Exception) { return; }
-            if (r == ContentDialogResult.Primary) await DownloadAndInstallAsync(info);
+            if (ok) await DownloadAndInstallAsync(info);
             else await OpenInBrowserAsync(info);
         }
 
@@ -175,18 +159,11 @@ namespace SChat.W10M.Platform
             {
                 try
                 {
-                    var d = new ContentDialog
-                    {
-                        Title = "需要手动安装",
-                        Content = new TextBlock
-                        {
-                            Text = "自动安装没有成功：" + ex.Message + "\n\n" +
-                                   "可以在浏览器里下载安装包，然后在「文件 → 下载」里点它安装。",
-                            TextWrapping = TextWrapping.Wrap
-                        },
-                        PrimaryButtonText = "好"
-                    };
-                    await d.ShowAsync();
+                    WpDialog.Choice("需要手动安装",
+                        "自动安装没有成功：" + ex.Message + "\n\n" +
+                        "可以在浏览器里下载安装包，然后在「文件 → 下载」里点它安装。",
+                        null, null);
+                    await Task.FromResult(0);
                 }
                 catch (Exception) { }
             }

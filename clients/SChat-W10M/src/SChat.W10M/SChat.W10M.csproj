@@ -118,6 +118,7 @@
     <Compile Include="Platform\Strings.cs" />
     <Compile Include="Platform\Tiles.cs" />
     <Compile Include="Platform\Updater.cs" />
+    <Compile Include="Platform\WpDialog.cs" />
     <Compile Include="Platform\Toasts.cs" />
     <Compile Include="Platform\ViewModels.cs" />
     <Compile Include="Platform\VoiceRecorder.cs" />

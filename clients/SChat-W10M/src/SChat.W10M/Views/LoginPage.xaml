@@ -5,45 +5,37 @@
     mc:Ignorable="d"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    Background="White">
+    Background="{StaticResource BgBrush}">
 
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <!-- 登录页是 SChat 自己的样子（旧 SChatUwp 的登录页）：大标题「登录」+ 描边输入 + 大按钮。 -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12,62,12,24">
+            <TextBlock Text="SChat" FontSize="17" Foreground="{StaticResource TextBrush}" />
+            <TextBlock x:Name="_status" FontSize="17" Foreground="{StaticResource DangerBrush}"
+                       Margin="0,8,0,0" TextWrapping="Wrap" />
 
-        <Grid Style="{StaticResource TitleBarStyle}">
-            <TextBlock Text="SChat" Style="{StaticResource PageTitleStyle}" />
-        </Grid>
+            <TextBlock Text="登录" FontSize="69" FontFamily="Segoe UI Light"
+                       Foreground="{StaticResource TextBrush}" Margin="0,2,0,6" />
+            <TextBlock Text="用 H+ 论坛的账号登录。" FontSize="20" Foreground="{StaticResource DimBrush}"
+                       Margin="0,0,0,34" TextWrapping="Wrap" />
 
-        <ScrollViewer Grid.Row="1" Padding="16,12,16,16">
-            <StackPanel>
-                <TextBlock Text="用 SChat 账号登录。用户名就是 H+ 论坛的账号，密码就是你的密码。"
-                           TextWrapping="Wrap" Foreground="{StaticResource DimTextBrush}" />
+            <TextBox x:Name="_user" PlaceholderText="用户名或邮箱" FontSize="22"
+                     HorizontalAlignment="Stretch" Margin="0,0,0,12" />
+            <PasswordBox x:Name="_pass" PlaceholderText="密码" FontSize="22"
+                         HorizontalAlignment="Stretch" KeyDown="OnPassKeyDown" />
 
-                <TextBox x:Name="_addr" PlaceholderText="用户名" Margin="0,12,0,0"
-                         FlowDirection="LeftToRight" IsSpellCheckEnabled="False" />
-                <PasswordBox x:Name="_password" PlaceholderText="密码" Margin="0,8,0,0"
-                             KeyDown="OnPasswordKeyDown" />
+            <Button x:Name="_loginBtn" Content="登录" Click="OnLogin"
+                    Height="72" FontSize="25" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Background="{StaticResource AccentBrush}" Foreground="White"
+                    BorderThickness="0" Margin="0,32,0,0" />
 
-                <Button x:Name="_signIn" Content="登录" Style="{StaticResource AccentButtonStyle}"
-                        AllowFocusOnInteraction="False" Click="OnSignIn" />
-
-                <Grid Margin="0,8,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <ProgressRing x:Name="_busy" Width="20" Height="20" VerticalAlignment="Top" />
-                    <TextBlock x:Name="_status" Grid.Column="1" Margin="8,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center"
-                               Foreground="{StaticResource DimTextBrush}" IsTextSelectionEnabled="True" />
-                </Grid>
-
-                <TextBlock Text="还没有账号？请先用安卓端或网页端注册，再回来登录。"
-                           TextWrapping="Wrap" Margin="0,20,0,0" FontSize="12"
-                           Foreground="{StaticResource DimTextBrush}" />
+            <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+                <TextBlock Text="还没有账号？ " FontSize="20" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
+                <HyperlinkButton Content="注册" Click="OnRegister" FontSize="20" Padding="2,0" />
+                <TextBlock Text=" · " FontSize="20" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
+                <HyperlinkButton Content="忘记密码" Click="OnForgot" FontSize="20" Padding="2,0" />
             </StackPanel>
-        </ScrollViewer>
-    </Grid>
+        </StackPanel>
+    </ScrollViewer>
 </Page>
