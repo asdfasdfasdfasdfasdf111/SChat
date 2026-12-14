@@ -40,6 +40,7 @@ namespace SChat.W10M.Views
         uint _chatId;
         Chat _chat;
         DispatcherTimer _refresh;
+        long _sig = -1;          // 上一次渲染的签名（最后一条 id + 条数）：没变就不重建，避免抖动
 
         static readonly Brush MineBubble = new SolidColorBrush(Color.FromArgb(255, 0x1B, 0xA1, 0xE2));
         static readonly Brush TheirBubble = new SolidColorBrush(Color.FromArgb(255, 0x1F, 0x1F, 0x1F));
@@ -120,6 +121,10 @@ namespace SChat.W10M.Views
             var ctx = App.Context;
             List<Msg> list = ctx.GetChatMsgObjects(_chatId);
 
+            long sig = list.Count * 1000003L + (list.Count > 0 ? list[list.Count - 1].Id : 0);
+            if (sig == _sig) { if (scrollToEnd) ScrollToEnd(); return; }
+            _sig = sig;
+
             Rows.Clear();
             var seen = new List<uint>();
             foreach (Msg m in list)
@@ -155,10 +160,19 @@ namespace SChat.W10M.Views
             {
                 try { ctx.MarkseenMsgs(seen); } catch (Exception) { }
             }
-            if (scrollToEnd && Rows.Count > 0)
+            // 打开 / 发送 / 新消息都贴最底下（原来只对 scrollToEnd 才滚，轮询一来又被顶回最上面）
+            ScrollToEnd();
+        }
+
+        void ScrollToEnd()
+        {
+            if (Rows.Count == 0) return;
+            BubbleRow last = Rows[Rows.Count - 1];
+            var ignore = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, delegate
             {
-                try { _messages.ScrollIntoView(Rows[Rows.Count - 1]); } catch (Exception) { }
-            }
+                try { _messages.ScrollIntoView(last, ScrollIntoViewAlignment.Default); } catch (Exception) { }
+                try { _messages.UpdateLayout(); _messages.ScrollIntoView(Rows[Rows.Count - 1]); } catch (Exception) { }
+            });
         }
 
         void OnBack(object sender, RoutedEventArgs e)

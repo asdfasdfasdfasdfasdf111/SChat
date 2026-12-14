@@ -25,15 +25,6 @@ namespace SChat.W10M.Views
         public string Subtitle = "";
     }
 
-    public sealed class PeopleRow
-    {
-        public uint Id;
-        public string Name = "";
-        public string Subtitle = "";
-        public string Initial = "?";
-        public Brush AvatarBrush;
-    }
-
     public sealed class FeedRow
     {
         public string Author = "";
@@ -45,7 +36,6 @@ namespace SChat.W10M.Views
     {
         public ObservableCollection<ChatRow> Chats { get; } = new ObservableCollection<ChatRow>();
         public ObservableCollection<HotRow> Hot { get; } = new ObservableCollection<HotRow>();
-        public ObservableCollection<PeopleRow> People { get; } = new ObservableCollection<PeopleRow>();
         public ObservableCollection<FeedRow> Feed { get; } = new ObservableCollection<FeedRow>();
 
         DispatcherTimer _refresh;
@@ -93,6 +83,7 @@ namespace SChat.W10M.Views
                 case DcEventId.ChatlistItemChanged:
                 case DcEventId.ContactsChanged:
                     ReloadChats();
+                    if (_peopleLoaded) LoadPeople();
                     break;
                 case DcEventId.Error:
                 case DcEventId.Warning:
@@ -212,35 +203,108 @@ namespace SChat.W10M.Views
             _hotStatus.Text = Hot.Count == 0 ? "还没有热门帖子" : "";
         }
 
+        // 联系人页（9.9.7 的样子）：一条「好友申请 / 加好友」入口 + 「好友 · N」+ 三列大头像（86）。
+        // 数据走新后端（DcContext.GetContacts / GetContact），点击是最简单的：拿会话 → 进聊天页。
         void LoadPeople()
         {
             _peopleLoaded = true;
-            People.Clear();
             var ctx = App.Context;
-            foreach (uint id in ctx.GetContacts(null))
+            var ids = ctx.GetContacts(null);
+            _peopleCount.Text = "好友 · " + ids.Count;
+            _peopleGrid.Children.Clear();
+
+            Grid row = null;
+            for (int i = 0; i < ids.Count; i++)
             {
-                var c = ctx.GetContact(id);
-                if (c == null) continue;
-                string name = c.DisplayName;
-                People.Add(new PeopleRow
+                if (i % 3 == 0)
                 {
-                    Id = id,
-                    Name = name,
-                    Subtitle = c.Addr,
-                    Initial = Avatars.InitialOf(name),
-                    AvatarBrush = Avatars.BrushFor(name)
+                    row = new Grid { Margin = new Thickness(24, 0, 24, 0) };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    _peopleGrid.Children.Add(row);
+                }
+                var c = ctx.GetContact(ids[i]);
+                if (c == null) continue;
+                string name = c.DisplayName ?? "";
+                var cell = new Button
+                {
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                };
+                var box = new StackPanel { Margin = new Thickness(6, 8, 6, 8) };
+                box.Children.Add(AvatarBlock(name, 86));
+                box.Children.Add(new TextBlock
+                {
+                    Text = name,
+                    FontSize = 17,
+                    Foreground = (Brush)Application.Current.Resources["TextBrush"],
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxHeight = 24,
+                    Margin = new Thickness(0, 4, 0, 0)
                 });
+                cell.Content = box;
+                uint peer = ids[i];
+                cell.Click += (s, e) => OpenChatWith(peer);
+                Grid.SetColumn(cell, i % 3);
+                if (row != null) row.Children.Add(cell);
+                if (row != null && i % 3 == 2) row = null;
             }
-            _peopleStatus.Text = People.Count == 0 ? "还没有好友" : "";
+            _peopleStatus.Text = ids.Count == 0 ? "还没有好友" : "";
         }
 
-        void OnFriendClick(object sender, ItemClickEventArgs e)
+        static Border AvatarBlock(string name, double size)
         {
-            var row = e.ClickedItem as PeopleRow;
-            if (row == null) return;
-            uint chatId = App.Context.CreateChatByContactId(row.Id);
+            string initial = Avatars.InitialOf(name);
+            var b = new Border
+            {
+                Width = size,
+                Height = size,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Background = new SolidColorBrush(AvatarColor(initial))
+            };
+            b.Child = new TextBlock
+            {
+                Text = initial,
+                FontSize = size * 0.36,
+                Foreground = new SolidColorBrush(Colors.White),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            return b;
+        }
+
+        // 旧 SChat 的 12 色头像盘 + Java String.hashCode（和 9.9.7 一致）
+        static readonly Color[] AvatarPalette =
+        {
+            Color.FromArgb(255, 0, 171, 169), Color.FromArgb(255, 96, 169, 23),
+            Color.FromArgb(255, 170, 0, 255), Color.FromArgb(255, 250, 104, 0),
+            Color.FromArgb(255, 0, 138, 0), Color.FromArgb(255, 216, 0, 115),
+            Color.FromArgb(255, 0, 80, 239), Color.FromArgb(255, 106, 0, 255),
+            Color.FromArgb(255, 229, 20, 0), Color.FromArgb(255, 240, 163, 10),
+            Color.FromArgb(255, 244, 114, 208), Color.FromArgb(255, 100, 118, 135)
+        };
+
+        static Color AvatarColor(string initial)
+        {
+            int h = 0;
+            foreach (char ch in initial ?? "?") h = h * 31 + ch;
+            return AvatarPalette[(h & 0x7FFFFFFF) % AvatarPalette.Length];
+        }
+
+        void OnPeopleRequests(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
+
+        // 最简单的点击：有会话就用，没有就 start 建一个，然后进聊天页。
+        void OpenChatWith(uint userId)
+        {
+            uint chatId = App.Context.GetChatIdByContactId(userId);
+            if (chatId == 0) chatId = App.Context.CreateChatByContactId(userId);
             if (chatId != 0) Frame.Navigate(typeof(ChatPage), chatId);
-            else _peopleStatus.Text = "打开会话失败";
+            else _peopleStatus.Text = "打不开这个会话";
         }
 
         async void LoadFeedAsync()
