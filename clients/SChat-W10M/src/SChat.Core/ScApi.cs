@@ -454,7 +454,14 @@ namespace SChat.Core
         {
             string resp = await PostRaw("start", new Dictionary<string, object> { { "user_id", userId } }).ConfigureAwait(false);
             if (string.IsNullOrEmpty(resp)) return 0;
-            try { return Json.Int(Json.ParseObject(resp), "conv_id"); } catch { return 0; }
+            try
+            {
+                var d = Json.ParseObject(resp);
+                int id = Json.Int(d, "conv_id");
+                if (id == 0) id = Json.Int(d, "id");
+                return id;
+            }
+            catch { return 0; }
         }
 
         public static async Task<int> GroupCreateAsync(string title, string membersCsv)
@@ -465,7 +472,14 @@ namespace SChat.Core
                 { "members", membersCsv ?? "" }
             }).ConfigureAwait(false);
             if (string.IsNullOrEmpty(resp)) return 0;
-            try { return Json.Int(Json.ParseObject(resp), "conv_id"); } catch { return 0; }
+            try
+            {
+                var d = Json.ParseObject(resp);
+                int id = Json.Int(d, "conv_id");
+                if (id == 0) id = Json.Int(d, "id");
+                return id;
+            }
+            catch { return 0; }
         }
 
         static string FirstStr(Dictionary<string, object> d, params string[] keys)

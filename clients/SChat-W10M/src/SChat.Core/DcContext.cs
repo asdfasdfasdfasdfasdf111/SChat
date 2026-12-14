@@ -889,8 +889,8 @@ namespace SChat.Core
             lock (_lock) c.Name = name ?? "";
             RunAsync(ScApi.PostActionAsync("remark", new Dictionary<string, object>
             {
-                { "target_id", (int)id },
-                { "name", name ?? "" }
+                { "target", (int)id },
+                { "text", name ?? "" }
             }));
             Emit(DcEventId.ContactsChanged, (long)id, 0, null);
         }

@@ -223,17 +223,19 @@
     </Grid>
 
     <Page.BottomAppBar>
-        <CommandBar>
-            <AppBarButton x:Uid="MainNewChat" Icon="Add" Click="OnNewChat" />
-            <AppBarButton x:Uid="MainQr" Click="OnQr">
-                <AppBarButton.Icon>
-                    <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xED14;" />
-                </AppBarButton.Icon>
+        <CommandBar ClosedDisplayMode="Minimal">
+            <AppBarButton Label="新消息" Click="OnNewChat">
+                <AppBarButton.Icon><SymbolIcon Symbol="Message" /></AppBarButton.Icon>
             </AppBarButton>
-            <CommandBar.SecondaryCommands>
-                <AppBarButton x:Uid="MainSettings" Click="OnSettings" />
-                <AppBarButton x:Uid="MainRefresh" Icon="Refresh" Click="OnRefresh" />
-            </CommandBar.SecondaryCommands>
+            <AppBarButton Label="搜索" Click="OnSearch">
+                <AppBarButton.Icon><SymbolIcon Symbol="Find" /></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton Label="设置" Click="OnSettings">
+                <AppBarButton.Icon><SymbolIcon Symbol="Setting" /></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton Label="我" Click="OnMe">
+                <AppBarButton.Icon><SymbolIcon Symbol="Contact" /></AppBarButton.Icon>
+            </AppBarButton>
         </CommandBar>
     </Page.BottomAppBar>
 </Page>

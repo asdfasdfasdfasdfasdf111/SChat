@@ -314,6 +314,8 @@ namespace SChat.W10M.Views
         void OnNewChat(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
         void OnQr(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(QrPage)); }
         void OnSettings(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(SettingsPage)); }
+        void OnSearch(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
+        void OnMe(object sender, RoutedEventArgs e) { try { _pivot.SelectedIndex = 4; } catch (Exception) { } }
 
         void OnRefresh(object sender, RoutedEventArgs e)
         {
