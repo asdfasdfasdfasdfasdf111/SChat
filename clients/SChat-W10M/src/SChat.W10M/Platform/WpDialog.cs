@@ -1,10 +1,6 @@
-// SChat W10M — WP 原生样式的确认框（从旧 SChatUwp 的 UwpCompat.ShowDialog 原样搬来）。
-//
-// 为什么不用 ContentDialog：桌面 UWP 的灰底大圆角对话框在手机上不是 WP 风格（9.8.5 那条
-// 记录就是为这个改的）。这里保持旧客户端的样子：
-//   全屏遮罩(160 黑) + 中央面板 + 标题居中 SemiBold(25) + 正文 17 + 两个 62 高的横排按钮
-//   （左边「取消」是透明底、Accent 字；右边「确定」是 Accent 底、白字）。
-// 点遮罩不关闭（WP 行为：必须显式选择）。
+// SChat W10M — WP 风格的对话框（更新弹窗 / 确认框都走它）。
+// 样子照 Windows Phone 的 MessageDialog：全屏暗幕 + 一块面板，
+// 标题左对齐加粗、正文小一号，按钮是底部右侧的文字按钮（Accent 色，不是大色块）。
 using System;
 using System.Threading.Tasks;
 using Windows.UI;
@@ -31,27 +27,26 @@ namespace SChat.W10M.Platform
                 var bg = (Brush)Application.Current.Resources["BgBrush"];
 
                 var popup = new Popup();
-                var shade = new Grid { Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)) };
+                var shade = new Grid { Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)) };
 
                 var panel = new Grid
                 {
-                    Background = bg,
+                    Background = new SolidColorBrush(Color.FromArgb(255, 0x1C, 0x1C, 0x1E)),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(24, 0, 24, 0)
                 };
-                panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) });
-                panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) });
-                panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) });
+                panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
                 var t = new TextBlock
                 {
                     Text = title ?? "",
-                    FontSize = 25,
+                    FontSize = 24,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = text,
-                    HorizontalAlignment = HorizontalAlignment.Center,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(24, 28, 24, 0)
+                    Margin = new Thickness(20, 20, 20, 0)
                 };
                 Grid.SetRow(t, 0);
                 panel.Children.Add(t);
@@ -59,48 +54,41 @@ namespace SChat.W10M.Platform
                 var m = new TextBlock
                 {
                     Text = msg ?? "",
-                    FontSize = 17,
+                    FontSize = 15,
                     Foreground = text,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(24, 12, 24, 0)
+                    Margin = new Thickness(20, 8, 20, 4)
                 };
-                Grid.SetRow(m, 1);
-                panel.Children.Add(m);
-
-                var btns = new Grid { Margin = new Thickness(0, 24, 0, 0) };
-                btns.ColumnDefinitions.Add(new ColumnDefinition());
-                if (onCancel != null) btns.ColumnDefinitions.Add(new ColumnDefinition());
-
-                var ok = new Button
+                var ms = new ScrollViewer
                 {
-                    Content = "确定",
-                    Height = 62,
-                    FontSize = 19,
-                    Background = accent,
-                    Foreground = text,
-                    BorderThickness = new Thickness(0)
+                    Content = m,
+                    MaxHeight = 420,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Margin = new Thickness(0, 0, 0, 8)
                 };
-                Grid.SetColumn(ok, onCancel != null ? 1 : 0);
-                ok.Click += delegate
+                Grid.SetRow(ms, 1);
+                panel.Children.Add(ms);
+
+                // 底部：右对齐的文字按钮（WP 的 MessageDialog 就长这样）
+                var btns = new StackPanel
                 {
-                    popup.IsOpen = false;
-                    _busy = false;
-                    if (onOk != null) onOk();
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(0, 0, 8, 8)
                 };
-                btns.Children.Add(ok);
 
                 if (onCancel != null)
                 {
                     var cc = new Button
                     {
                         Content = "取消",
-                        Height = 62,
-                        FontSize = 19,
-                        Background = new SolidColorBrush(Colors.Transparent),
+                        MinWidth = 76,
+                        Height = 40,
+                        FontSize = 16,
                         Foreground = accent,
+                        Background = new SolidColorBrush(Colors.Transparent),
                         BorderThickness = new Thickness(0)
                     };
-                    Grid.SetColumn(cc, 0);
                     cc.Click += delegate
                     {
                         popup.IsOpen = false;
@@ -109,6 +97,24 @@ namespace SChat.W10M.Platform
                     };
                     btns.Children.Add(cc);
                 }
+
+                var ok = new Button
+                {
+                    Content = "确定",
+                    MinWidth = 76,
+                    Height = 40,
+                    FontSize = 16,
+                    Foreground = accent,
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0)
+                };
+                ok.Click += delegate
+                {
+                    popup.IsOpen = false;
+                    _busy = false;
+                    if (onOk != null) onOk();
+                };
+                btns.Children.Add(ok);
 
                 Grid.SetRow(btns, 2);
                 panel.Children.Add(btns);

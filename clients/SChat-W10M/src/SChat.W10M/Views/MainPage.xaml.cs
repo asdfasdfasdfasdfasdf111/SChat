@@ -112,7 +112,6 @@ namespace SChat.W10M.Views
         static string ShortTime(DateTime t)
         {
             if (t == DateTime.MinValue) return "";
-            t = t.ToLocalTime();
             DateTime now = DateTime.Now;
             if (t.Date == now.Date) return t.ToString("HH:mm");
             if (t.Year == now.Year) return t.ToString("MM-dd");

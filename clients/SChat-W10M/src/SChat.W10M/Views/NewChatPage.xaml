@@ -9,7 +9,7 @@
     Background="{StaticResource BgBrush}">
 
     <!-- 新消息：按用户名找人，点一下开聊。 -->
-    <Grid Margin="12,32,12,12">
+    <Grid Margin="12,0,12,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />

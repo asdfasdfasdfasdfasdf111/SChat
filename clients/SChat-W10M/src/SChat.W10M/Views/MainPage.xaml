@@ -9,7 +9,7 @@
     Background="{StaticResource BgBrush}">
 
     <!-- WP 风格：Pivot 大标题 + 列表；底部是应用栏（新消息 / 搜索 / 设置 / 我）。 -->
-    <Grid Margin="0,32,0,0">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />

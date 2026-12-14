@@ -8,38 +8,37 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Background="{StaticResource BgBrush}">
 
-    <!-- SChat 的聊天页样式：返回 + 标题，气泡（自己 #1BA1E2 / 对方 #1F1F1F），底部输入栏。
-         数据走 SChat.Core 的 DcContext（对外的形状与旧 SChatUwp 一致）。 -->
-    <Grid Margin="0,32,0,0">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Grid Height="56">
+        <!-- 顶栏：返回 + 名字 -->
+        <Grid Height="48">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button x:Name="_back" Click="OnBack" Width="52" MinWidth="0" Height="52"
+            <Button x:Name="_back" Click="OnBack" Width="48" MinWidth="0" Height="48"
                     Background="Transparent" BorderThickness="0" Padding="0"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
-                <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+                <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="20"
                            Foreground="{StaticResource TextBrush}" />
             </Button>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,12,0">
-                <TextBlock x:Name="_title" FontSize="23" Foreground="{StaticResource TextBrush}"
-                           TextTrimming="CharacterEllipsis" MaxHeight="32" />
-                <TextBlock x:Name="_subtitle" FontSize="13" Foreground="{StaticResource DimBrush}"
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0">
+                <TextBlock x:Name="_title" FontSize="20" Foreground="{StaticResource TextBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="_subtitle" FontSize="12" Foreground="{StaticResource DimBrush}"
                            TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </Grid>
 
         <ListView Grid.Row="1" x:Name="_messages"
                   ItemsSource="{x:Bind Rows, Mode=OneWay}"
-                  SelectionMode="None"
-                  IsItemClickEnabled="False">
+                  SelectionMode="None" IsItemClickEnabled="False">
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -49,19 +48,28 @@
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="views:BubbleRow">
-                    <Grid Margin="12,3,12,3">
-                        <StackPanel HorizontalAlignment="{x:Bind Align}">
-                            <TextBlock Text="{x:Bind SenderName}" FontSize="13"
-                                       Foreground="{StaticResource DimBrush}"
+                    <Grid Margin="12,2,12,2">
+                        <!-- 时间分隔（居中） -->
+                        <TextBlock Text="{x:Bind Body}" FontSize="13" Foreground="{StaticResource DimBrush}"
+                                   HorizontalAlignment="Center" Margin="0,10,0,6"
+                                   Visibility="{x:Bind IsSeparator, Converter={StaticResource BoolToVisibility}}" />
+
+                        <!-- 气泡 -->
+                        <StackPanel HorizontalAlignment="{x:Bind Align}"
+                                    Visibility="{x:Bind HasBubble, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{x:Bind SenderName}" FontSize="13" Foreground="{StaticResource DimBrush}"
                                        Visibility="{x:Bind ShowSender, Converter={StaticResource BoolToVisibility}}" />
-                            <Border Background="{x:Bind BubbleBrush}" CornerRadius="6"
-                                    MaxWidth="320" Padding="10,6" HorizontalAlignment="{x:Bind Align}">
+                            <Border Background="{x:Bind BubbleBrush}" CornerRadius="11" Padding="14,9,14,9" MaxWidth="300">
                                 <StackPanel>
                                     <TextBlock Text="{x:Bind Quote}" FontSize="14" Foreground="{StaticResource DimBrush}"
                                                TextWrapping="Wrap" Margin="0,0,0,4"
                                                Visibility="{x:Bind HasQuote, Converter={StaticResource BoolToVisibility}}" />
+                                    <Image Source="{x:Bind Picture}" Stretch="Uniform" MaxWidth="260" MaxHeight="260"
+                                           HorizontalAlignment="Left"
+                                           Visibility="{x:Bind HasPicture, Converter={StaticResource BoolToVisibility}}" />
                                     <TextBlock Text="{x:Bind Body}" FontSize="19" Foreground="{x:Bind TextBrush}"
-                                               TextWrapping="Wrap" />
+                                               TextWrapping="Wrap"
+                                               Visibility="{x:Bind HasBody, Converter={StaticResource BoolToVisibility}}" />
                                     <TextBlock Text="{x:Bind TimeText}" FontSize="12" Foreground="{x:Bind TimeBrush}"
                                                HorizontalAlignment="Right" Margin="0,2,0,0" />
                                 </StackPanel>
@@ -72,21 +80,25 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <TextBlock Grid.Row="1" x:Name="_status" FontSize="17" Foreground="{StaticResource DimBrush}"
-                   Margin="24,16,24,0" VerticalAlignment="Top" />
+        <TextBlock Grid.Row="2" x:Name="_status" Margin="12,2" FontSize="13"
+                   Foreground="{StaticResource DimBrush}" TextTrimming="CharacterEllipsis" />
 
-        <Grid Grid.Row="2" Margin="12,8,12,8">
+        <Grid Grid.Row="3" Margin="8,4,8,8">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBox x:Name="_input" PlaceholderText="输入消息" FontSize="20"
-                     KeyDown="OnInputKeyDown" />
-            <Button Grid.Column="1" x:Name="_sendBtn" Click="OnSend"
-                    Width="60" MinWidth="0" Height="52" Margin="8,0,0,0"
+            <Button x:Name="_attach" Content="&#xE723;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                    Width="44" MinWidth="0" Height="44" Background="Transparent" BorderThickness="0"
+                    VerticalAlignment="Bottom" AllowFocusOnInteraction="False" Click="OnAttach" />
+            <TextBox Grid.Column="1" x:Name="_input" PlaceholderText="输入消息" FontSize="18"
+                     TextWrapping="Wrap" MaxHeight="120" KeyDown="OnInputKeyDown" />
+            <Button Grid.Column="2" x:Name="_sendBtn" Click="OnSend"
+                    Width="56" MinWidth="0" Height="44" Margin="6,0,0,0"
                     Background="{StaticResource AccentBrush}" BorderThickness="0"
-                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
-                <TextBlock Text="&#xE724;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="White" />
+                    VerticalAlignment="Bottom" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <TextBlock Text="&#xE724;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="White" />
             </Button>
         </Grid>
     </Grid>

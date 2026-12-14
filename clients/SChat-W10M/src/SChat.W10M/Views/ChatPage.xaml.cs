@@ -1,6 +1,8 @@
-// SChat W10M — 聊天页（SChat 样式：气泡 + 输入栏）。
-// 数据走 SChat.Core 的 DcContext（GetChatMsgObjects / SendMsg / MarkseenMsgs），
-// 界面结构只有 3 行：标题栏、消息 ListView、输入栏 —— 没有旧端那几层容器判断。
+// SChat W10M — 聊天页。
+//  · 增量渲染：前缀没变就只往后追加（不整页重建，不闪不跳）
+//  · 乐观发送：点发送立刻上屏一条 pending，服务器回执后换成真消息
+//  · 时间分隔：相邻消息隔得久就插一条居中的时间
+//  · 附件：🖇 选文件 → 上传 → send；图片按 Uniform 等比显示
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -8,19 +10,22 @@ using System.Threading.Tasks;
 using SChat.Core;
 using SChat.Core.Model;
 using SChat.W10M.Platform;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 
 namespace SChat.W10M.Views
 {
     public sealed class BubbleRow
     {
-        public uint MsgId;
         public string Body = "";
         public string TimeText = "";
         public string Quote = "";
@@ -31,6 +36,11 @@ namespace SChat.W10M.Views
         public Brush BubbleBrush;
         public Brush TextBrush;
         public Brush TimeBrush;
+        public bool HasBubble = true;
+        public bool IsSeparator;
+        public bool HasBody = true;
+        public ImageSource Picture;
+        public bool HasPicture { get { return Picture != null; } }
     }
 
     public sealed partial class ChatPage : Page
@@ -40,7 +50,8 @@ namespace SChat.W10M.Views
         uint _chatId;
         Chat _chat;
         DispatcherTimer _refresh;
-        long _sig = -1;          // 上一次渲染的签名（最后一条 id + 条数）：没变就不重建，避免抖动
+        readonly List<uint> _shown = new List<uint>();   // 已渲染的服务器消息 id（按顺序）
+        DateTime _lastTime = DateTime.MinValue;
 
         static readonly Brush MineBubble = new SolidColorBrush(Color.FromArgb(255, 0x1B, 0xA1, 0xE2));
         static readonly Brush TheirBubble = new SolidColorBrush(Color.FromArgb(255, 0x1F, 0x1F, 0x1F));
@@ -48,10 +59,7 @@ namespace SChat.W10M.Views
         static readonly Brush MineTime = new SolidColorBrush(Color.FromArgb(204, 255, 255, 255));
         static readonly Brush TheirTime = new SolidColorBrush(Color.FromArgb(255, 0x86, 0x86, 0x8B));
 
-        public ChatPage()
-        {
-            InitializeComponent();
-        }
+        public ChatPage() { InitializeComponent(); }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -63,9 +71,9 @@ namespace SChat.W10M.Views
             _title.Text = _chat.Name;
             _subtitle.Text = _chat.IsGroup ? "群聊" : "单聊";
             Session.Event += OnEvent;
-            Reload(true);
-            _refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-            _refresh.Tick += (s, a) => Reload(false);
+            Sync();
+            _refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+            _refresh.Tick += (s, a) => Sync();
             _refresh.Start();
         }
 
@@ -89,96 +97,132 @@ namespace SChat.W10M.Views
                 case DcEventId.MsgRead:
                 case DcEventId.MsgDeleted:
                 case DcEventId.ChatModified:
-                case DcEventId.ContactsChanged:
-                    Reload(false);
+                    Sync();
                     break;
                 case DcEventId.ChatDeleted:
                     if (Frame.CanGoBack) Frame.GoBack();
                     break;
                 case DcEventId.Error:
                 case DcEventId.Warning:
-                    _status.Text = ev.Text;
+                    _status.Text = ev.Text ?? "";
                     break;
             }
         }
 
-        static string BodyOf(Msg m)
-        {
-            string t = m.Text ?? "";
-            switch (m.ViewType)
-            {
-                case ViewType.Image: return t != "" ? t : "[图片]";
-                case ViewType.Voice:
-                case ViewType.Audio: return t != "" ? t : "🎤 语音";
-                case ViewType.File: return t != "" ? t : ("📎 " + ((m.FileName ?? "") != "" ? m.FileName : "文件"));
-                case ViewType.Video: return t != "" ? t : "[视频]";
-                default: return t;
-            }
-        }
-
-        void Reload(bool scrollToEnd)
+        // ── 增量渲染 ────────────────────────────────────────
+        void Sync()
         {
             var ctx = App.Context;
-            List<Msg> list = ctx.GetChatMsgObjects(_chatId);
+            List<Msg> all = ctx.GetChatMsgObjects(_chatId);
+            var msgs = new List<Msg>();
+            foreach (Msg m in all) if (!m.IsInfo) msgs.Add(m);
 
-            long sig = list.Count * 1000003L + (list.Count > 0 ? list[list.Count - 1].Id : 0);
-            if (sig == _sig) { if (scrollToEnd) ScrollToEnd(); return; }
-            _sig = sig;
+            bool appendOnly = msgs.Count >= _shown.Count;
+            if (appendOnly)
+                for (int i = 0; i < _shown.Count; i++)
+                    if (msgs[i].Id != _shown[i]) { appendOnly = false; break; }
 
-            Rows.Clear();
+            if (!appendOnly)
+            {
+                Rows.Clear();
+                _shown.Clear();
+                _lastTime = DateTime.MinValue;
+            }
+            int from = _shown.Count;
             var seen = new List<uint>();
-            foreach (Msg m in list)
+            for (int i = from; i < msgs.Count; i++)
             {
-                if (m.IsInfo) continue;
-                bool mine = m.IsOutgoing;
-                var row = new BubbleRow
-                {
-                    MsgId = m.Id,
-                    Body = BodyOf(m),
-                    TimeText = m.Timestamp == DateTime.MinValue ? "" : m.Timestamp.ToLocalTime().ToString("HH:mm"),
-                    SenderName = "",
-                    ShowSender = false,
-                    Align = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-                    BubbleBrush = mine ? MineBubble : TheirBubble,
-                    TextBrush = WhiteText,
-                    TimeBrush = mine ? MineTime : TheirTime
-                };
-                if (!string.IsNullOrEmpty(m.QuoteText))
-                    row.Quote = "↩ " + m.QuoteText;
-                if (!mine && _chat != null && _chat.IsGroup)
-                {
-                    var c = ctx.GetContact(m.FromId);
-                    row.SenderName = c != null ? c.DisplayName : "";
-                    row.ShowSender = row.SenderName != "";
-                }
-                Rows.Add(row);
-                if (m.IsUnread) seen.Add(m.Id);
+                AppendRow(msgs[i]);
+                if (msgs[i].IsUnread) seen.Add(msgs[i].Id);
             }
-            _status.Text = Rows.Count == 0 ? "还没有消息" : "";
+            if (seen.Count > 0) { try { ctx.MarkseenMsgs(seen); } catch (Exception) { } }
+            if (Rows.Count > 0) ScrollToEnd();
+        }
 
-            if (seen.Count > 0)
+        void AppendRow(Msg m)
+        {
+            bool mine = m.IsOutgoing;
+            DateTime t = m.Timestamp;
+
+            if (_lastTime == DateTime.MinValue || t == DateTime.MinValue ||
+                Math.Abs((t - _lastTime).TotalMinutes) >= 5)
             {
-                try { ctx.MarkseenMsgs(seen); } catch (Exception) { }
+                Rows.Add(new BubbleRow
+                {
+                    HasBubble = false, IsSeparator = true,
+                    Body = SepText(t), Align = HorizontalAlignment.Center
+                });
             }
-            // 打开 / 发送 / 新消息都贴最底下（原来只对 scrollToEnd 才滚，轮询一来又被顶回最上面）
-            ScrollToEnd();
+            if (t != DateTime.MinValue) _lastTime = t;
+
+            string body;
+            bool hasBody = true;
+            ImageSource pic = null;
+            if (m.ViewType == ViewType.Image && !string.IsNullOrEmpty(m.File))
+            {
+                try { pic = new BitmapImage(new Uri(ScApi.BlobUrl(m.File))); } catch (Exception) { }
+                body = m.Text ?? "";
+                hasBody = body != "";
+            }
+            else if (m.ViewType == ViewType.File && !string.IsNullOrEmpty(m.File))
+            {
+                body = "📎 " + (string.IsNullOrEmpty(m.FileName) ? "文件" : m.FileName);
+            }
+            else if (m.ViewType == ViewType.Voice || m.ViewType == ViewType.Audio)
+            {
+                body = "🎤 语音";
+            }
+            else
+            {
+                body = m.Text ?? "";
+            }
+
+            var row = new BubbleRow
+            {
+                Body = body,
+                HasBody = hasBody,
+                Picture = pic,
+                TimeText = t == DateTime.MinValue ? "" : t.ToString("HH:mm"),
+                Align = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                BubbleBrush = mine ? MineBubble : TheirBubble,
+                TextBrush = WhiteText,
+                TimeBrush = mine ? MineTime : TheirTime
+            };
+            if (!string.IsNullOrEmpty(m.QuoteText)) row.Quote = "↩ " + m.QuoteText;
+            if (!mine && _chat != null && _chat.IsGroup)
+            {
+                var c = App.Context.GetContact(m.FromId);
+                row.SenderName = c != null ? c.DisplayName : "";
+                row.ShowSender = row.SenderName != "";
+            }
+            Rows.Add(row);
+            _shown.Add(m.Id);
+        }
+
+        static string SepText(DateTime t)
+        {
+            if (t == DateTime.MinValue) return "";
+            DateTime now = DateTime.Now;
+            if (t.Date == now.Date) return t.ToString("HH:mm");
+            if (t.Date == now.Date.AddDays(-1)) return "昨天 " + t.ToString("HH:mm");
+            if (t.Year == now.Year) return t.ToString("MM-dd HH:mm");
+            return t.ToString("yyyy-MM-dd HH:mm");
         }
 
         void ScrollToEnd()
         {
-            if (Rows.Count == 0) return;
-            BubbleRow last = Rows[Rows.Count - 1];
+            BubbleRow last = null;
+            for (int i = Rows.Count - 1; i >= 0; i--) if (Rows[i].HasBubble) { last = Rows[i]; break; }
+            if (last == null) last = Rows[Rows.Count - 1];
+            BubbleRow target = last;
             var ignore = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, delegate
             {
-                try { _messages.ScrollIntoView(last, ScrollIntoViewAlignment.Default); } catch (Exception) { }
-                try { _messages.UpdateLayout(); _messages.ScrollIntoView(Rows[Rows.Count - 1]); } catch (Exception) { }
+                try { _messages.ScrollIntoView(target, ScrollIntoViewAlignment.Default); } catch (Exception) { }
             });
         }
 
-        void OnBack(object sender, RoutedEventArgs e)
-        {
-            if (Frame.CanGoBack) Frame.GoBack();
-        }
+        // ── 输入 / 发送 ─────────────────────────────────────
+        void OnBack(object sender, RoutedEventArgs e) { if (Frame.CanGoBack) Frame.GoBack(); }
 
         void OnInputKeyDown(object sender, KeyRoutedEventArgs e)
         {
@@ -191,26 +235,88 @@ namespace SChat.W10M.Views
             if (text.Length == 0) return;
             _input.Text = "";
             _sendBtn.IsEnabled = false;
+
+            // 乐观上屏：先放一条 pending，不等服务器
+            var pend = new BubbleRow
+            {
+                Body = text,
+                TimeText = DateTime.Now.ToString("HH:mm"),
+                Align = HorizontalAlignment.Right,
+                BubbleBrush = MineBubble,
+                TextBrush = WhiteText,
+                TimeBrush = MineTime
+            };
+            if (Rows.Count == 0 || _lastTime == DateTime.MinValue || Math.Abs((DateTime.Now - _lastTime).TotalMinutes) >= 5)
+                Rows.Add(new BubbleRow { HasBubble = false, IsSeparator = true, Body = DateTime.Now.ToString("HH:mm"), Align = HorizontalAlignment.Center });
+            Rows.Add(pend);
+            ScrollToEnd();
+
             try
             {
                 uint id = await Task.Run(() => App.Context.SendMsg(_chatId, new Msg { Text = text }));
                 if (id == 0)
                 {
+                    Rows.Remove(pend);
                     _status.Text = "发送失败" + (string.IsNullOrEmpty(Session.LastError) ? "" : "：" + Session.LastError);
                     if (_input.Text == "") _input.Text = text;
                     return;
                 }
-                _status.Text = "";
-                Reload(true);
             }
             catch (Exception ex)
             {
+                Rows.Remove(pend);
                 _status.Text = "发送失败：" + ex.Message;
+                return;
             }
-            finally
+            finally { _sendBtn.IsEnabled = true; }
+
+            Sync();                 // 服务器回执那条接进来
+            Rows.Remove(pend);
+            _status.Text = "";
+        }
+
+        // ── 附件 ───────────────────────────────────────────
+        async void OnAttach(object sender, RoutedEventArgs e)
+        {
+            StorageFile f;
+            try
             {
-                _sendBtn.IsEnabled = true;
+                var picker = new FileOpenPicker();
+                picker.FileTypeFilter.Add("*");
+                f = await picker.PickSingleFileAsync();
             }
+            catch (Exception) { return; }
+            if (f == null) return;
+
+            byte[] data;
+            try
+            {
+                IBuffer buf = await FileIO.ReadBufferAsync(f);
+                data = new byte[buf.Length];
+                DataReader.FromBuffer(buf).ReadBytes(data);
+            }
+            catch (Exception ex) { _status.Text = "读取失败：" + ex.Message; return; }
+
+            _status.Text = "上传中…";
+            ScUploadResult up = await ScApi.UploadAttachmentAsync(data, f.Name);
+            if (!up.Ok)
+            {
+                _status.Text = "上传失败" + (string.IsNullOrEmpty(up.Error) ? "" : "：" + up.Error);
+                return;
+            }
+            bool image = IsImage(f.Name);
+            _status.Text = "发送中…";
+            string name = f.Name;
+            uint id = await Task.Run(() => App.Context.SendMedia(_chatId, image ? "image" : "file", up.Path, name, up.Size));
+            _status.Text = id == 0 ? "发送失败" : "";
+            if (id != 0) Sync();
+        }
+
+        static bool IsImage(string name)
+        {
+            string e = (name ?? "").ToLowerInvariant();
+            return e.EndsWith(".png") || e.EndsWith(".jpg") || e.EndsWith(".jpeg") ||
+                   e.EndsWith(".gif") || e.EndsWith(".bmp") || e.EndsWith(".webp");
         }
     }
 }

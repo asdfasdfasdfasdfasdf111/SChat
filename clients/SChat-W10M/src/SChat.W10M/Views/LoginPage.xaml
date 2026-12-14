@@ -9,7 +9,7 @@
 
     <!-- 登录页是 SChat 自己的样子（旧 SChatUwp 的登录页）：大标题「登录」+ 描边输入 + 大按钮。 -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="12,62,12,24">
+        <StackPanel Margin="12,24,12,24">
             <TextBlock Text="SChat" FontSize="17" Foreground="{StaticResource TextBrush}" />
             <TextBlock x:Name="_status" FontSize="17" Foreground="{StaticResource DangerBrush}"
                        Margin="0,8,0,0" TextWrapping="Wrap" />

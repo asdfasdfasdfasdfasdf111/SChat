@@ -96,6 +96,14 @@ namespace SChat.Core
         public bool Liked;
     }
 
+    public sealed class ScUploadResult
+    {
+        public bool Ok;
+        public string Path = "";
+        public long Size;
+        public string Error = "";
+    }
+
     public sealed class ScVersionInfo
     {
         public int Code;
@@ -564,6 +572,84 @@ namespace SChat.Core
         public static Task<bool> PostSendAsync(string text)
         {
             return PostActionAsync("post", new Dictionary<string, object> { { "text", text ?? "" } });
+        }
+
+        /// <summary>图片/文件的绝对地址（/dl/blob/N → 带 sharecode 的 URL）。</summary>
+        public static string BlobUrl(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            string u = path;
+            if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!u.StartsWith("/")) u = "/" + u;
+                u = BaseUrl + u;
+            }
+            if (u.IndexOf("sharecode=", StringComparison.OrdinalIgnoreCase) < 0)
+                u = u + (u.IndexOf('?') >= 0 ? "&" : "?") + "sharecode=" + ShareCode;
+            return u;
+        }
+
+        // ── 附件上传：POST multipart 到 /backend/api.php?r=upload-attachment ──
+        public static async Task<ScUploadResult> UploadAttachmentAsync(byte[] data, string fileName)
+        {
+            var res = new ScUploadResult();
+            try
+            {
+                string boundary = "----SChat" + DateTime.UtcNow.Ticks;
+                string name = string.IsNullOrEmpty(fileName) ? "file" : fileName.Replace("\"", "").Replace("/", "_");
+                string head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name +
+                              "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+                string tail = "\r\n--" + boundary + "--\r\n";
+                byte[] hb = Encoding.UTF8.GetBytes(head);
+                byte[] tb = Encoding.UTF8.GetBytes(tail);
+                byte[] body = new byte[hb.Length + data.Length + tb.Length];
+                Buffer.BlockCopy(hb, 0, body, 0, hb.Length);
+                Buffer.BlockCopy(data, 0, body, hb.Length, data.Length);
+                Buffer.BlockCopy(tb, 0, body, hb.Length + data.Length, tb.Length);
+
+                string url = BaseUrl + "/backend/api.php?r=upload-attachment&sharecode=" + ShareCode +
+                             (string.IsNullOrEmpty(Token) ? "" : "&token=" + Uri.EscapeDataString(Token));
+                var content = new ByteArrayContent(body);
+                content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
+                Note("HTTP upload " + name + " " + data.Length + "B");
+                using (var r = await Http.PostAsync(url, content).ConfigureAwait(false))
+                {
+                    string text = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP upload " + Shorten(text));
+                    var d = Json.ParseObject(text);
+                    string err = Json.Str(d, "error");
+                    if (err != "") { res.Error = err; return res; }
+                    res.Path = Json.Str(d, "path");
+                    if (res.Path == "") res.Path = Json.Str(d, "file_path");
+                    res.Size = Json.Long(d, "size");
+                    if (res.Size == 0) res.Size = data.Length;
+                    res.Ok = res.Path != "";
+                }
+            }
+            catch (Exception ex) { res.Error = ex.Message; }
+            return res;
+        }
+
+        // ── 改资料（auth.php?action=profile）──
+        public static async Task<bool> SetProfileAsync(string bio, string avatar)
+        {
+            try
+            {
+                var body = new Dictionary<string, object> { { "token", Token } };
+                if (bio != null) body["bio"] = bio;
+                if (avatar != null) body["avatar"] = avatar;
+                string json = Json.Stringify(body);
+                string url = BaseUrl + "/backend/auth.php?action=profile&sharecode=" + ShareCode;
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                using (var r = await Http.PostAsync(url, content).ConfigureAwait(false))
+                {
+                    string text = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP profile " + Shorten(text));
+                    return Json.Str(Json.ParseObject(text), "error") == "";
+                }
+            }
+            catch { return false; }
         }
 
         // ── 版本（更新弹窗）────────────────────────────────────

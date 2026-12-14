@@ -31,6 +31,7 @@ namespace SChat.Core
         readonly Dictionary<uint, Contact> _contacts = new Dictionary<uint, Contact>();
         readonly Dictionary<uint, int> _unread = new Dictionary<uint, int>();
         readonly Dictionary<uint, string> _drafts = new Dictionary<uint, string>();
+        readonly HashSet<uint> _friendIds = new HashSet<uint>();   // boot.friends 里的才是真好友
 
         Contact _self;
         ScUser _me;
@@ -404,6 +405,7 @@ namespace SChat.Core
                 if (b.Me != null) { _me = b.Me; _self = MakeSelf(b.Me); }
                 foreach (ScUser u in b.Friends)
                 {
+                    _friendIds.Add((uint)u.Id);
                     var c = new Contact
                     {
                         Id = (uint)u.Id,
@@ -858,6 +860,7 @@ namespace SChat.Core
                     AuthName = hit.Username ?? addr,
                     Name = name ?? ""
                 };
+                _friendIds.Add((uint)hit.Id);
             }
             return (uint)hit.Id;
         }
@@ -871,6 +874,7 @@ namespace SChat.Core
                 {
                     Contact c = kv.Value;
                     if (c.Id == ContactId.Self) continue;
+                    if (!_friendIds.Contains(c.Id)) continue;      // 只在会话里出现过的路人，不算好友
                     if (!string.IsNullOrEmpty(query) &&
                         c.DisplayName.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     list.Add(c.Id);
@@ -906,7 +910,7 @@ namespace SChat.Core
         public bool DeleteContact(uint id)
         {
             bool ok = Sync<bool>(() => ScApi.PostActionAsync("unfriend", new Dictionary<string, object> { { "user_id", (int)id } }));
-            if (ok) { lock (_lock) _contacts.Remove(id); Emit(DcEventId.ContactsChanged, (long)id, 0, null); }
+            if (ok) { lock (_lock) { _contacts.Remove(id); _friendIds.Remove(id); } Emit(DcEventId.ContactsChanged, (long)id, 0, null); }
             else Error("删除联系人失败");
             return ok;
         }
@@ -996,6 +1000,21 @@ namespace SChat.Core
 
             ScSendResult r = Sync<ScSendResult>(() =>
                 ScApi.SendAsync((int)chatId, kindOut, text, filePath, fileName, fileSize, (int)m.QuoteMsgId));
+            if (r == null || !r.Ok)
+            {
+                Error((r != null && !string.IsNullOrEmpty(r.Error)) ? r.Error : "发送失败");
+                return 0;
+            }
+            try { Sync<bool>(() => PollOnceAsync(CancellationToken.None)); } catch { }
+            Emit(DcEventId.MsgsChanged, (long)chatId, r.MsgId, null);
+            return (uint)r.MsgId;
+        }
+
+        /// <summary>发附件（图片/文件）：filePath 是上传拿到的 /dl/blob/N。</summary>
+        public uint SendMedia(uint chatId, string kind, string filePath, string fileName, long fileSize)
+        {
+            ScSendResult r = Sync<ScSendResult>(() =>
+                ScApi.SendAsync((int)chatId, kind ?? "file", "", filePath, fileName, fileSize, 0));
             if (r == null || !r.Ok)
             {
                 Error((r != null && !string.IsNullOrEmpty(r.Error)) ? r.Error : "发送失败");
