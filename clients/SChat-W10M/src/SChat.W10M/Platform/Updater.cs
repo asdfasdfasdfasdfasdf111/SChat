@@ -82,9 +82,8 @@ namespace SChat.W10M.Platform
             string ver = (info == null) ? "" : ((info.name != "") ? info.name : info.code.ToString());
             string size = (info == null || info.size <= 0) ? "" : ("（约 " + (info.size / 1024 / 1024 + 1) + " MB）");
             string cur = (info == null) ? "" : ("当前 " + info.localVer);
-            string body = (info != null && !string.IsNullOrEmpty(info.notes)) ? info.notes.Trim() + "\n\n" : "";
-            return body +
-                "发现新版本 " + ver + size + "\n" +
+            // 简介（notes）不写进弹窗了：太长会把「确定」顶没，用户点不到更新。
+            return "发现新版本 " + ver + size + "\n" +
                 cur + " → " + ver + "\n\n" +
                 "「确定」应用内更新：下载并安装，装完自动重启\n" +
                 "「取消」用浏览器下载安装包";
