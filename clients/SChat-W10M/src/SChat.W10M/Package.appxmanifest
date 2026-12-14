@@ -6,8 +6,8 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap mp rescap">
 
-  <!-- 包身份沿用旧 SChat.UWP（SChatDev），这样新客户端是「升级」而不是另装一个 App，
-       登录态（ApplicationData）也保留。版本 10.0.0.0 = code 100000，高于线上 90907。 -->
+  <!-- 包身份沿用旧 SChat.UWP（SChatDev）：装到手机上就是「升级」，
+       ApplicationData（schat_token 等）也能接着用。版本 10.0.0.0 = code 100000。 -->
   <Identity Name="SChat.UWP" Publisher="CN=SChatDev"
             Version="10.0.0.0" ProcessorArchitecture="arm" />
 
@@ -23,13 +23,16 @@
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.14393.0"
                         MaxVersionTested="10.0.17763.0" />
-    <!-- W10M 走 Mobile 家族 -->
     <TargetDeviceFamily Name="Windows.Mobile" MinVersion="10.0.14393.0"
                         MaxVersionTested="10.0.15254.0" />
   </Dependencies>
 
   <Resources>
     <Resource Language="zh-CN" />
+    <Resource Language="en-US" />
+    <Resource Language="ru" />
+    <Resource Language="uk" />
+    <Resource Language="he" />
   </Resources>
 
   <Applications>
@@ -39,8 +42,17 @@
                           Square44x44Logo="Assets\SmallLogo.png"
                           Description="SChat 聊天客户端" BackgroundColor="#1A1A1A">
         <uap:DefaultTile Wide310x150Logo="Assets\WideLogo.png" />
-        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#1A1A1A" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- 后台拉取（BackgroundWork.cs 的定时任务）：同一 App 进程内处理 -->
+        <Extension Category="windows.backgroundTasks" EntryPoint="SChat.W10M.App">
+          <BackgroundTasks>
+            <Task Type="systemEvent" />
+            <Task Type="timer" />
+          </BackgroundTasks>
+        </Extension>
+      </Extensions>
     </Application>
   </Applications>
 
@@ -48,7 +60,9 @@
     <Capability Name="internetClient" />
     <Capability Name="privateNetworkClientServer" />
     <uap:Capability Name="picturesLibrary" />
-    <!-- 受限能力：允许应用自己调用 PackageManager 安装/更新包。 -->
+    <DeviceCapability Name="location" />
+    <DeviceCapability Name="webcam" />
+    <DeviceCapability Name="microphone" />
     <rescap:Capability Name="packageManagement" />
   </Capabilities>
 </Package>

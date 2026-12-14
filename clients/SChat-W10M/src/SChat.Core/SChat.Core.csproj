@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      套壳后的「核心库」：替代 DeltaChat.Core（原 IMAP/SMTP/OpenPGP 那一套），
+      保留 DcContext 这个类名和同一组方法，底下换成 SChat 网关的 HTTP 接口。
+      netstandard1.4 是 UWP MinVersion 14393 能吃的上限（和底座一致）。
+    -->
+    <TargetFramework>netstandard1.4</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>SChat.Core</AssemblyName>
+    <RootNamespace>SChat.Core</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);NETSDK1215;CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

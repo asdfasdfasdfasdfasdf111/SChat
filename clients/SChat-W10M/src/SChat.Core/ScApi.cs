@@ -1,0 +1,490 @@
+// SChat.Core — SChat 网关 HTTP 客户端（touch.php?action=… 与 /backend/auth.php）。
+//
+// 这是「壳」里换掉的那一层：原来 DeltaChat.Core 用 IMAP/SMTP，现在换成 SChat 的 HTTP 接口，
+// 对上层（Views / ViewModels）仍然暴露 DcContext 那一套。
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace SChat.Core
+{
+    public sealed class ScUser
+    {
+        public int Id;
+        public string Username = "";
+        public string Avatar = "";
+    }
+
+    public sealed class ScChatInfo
+    {
+        public int Id;
+        public string Kind = "direct";
+        public string Title = "";
+        public int PeerId;
+        public string PeerName = "";
+        public string PeerAvatar = "";
+        public int Unread;
+        public bool Pinned;
+        public bool Muted;
+        public string LastAt = "";
+        public string LastText = "";
+        public readonly List<int> MemberIds = new List<int>();
+        public readonly List<string> MemberNames = new List<string>();
+    }
+
+    public sealed class ScMsgInfo
+    {
+        public int Id;
+        public int ConvId;
+        public int FromId;
+        public string FromName = "";
+        public string Kind = "text";
+        public string Text = "";
+        public string FileName = "";
+        public string FilePath = "";
+        public long FileSize;
+        public string CreatedAt = "";
+        public int QuoteId;
+        public string QuoteText = "";
+        public string QuoteWho = "";
+    }
+
+    public sealed class ScLoginResult
+    {
+        public bool Ok;
+        public string Error = "";
+        public ScUser User;
+    }
+
+    public sealed class ScSendResult
+    {
+        public bool Ok;
+        public int MsgId;
+        public string Error = "";
+    }
+
+    public sealed class ScBootResult
+    {
+        public ScUser Me;
+        public readonly List<ScChatInfo> Chats = new List<ScChatInfo>();
+        public readonly List<ScMsgInfo> Messages = new List<ScMsgInfo>();
+        public readonly List<ScUser> Friends = new List<ScUser>();
+        public readonly Dictionary<int, string> Remarks = new Dictionary<int, string>();
+        public readonly List<int> Blocks = new List<int>();
+    }
+
+    public sealed class ScVersionInfo
+    {
+        public int Code;
+        public string Name = "";
+        public string Url = "";
+        public long Size;
+        public string Sha256 = "";
+        public string Notes = "";
+    }
+
+    public sealed class ScPollResult
+    {
+        public readonly List<ScMsgInfo> Messages = new List<ScMsgInfo>();
+        public readonly List<int> Recalled = new List<int>();
+        public List<ScChatInfo> Chats;
+        public string Error = "";
+    }
+
+    public static class ScApi
+    {
+        public const string BaseUrl = "https://schat.app.workbuddy.host";
+        public const string ShareCode = "XCKN4N4XCB";
+
+        /// <summary>当前登录 token（成功登录后由 DcContext 设置）。</summary>
+        public static string Token = "";
+
+        /// <summary>日志钩子（DcContext 里接到本地 diag.txt / 局域网日志）。</summary>
+        public static Action<string> Log;
+
+        private static readonly HttpClient Http = CreateHttp();
+
+        private static HttpClient CreateHttp()
+        {
+            var h = new HttpClient();
+            try { h.Timeout = TimeSpan.FromSeconds(15); } catch { }
+            return h;
+        }
+
+        private static void Note(string s) { var l = Log; if (l != null) l(s); }
+
+        private static string Shorten(string s)
+        {
+            if (s == null) return "";
+            return s.Length > 300 ? s.Substring(0, 300) : s;
+        }
+
+        private static string TouchUrl(string action, string extra = null)
+        {
+            var sb = new StringBuilder();
+            sb.Append(BaseUrl).Append("/touch.php?action=").Append(action).Append("&sharecode=").Append(ShareCode);
+            if (!string.IsNullOrEmpty(Token)) sb.Append("&token=").Append(Uri.EscapeDataString(Token));
+            if (!string.IsNullOrEmpty(extra)) sb.Append('&').Append(extra);
+            return sb.ToString();
+        }
+
+        /// <summary>GET 一个 action，返回原始响应；网络失败返回 null。</summary>
+        public static async Task<string> GetRaw(string action, string extra = null)
+        {
+            try
+            {
+                Note("HTTP GET " + action + (string.IsNullOrEmpty(extra) ? "" : "&" + extra));
+                using (var r = await Http.GetAsync(TouchUrl(action, extra)).ConfigureAwait(false))
+                {
+                    string body = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP " + action + " " + Shorten(body));
+                    return body;
+                }
+            }
+            catch (Exception ex)
+            {
+                Note("GET " + action + " failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>POST 一个写 action（JSON body），返回原始响应；网络失败返回 null。</summary>
+        public static async Task<string> PostRaw(string action, Dictionary<string, object> body)
+        {
+            try
+            {
+                string json = Json.Stringify(body ?? new Dictionary<string, object>());
+                Note("HTTP POST " + action + " " + Shorten(json));
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                using (var r = await Http.PostAsync(TouchUrl(action), content).ConfigureAwait(false))
+                {
+                    string text = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP " + action + " " + Shorten(text));
+                    return text;
+                }
+            }
+            catch (Exception ex)
+            {
+                Note("POST " + action + " failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        private static string ErrorOf(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return "";
+            try
+            {
+                var d = Json.ParseObject(body);
+                return Json.Str(d, "error");
+            }
+            catch { return ""; }
+        }
+
+        // ── 登录 ─────────────────────────────────────────────
+        public static async Task<ScLoginResult> LoginAsync(string username, string password)
+        {
+            var res = new ScLoginResult();
+            try
+            {
+                string json = Json.Stringify(new Dictionary<string, object>
+                {
+                    { "login", username },
+                    { "password", password }
+                });
+                string url = BaseUrl + "/backend/auth.php?action=login&sharecode=" + ShareCode;
+                Note("HTTP POST auth login " + username);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                using (var r = await Http.PostAsync(url, content).ConfigureAwait(false))
+                {
+                    string body = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP login " + Shorten(body));
+                    var d = Json.ParseObject(body);
+                    string err = Json.Str(d, "error");
+                    if (err != "") { res.Error = err; return res; }
+                    Token = Json.Str(d, "token");
+                    var u = d.ContainsKey("user") ? d["user"] as Dictionary<string, object> : d;
+                    res.User = UserFrom(u);
+                    res.Ok = Token != "" && res.User != null;
+                    if (!res.Ok) res.Error = "登录响应不完整";
+                }
+            }
+            catch (Exception ex)
+            {
+                res.Error = ex.Message;
+            }
+            return res;
+        }
+
+        private static ScUser UserFrom(Dictionary<string, object> d)
+        {
+            if (d == null) return null;
+            var u = new ScUser();
+            u.Id = Json.Int(d, "id");
+            u.Username = Json.Str(d, "username");
+            u.Avatar = Json.Str(d, "avatar");
+            return u.Id > 0 ? u : null;
+        }
+
+        private static ScMsgInfo MsgFrom(Dictionary<string, object> d)
+        {
+            var m = new ScMsgInfo();
+            m.Id = Json.Int(d, "id");
+            if (m.Id == 0) m.Id = Json.Int(d, "msg_id");
+            m.ConvId = Json.Int(d, "conv_id");
+            m.FromId = Json.Int(d, "user_id");
+            if (m.FromId == 0) m.FromId = Json.Int(d, "from_id");
+            m.FromName = Json.Str(d, "username");
+            if (m.FromName == "") m.FromName = Json.Str(d, "from_name");
+            m.Kind = Json.Str(d, "kind");
+            if (m.Kind == "") m.Kind = "text";
+            m.Text = Json.Str(d, "text");
+            m.FileName = Json.Str(d, "file_name");
+            m.FilePath = Json.Str(d, "file_path");
+            m.FileSize = Json.Long(d, "file_size");
+            m.CreatedAt = Json.Str(d, "created_at");
+            m.QuoteId = Json.Int(d, "quote_id");
+            m.QuoteText = Json.Str(d, "quote_text");
+            m.QuoteWho = Json.Str(d, "quote_who");
+            return m;
+        }
+
+        private static ScChatInfo ChatFrom(Dictionary<string, object> d)
+        {
+            var c = new ScChatInfo();
+            c.Id = Json.Int(d, "id");
+            c.Kind = Json.Str(d, "kind");
+            if (c.Kind == "") c.Kind = "direct";
+            c.Title = Json.Str(d, "title");
+            c.PeerId = Json.Int(d, "peer_id");
+            c.PeerName = Json.Str(d, "peer_name");
+            c.PeerAvatar = Json.Str(d, "peer_avatar");
+            if (c.PeerAvatar == "") c.PeerAvatar = Json.Str(d, "avatar");
+            c.Unread = Json.Int(d, "unread");
+            c.Pinned = Json.Bool(d, "pinned") || Json.Bool(d, "is_pinned");
+            c.Muted = Json.Bool(d, "mute_all") || Json.Bool(d, "muted");
+            c.LastAt = Json.Str(d, "last_at");
+            c.LastText = Json.Str(d, "last_text");
+            foreach (object o in Json.Arr(d, "members"))
+            {
+                var md = o as Dictionary<string, object>;
+                if (md == null) continue;
+                int id = Json.Int(md, "id");
+                if (id > 0) { c.MemberIds.Add(id); c.MemberNames.Add(Json.Str(md, "username")); }
+            }
+            return c;
+        }
+
+        // ── 读 ───────────────────────────────────────────────
+        public static async Task<ScBootResult> BootAsync(long since)
+        {
+            string body = await GetRaw("boot", "since=" + since).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return null;
+            try
+            {
+                var d = Json.ParseObject(body);
+                if (Json.Str(d, "error") != "") { Note("boot error: " + Json.Str(d, "error")); return null; }
+                var b = new ScBootResult();
+                b.Me = UserFrom(d.ContainsKey("me") ? d["me"] as Dictionary<string, object> : null);
+                foreach (object o in Json.Arr(d, "chats"))
+                {
+                    var cd = o as Dictionary<string, object>;
+                    if (cd != null) b.Chats.Add(ChatFrom(cd));
+                }
+                foreach (object o in Json.Arr(d, "messages"))
+                {
+                    var md = o as Dictionary<string, object>;
+                    if (md != null) b.Messages.Add(MsgFrom(md));
+                }
+                foreach (object o in Json.Arr(d, "friends"))
+                {
+                    var fd = o as Dictionary<string, object>;
+                    if (fd != null) { var u = UserFrom(fd); if (u != null) b.Friends.Add(u); }
+                }
+                var remarks = d.ContainsKey("remarks") ? d["remarks"] as Dictionary<string, object> : null;
+                if (remarks != null)
+                {
+                    foreach (var kv in remarks)
+                    {
+                        int uid;
+                        if (int.TryParse(kv.Key, out uid) && uid > 0)
+                            b.Remarks[uid] = kv.Value == null ? "" : kv.Value.ToString();
+                    }
+                }
+                foreach (object o in Json.Arr(d, "blocks"))
+                {
+                    if (o == null) continue;
+                    double n;
+                    if (double.TryParse(o.ToString(), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out n) && n > 0)
+                        b.Blocks.Add((int)n);
+                }
+                return b;
+            }
+            catch (Exception ex)
+            {
+                Note("boot parse: " + ex.Message);
+                return null;
+            }
+        }
+
+        public static async Task<ScPollResult> PollAsync(long since)
+        {
+            string body = await GetRaw("poll", "since=" + since).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return null;
+            var p = new ScPollResult();
+            try
+            {
+                var d = Json.ParseObject(body);
+                string err = Json.Str(d, "error");
+                if (err != "") { p.Error = err; Note("poll error: " + err); return p; }
+                foreach (object o in Json.Arr(d, "messages"))
+                {
+                    var md = o as Dictionary<string, object>;
+                    if (md != null) p.Messages.Add(MsgFrom(md));
+                }
+                foreach (object o in Json.Arr(d, "recalled"))
+                {
+                    if (o == null) continue;
+                    double n;
+                    if (double.TryParse(o.ToString(), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out n) && n > 0)
+                        p.Recalled.Add((int)n);
+                }
+                if (d.ContainsKey("chats"))
+                {
+                    p.Chats = new List<ScChatInfo>();
+                    foreach (object o in Json.Arr(d, "chats"))
+                    {
+                        var cd = o as Dictionary<string, object>;
+                        if (cd != null) p.Chats.Add(ChatFrom(cd));
+                    }
+                }
+                return p;
+            }
+            catch (Exception ex)
+            {
+                Note("poll parse: " + ex.Message);
+                return null;
+            }
+        }
+
+        public static async Task<List<ScChatInfo>> ChatsAsync()
+        {
+            string body = await GetRaw("chats").ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return null;
+            try
+            {
+                var d = Json.ParseObject(body);
+                if (Json.Str(d, "error") != "") return null;
+                var list = new List<ScChatInfo>();
+                foreach (object o in Json.Arr(d, "chats"))
+                {
+                    var cd = o as Dictionary<string, object>;
+                    if (cd != null) list.Add(ChatFrom(cd));
+                }
+                return list;
+            }
+            catch { return null; }
+        }
+
+        // ── 写 ───────────────────────────────────────────────
+        public static async Task<ScSendResult> SendAsync(int convId, string kind, string text, string filePath, string fileName, long fileSize, int quoteId)
+        {
+            var r = new ScSendResult();
+            var body = new Dictionary<string, object>
+            {
+                { "conv_id", convId },
+                { "kind", kind },
+                { "text", text ?? "" },
+                { "file_name", fileName ?? "" },
+                { "file_size", fileSize },
+                { "file_hash", "" },
+                { "client_id", "w10m-" + DateTime.Now.Ticks },
+                { "file_path", filePath ?? "" }
+            };
+            if (quoteId > 0) body["quote_id"] = quoteId;
+            string resp = await PostRaw("send", body).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(resp)) { r.Error = "网络错误"; return r; }
+            try
+            {
+                var d = Json.ParseObject(resp);
+                string err = Json.Str(d, "error");
+                if (err != "") { r.Error = err; return r; }
+                var m = d.ContainsKey("message") ? d["message"] as Dictionary<string, object> : null;
+                r.MsgId = m != null ? Json.Int(m, "id") : Json.Int(d, "id");
+                r.Ok = r.MsgId > 0;
+                if (!r.Ok) r.Error = "发送响应不完整";
+            }
+            catch (Exception ex) { r.Error = ex.Message; }
+            return r;
+        }
+
+        public static async Task<bool> PostActionAsync(string action, Dictionary<string, object> body)
+        {
+            string resp = await PostRaw(action, body).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(resp)) return false;
+            return ErrorOf(resp) == "";
+        }
+
+        public static async Task<int> StartAsync(int userId)
+        {
+            string resp = await PostRaw("start", new Dictionary<string, object> { { "user_id", userId } }).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(resp)) return 0;
+            try { return Json.Int(Json.ParseObject(resp), "conv_id"); } catch { return 0; }
+        }
+
+        public static async Task<int> GroupCreateAsync(string title, string membersCsv)
+        {
+            string resp = await PostRaw("group", new Dictionary<string, object>
+            {
+                { "title", title ?? "" },
+                { "members", membersCsv ?? "" }
+            }).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(resp)) return 0;
+            try { return Json.Int(Json.ParseObject(resp), "conv_id"); } catch { return 0; }
+        }
+
+        // ── 版本（更新弹窗）────────────────────────────────────
+        public static async Task<ScVersionInfo> VersionAsync()
+        {
+            string body = await GetRaw("version").ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return null;
+            try
+            {
+                var d = Json.ParseObject(body);
+                var v = new ScVersionInfo();
+                v.Code = Json.Int(d, "uwpCode");
+                v.Name = Json.Str(d, "uwpName");
+                v.Url = Json.Str(d, "uwpUrl");
+                v.Size = Json.Long(d, "uwpSize");
+                v.Sha256 = Json.Str(d, "uwpSha256");
+                v.Notes = Json.Str(d, "uwpNotes");
+                return v;
+            }
+            catch { return null; }
+        }
+
+        public static async Task<List<ScUser>> FindAsync(string q)
+        {
+            string body = await GetRaw("find", "q=" + Uri.EscapeDataString(q ?? "")).ConfigureAwait(false);
+            var list = new List<ScUser>();
+            if (string.IsNullOrEmpty(body)) return list;
+            try
+            {
+                var d = Json.ParseObject(body);
+                foreach (object o in Json.Arr(d, "users"))
+                {
+                    var ud = o as Dictionary<string, object>;
+                    if (ud == null) continue;
+                    var u = UserFrom(ud);
+                    if (u != null) list.Add(u);
+                }
+            }
+            catch { }
+            return list;
+        }
+    }
+}

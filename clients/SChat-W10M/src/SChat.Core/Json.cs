@@ -1,22 +1,23 @@
-// SChat W10M — 极简 JSON（照抄旧 SChatUwp.cs 里那套，已经被线上验证过）。
-// 不引 Newtonsoft：包越小启动越快，且解析口径和旧端完全一致（数值统一按 double 收）。
+// SChat.Core — 极简 JSON 解析/序列化（纯 netstandard，不引第三方库）。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace SChat.W10M
+namespace SChat.Core
 {
     public static class Json
     {
         public static Dictionary<string, object> ParseObject(string s)
         {
+            if (string.IsNullOrEmpty(s)) return new Dictionary<string, object>();
             int i = 0;
             return ParseValue(s, ref i) as Dictionary<string, object> ?? new Dictionary<string, object>();
         }
 
         public static List<object> ParseArray(string s)
         {
+            if (string.IsNullOrEmpty(s)) return new List<object>();
             int i = 0;
             return ParseValue(s, ref i) as List<object> ?? new List<object>();
         }
@@ -191,7 +192,6 @@ namespace SChat.W10M
             return v as List<object> ?? new List<object>();
         }
 
-        /// <summary>把字典写成 JSON 文本（只支持 string/int/long/bool/嵌套 Dictionary/List）。</summary>
         public static string Stringify(Dictionary<string, object> d)
         {
             var sb = new StringBuilder();

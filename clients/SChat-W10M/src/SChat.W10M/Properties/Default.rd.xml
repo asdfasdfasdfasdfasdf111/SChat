@@ -1,12 +1,19 @@
 <!--
-  .NET Native directives. We run with .NET Native disabled (see csproj), but keep this
-  file so the project stays buildable if that ever changes.
+  Directives for the .NET Native compiler. XAML data binding reaches the view model types
+  by reflection, and Newtonsoft.Json reaches the model types the store serialises; both
+  are covered by the "browse the whole assembly" rule, plus explicit rules for the
+  protocol library's model namespace so Release builds keep every field.
 -->
 <Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
   <Application>
     <Assembly Name="*Application*" Dynamic="Required All" />
-    <Type Name="System.Collections.Generic.Dictionary{System.String,System.Object}" Serialize="Required All" Dynamic="Required All" />
-    <Type Name="System.Collections.Generic.List{System.Object}" Serialize="Required All" Dynamic="Required All" />
+    <Assembly Name="DeltaChat.Core">
+      <Namespace Name="DeltaChat.Core.Model" Serialize="Required All" Dynamic="Required All" />
+      <Namespace Name="DeltaChat.Core.Sync" Serialize="Required All" Dynamic="Required All" />
+    </Assembly>
     <Type Name="System.Collections.Generic.Dictionary{System.String,System.String}" Serialize="Required All" Dynamic="Required All" />
+    <Type Name="System.Collections.Generic.Dictionary{System.UInt32,System.String}" Serialize="Required All" Dynamic="Required All" />
+    <Type Name="System.Collections.Generic.List{System.UInt32}" Serialize="Required All" Dynamic="Required All" />
+    <Type Name="System.Collections.Generic.List{System.String}" Serialize="Required All" Dynamic="Required All" />
   </Application>
 </Directives>

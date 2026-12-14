@@ -27,7 +27,7 @@ scp -q -o ConnectTimeout=20 -i ~/.ssh/w11 -P 2222 "$HERE/build-win11.ps1" 'asus@
 
 echo "== 4. 编译"
 ssh -i ~/.ssh/w11 -p 2222 -o ConnectTimeout=20 asus@192.168.1.64 \
-  'powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Test-Path C:\Users\ASUS\w10m) { Remove-Item C:\Users\ASUS\w10m -Recurse -Force }; New-Item -ItemType Directory C:\Users\ASUS\w10m | Out-Null; tar xzf C:\Users\ASUS\w10m.tgz -C C:\Users\ASUS\w10m; & C:\Users\ASUS\build-w10m.ps1"' \
+  'powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Test-Path C:\Users\ASUS\w10m) { Remove-Item C:\Users\ASUS\w10m -Recurse -Force }; New-Item -ItemType Directory C:\Users\ASUS\w10m\src | Out-Null; tar xzf C:\Users\ASUS\w10m.tgz -C C:\Users\ASUS\w10m\src; & C:\Users\ASUS\build-w10m.ps1"' \
   2>&1 | tr -d '\000' | tee "$TMP/build.log" | tail -60
 
 echo "== 5. 取回 appx"
