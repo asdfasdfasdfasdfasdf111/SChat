@@ -11,13 +11,32 @@ namespace SChat.W10M.Platform
 {
     public static class Avatars
     {
-        // 旧 SChat 那 12 色盘：每个首字母哈希到一种，保证「五彩斑斓」而不是同一个色
-        static readonly string[] Palette =
-        {
-            "#FF00ABA9", "#FF60A917", "#FFAA00FF", "#FFFA6800", "#FF008A00", "#FFD80073",
-            "#FF0050EF", "#FF6A00FF", "#FFE51400", "#FFF0A30A", "#FFF472D0", "#FF647687"
-        };
+        // 彩虹配色：色相按首字母的哈希撒到 360° 上（同一字母同色，不同字母不同色）。
+        static readonly SolidColorBrush[] Ring = BuildRing();
         static readonly Dictionary<string, WeakReference<BitmapImage>> cache = new Dictionary<string, WeakReference<BitmapImage>>();
+
+        static SolidColorBrush[] BuildRing()
+        {
+            var a = new SolidColorBrush[24];
+            for (int i = 0; i < a.Length; i++) a[i] = new SolidColorBrush(FromHsl(i * (360.0 / a.Length), 0.78, 0.46));
+            return a;
+        }
+
+        static Windows.UI.Color FromHsl(double h, double s, double l)
+        {
+            double c = (1 - Math.Abs(2 * l - 1)) * s;
+            double x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
+            double m = l - c / 2;
+            double r = 0, g = 0, b = 0;
+            if (h < 60) { r = c; g = x; }
+            else if (h < 120) { r = x; g = c; }
+            else if (h < 180) { g = c; b = x; }
+            else if (h < 240) { g = x; b = c; }
+            else if (h < 300) { r = x; b = c; }
+            else { r = c; b = x; }
+            return Windows.UI.Color.FromArgb(255,
+                (byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+        }
 
         public static string InitialOf(string name)
         {
@@ -29,12 +48,10 @@ namespace SChat.W10M.Platform
 
         public static Brush BrushFor(string name)
         {
+            string key = InitialOf(name);
             int h = 0;
-            foreach (char c in name ?? "") h = h * 31 + c;
-            string hex = Palette[(h & 0x7FFFFFFF) % Palette.Length];
-            byte a = Convert.ToByte(hex.Substring(1, 2), 16), r = Convert.ToByte(hex.Substring(3, 2), 16),
-                 g = Convert.ToByte(hex.Substring(5, 2), 16), b = Convert.ToByte(hex.Substring(7, 2), 16);
-            return new SolidColorBrush(Windows.UI.Color.FromArgb(a, r, g, b));
+            foreach (char c in key) h = h * 31 + c;
+            return Ring[(h & 0x7FFFFFFF) % Ring.Length];
         }
 
         public static ImageSource Load(DcContext ctx, string blob)

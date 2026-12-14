@@ -135,6 +135,17 @@ namespace SChat.Core
 
         private static readonly HttpClient Http = CreateHttp();
 
+        // 上传单独走一个长超时的客户端：手机上一张 3~5MB 的图 15 秒根本传不完，
+        // 之前就是被那个 15s 的 Timeout 掐掉 → 界面上就是「上传失败」。
+        private static readonly HttpClient UploadHttp = CreateUploadHttp();
+
+        private static HttpClient CreateUploadHttp()
+        {
+            var h = new HttpClient();
+            try { h.Timeout = TimeSpan.FromMinutes(3); } catch { }
+            return h;
+        }
+
         private static HttpClient CreateHttp()
         {
             var h = new HttpClient();
@@ -613,7 +624,7 @@ namespace SChat.Core
                 var content = new ByteArrayContent(body);
                 content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
                 Note("HTTP upload " + name + " " + data.Length + "B");
-                using (var r = await Http.PostAsync(url, content).ConfigureAwait(false))
+                using (var r = await UploadHttp.PostAsync(url, content).ConfigureAwait(false))
                 {
                     string text = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
                     Note("RESP upload " + Shorten(text));
@@ -625,6 +636,7 @@ namespace SChat.Core
                     res.Size = Json.Long(d, "size");
                     if (res.Size == 0) res.Size = data.Length;
                     res.Ok = res.Path != "";
+                    if (!res.Ok) res.Error = "HTTP " + (int)r.StatusCode + " " + Shorten(text).Trim();
                 }
             }
             catch (Exception ex) { res.Error = ex.Message; }

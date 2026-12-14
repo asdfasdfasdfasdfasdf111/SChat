@@ -1,8 +1,0 @@
-is_global = true
-build_property.RootNamespace = SChat.Core
-build_property.ProjectDir = /Users/apple/Downloads/111/mangochat/clients/SChat-W10M/src/SChat.Core/
-build_property.EnableComHosting = 
-build_property.EnableGeneratedComInterfaceComImportInterop = 
-build_property.CsWinRTUseWindowsUIXamlProjections = false
-build_property.EffectiveAnalysisLevelStyle = 
-build_property.EnableCodeStyleSeverity = 
