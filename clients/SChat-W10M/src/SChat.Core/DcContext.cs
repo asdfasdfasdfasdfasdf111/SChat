@@ -36,6 +36,7 @@ namespace SChat.Core
         Contact _self;
         ScUser _me;
         long _since;
+        bool _bootLoaded;
         bool _ioRunning;
         CancellationTokenSource _loopCts;
         Task _loopTask;
@@ -186,21 +187,8 @@ namespace SChat.Core
         public bool Open()
         {
             LoadConfig();
-            if (IsConfigured)
-            {
-                // 有 token：后台拉一次 boot（会话+消息），完了发事件让首页重画
-                Task.Run(async delegate
-                {
-                    try
-                    {
-                        if (await LoadBootAsync().ConfigureAwait(false))
-                        {
-                            Emit(DcEventId.ChatlistChanged, 0, 0, null);
-                        }
-                    }
-                    catch (Exception ex) { Error("启动载入失败: " + ex.Message); }
-                });
-            }
+            // boot 交给 StartIo 的 LoopAsync（只跑一次）；这里不再另开一份，
+            // 否则启动时会有两个 boot 并发，互相抢 _lock。
             return true;
         }
 
@@ -222,6 +210,7 @@ namespace SChat.Core
                 _me = null;
                 _config.Clear();
                 _since = 0;
+                _bootLoaded = false;
             }
             ScApi.Token = "";
             try
@@ -337,7 +326,7 @@ namespace SChat.Core
         {
             // 先把 boot 跑完再开始轮询：boot 会带 me（判断「哪条是自己发的」全靠它）。
             // 不这么做，poll(since=0) 回来的历史消息会在 _me == null 时被全判成对方发的。
-            if (_me == null)
+            if (!_bootLoaded)
             {
                 try { await LoadBootAsync().ConfigureAwait(false); }
                 catch (Exception ex) { Note("boot: " + ex.Message); }
@@ -442,7 +431,9 @@ namespace SChat.Core
                     AddMsgLocked(MsgFrom(mi));
                     if (mi.Id > _since) _since = mi.Id;
                 }
+                _bootLoaded = true;
             }
+            Emit(DcEventId.ChatlistChanged, 0, 0, null);
             return true;
         }
 
@@ -576,9 +567,7 @@ namespace SChat.Core
         bool HasMsgLocked(int id)
         {
             foreach (var kv in _msgs)
-            {
-                foreach (Msg m in kv.Value) if (m.Id == (uint)id) return true;
-            }
+                if (SortedHas(kv.Value, (uint)id)) return true;
             return false;
         }
 
@@ -599,8 +588,25 @@ namespace SChat.Core
                 list = new List<Msg>();
                 _msgs[m.ChatId] = list;
             }
+            // 绝大多数是「按 id 递增」地追加（boot/poll 都是）；只有乱序才排序。
+            // 原来每加一条都 Sort 一遍 → O(n² log n)，几百条历史就能把 _lock 占住几秒，
+            // 界面线程在 ReloadChats 里等锁 → 打开就卡 5 秒。
+            if (list.Count == 0 || list[list.Count - 1].Id <= m.Id) { list.Add(m); return; }
             list.Add(m);
             list.Sort(delegate(Msg a, Msg b) { return a.Id.CompareTo(b.Id); });
+        }
+
+        static bool SortedHas(List<Msg> list, uint id)
+        {
+            int lo = 0, hi = list.Count - 1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2;
+                uint v = list[mid].Id;
+                if (v == id) return true;
+                if (v < id) lo = mid + 1; else hi = mid - 1;
+            }
+            return false;
         }
 
         void RemoveMsgLocked(int id)

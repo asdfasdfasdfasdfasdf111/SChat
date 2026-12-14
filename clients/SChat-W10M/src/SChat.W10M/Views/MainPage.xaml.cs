@@ -129,14 +129,16 @@ namespace SChat.W10M.Views
         }
 
         // ── 最近 ────────────────────────────────────────────
+        string _chatSig = "";
+
         void ReloadChats()
         {
             var ctx = App.Context;
             List<ChatlistItem> items = ctx.GetChatlist(false, null);
 
-            Chats.Clear();
+            var rows = new List<ChatRowVm>();
+            var sig = new System.Text.StringBuilder();
             int unread = 0;
-            int shown = 0;
             foreach (ChatlistItem it in items)
             {
                 // 不是好友的单聊不列出来（群聊照列）
@@ -146,7 +148,6 @@ namespace SChat.W10M.Views
                     foreach (uint mid in it.Chat.Members) if (mid != ContactId.Self) { peer = mid; break; }
                     if (peer != 0 && !ctx.IsFriend(peer)) continue;
                 }
-                shown++;
                 unread += it.FreshCount;
                 Msg m = it.LastMsg;
                 string title = ctx.GetChatName(it.ChatId);
@@ -159,7 +160,10 @@ namespace SChat.W10M.Views
                     when = m.Timestamp;
                 }
                 int n = it.FreshCount;
-                Chats.Add(new ChatRowVm
+                string unreadText = n > 0 ? (n > 99 ? "99+" : n.ToString()) : "";
+                sig.Append(it.ChatId).Append(':').Append(title).Append(':').Append(preview)
+                   .Append(':').Append(ShortTime(when)).Append(':').Append(unreadText).Append(';');
+                rows.Add(new ChatRowVm
                 {
                     ChatId = it.ChatId,
                     Title = title,
@@ -167,11 +171,18 @@ namespace SChat.W10M.Views
                     TimeText = ShortTime(when),
                     Initial = Avatars.InitialOf(title),
                     AvatarBrush = Avatars.BrushFor(title),
-                    UnreadText = n > 0 ? (n > 99 ? "99+" : n.ToString()) : ""
+                    UnreadText = unreadText
                 });
             }
-            _recentLine.Text = shown == 0 ? "" : (unread > 0 ? (unread + " 条未读 · ") : "") + shown + " 个会话";
-            _chatsStatus.Text = shown == 0 ? "还没有会话" : "";
+            // 内容没变就不重建列表（30 秒定时器不白闪一次）
+            if (sig.ToString() != _chatSig)
+            {
+                _chatSig = sig.ToString();
+                Chats.Clear();
+                foreach (ChatRowVm r in rows) Chats.Add(r);
+            }
+            _recentLine.Text = rows.Count == 0 ? "" : (unread > 0 ? (unread + " 条未读 · ") : "") + rows.Count + " 个会话";
+            _chatsStatus.Text = rows.Count == 0 ? "还没有会话" : "";
             Tiles.UpdateBadge();
         }
 
@@ -234,7 +245,7 @@ namespace SChat.W10M.Views
             _hotStatus.Text = Hot.Count == 0 ? "还没有热门帖子" : "";
         }
 
-        void LoadPeople()
+        async void LoadPeople()
         {
             _peopleLoaded = true;
             var ctx = App.Context;
@@ -254,7 +265,16 @@ namespace SChat.W10M.Views
                 });
             }
             _peopleStatus.Text = People.Count == 0 ? "还没有好友" : "";
+            try
+            {
+                var reqs = await ScApi.RequestsAsync();
+                _reqBtn.Visibility = reqs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                _reqText.Text = reqs.Count + " 条好友申请";
+            }
+            catch (Exception) { }
         }
+
+        void OnRequests(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(RequestsPage)); }
 
         void OnFriendClick(object sender, ItemClickEventArgs e)
         {

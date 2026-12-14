@@ -1,0 +1,39 @@
+<Page
+    x:Class="SChat.W10M.Views.RequestsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    mc:Ignorable="d"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Background="{StaticResource BgBrush}">
+
+    <Grid Margin="12,0,12,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Height="48">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="_back" Click="OnBack" Width="48" MinWidth="0" Height="48"
+                    Background="Transparent" BorderThickness="0" Padding="0"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+                           Foreground="{StaticResource TextBrush}" />
+            </Button>
+            <TextBlock Grid.Column="1" Text="好友申请" FontSize="30" FontFamily="Segoe UI Light"
+                       Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="_list" Margin="0,8,0,24" />
+        </ScrollViewer>
+
+        <TextBlock Grid.Row="1" x:Name="_status" FontSize="15" Foreground="{StaticResource DimBrush}"
+                   Margin="0,12,0,0" VerticalAlignment="Top" TextWrapping="Wrap" />
+    </Grid>
+</Page>

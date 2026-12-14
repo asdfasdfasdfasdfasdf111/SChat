@@ -15,6 +15,16 @@ namespace SChat.Core
         public int Id;
         public string Username = "";
         public string Avatar = "";
+        public string Relation = "";   // find 才有：friend / requested / incoming / ""
+    }
+
+    public sealed class ScFriendReq
+    {
+        public int Id;
+        public int FromId;
+        public string Username = "";
+        public string Avatar = "";
+        public string Note = "";
     }
 
     public sealed class ScChatInfo
@@ -697,11 +707,63 @@ namespace SChat.Core
                     var ud = o as Dictionary<string, object>;
                     if (ud == null) continue;
                     var u = UserFrom(ud);
-                    if (u != null) list.Add(u);
+                    if (u != null) { u.Relation = Json.Str(ud, "relation"); list.Add(u); }
                 }
             }
             catch { }
             return list;
+        }
+
+        // ── 好友申请：列表 / 发起 / 接受 / 拒绝 ──────────────────
+        public static async Task<List<ScFriendReq>> RequestsAsync()
+        {
+            var list = new List<ScFriendReq>();
+            string body = await GetRaw("requests").ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return list;
+            try
+            {
+                var d = Json.ParseObject(body);
+                foreach (object o in Json.Arr(d, "requests"))
+                {
+                    var rd = o as Dictionary<string, object>;
+                    if (rd == null) continue;
+                    list.Add(new ScFriendReq
+                    {
+                        Id = Json.Int(rd, "id"),
+                        FromId = Json.Int(rd, "from_id"),
+                        Username = Json.Str(rd, "username"),
+                        Avatar = Json.Str(rd, "avatar"),
+                        Note = Json.Str(rd, "note")
+                    });
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static async Task<bool> RequestFriendAsync(int toId, string note = "")
+        {
+            if (toId <= 0) return false;
+            string body = await PostRaw("request", new Dictionary<string, object>
+            {
+                { "to_id", toId }, { "note", note ?? "" }
+            }).ConfigureAwait(false);
+            return _NoError(body);
+        }
+
+        public static async Task<bool> AnswerRequestAsync(int id, bool accept)
+        {
+            if (id <= 0) return false;
+            string body = await PostRaw(accept ? "accept" : "decline",
+                new Dictionary<string, object> { { "id", id } }).ConfigureAwait(false);
+            return _NoError(body);
+        }
+
+        static bool _NoError(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return false;
+            try { return Json.Str(Json.ParseObject(body), "error") == ""; }
+            catch { return false; }
         }
     }
 }

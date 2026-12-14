@@ -125,38 +125,46 @@ namespace SChat.W10M.Views
                 for (int i = 0; i < _shown.Count; i++)
                     if (msgs[i].Id != _shown[i]) { appendOnly = false; break; }
 
-            if (!appendOnly)
-            {
-                Rows.Clear();
-                _shown.Clear();
-                _lastTime = DateTime.MinValue;
-            }
-            int from = _shown.Count;
             var seen = new List<uint>();
-            for (int i = from; i < msgs.Count; i++)
+            if (appendOnly)
             {
-                AppendRow(msgs[i]);
-                if (msgs[i].IsUnread) seen.Add(msgs[i].Id);
+                for (int i = _shown.Count; i < msgs.Count; i++)
+                {
+                    AppendRow(msgs[i]);
+                    if (msgs[i].IsUnread) seen.Add(msgs[i].Id);
+                }
+            }
+            else
+            {
+                // 慢路径（撤回 / 删除 / 顺序变了）：不再 Clear 整页重画，
+                // 按行打补丁 —— 只动中间真正变了的那几行。
+                var desired = BuildRows(msgs);
+                PatchRows(desired);
+                _shown.Clear();
+                foreach (Msg m in msgs)
+                {
+                    _shown.Add(m.Id);
+                    if (m.IsUnread) seen.Add(m.Id);
+                }
+                _lastTime = msgs.Count > 0 ? msgs[msgs.Count - 1].Timestamp : DateTime.MinValue;
             }
             if (seen.Count > 0) { try { ctx.MarkseenMsgs(seen); } catch (Exception) { } }
             if (Rows.Count > 0) ScrollToEnd();
         }
 
-        void AppendRow(Msg m)
+        static BubbleRow SepRow(DateTime t)
+        {
+            return new BubbleRow
+            {
+                HasBubble = false, IsSeparator = true,
+                Body = SepText(t), Align = HorizontalAlignment.Center
+            };
+        }
+
+        BubbleRow RowFor(Msg m)
         {
             bool mine = m.IsOutgoing;
             DateTime t = m.Timestamp;
-
-            if (_lastTime == DateTime.MinValue || t == DateTime.MinValue ||
-                Math.Abs((t - _lastTime).TotalMinutes) >= 5)
-            {
-                Rows.Add(new BubbleRow
-                {
-                    HasBubble = false, IsSeparator = true,
-                    Body = SepText(t), Align = HorizontalAlignment.Center
-                });
-            }
-            if (t != DateTime.MinValue) _lastTime = t;
 
             string body;
             bool hasBody = true;
@@ -204,8 +212,59 @@ namespace SChat.W10M.Views
                 row.SenderName = c != null ? c.DisplayName : "";
                 row.ShowSender = row.SenderName != "";
             }
-            Rows.Add(row);
+            return row;
+        }
+
+        void AppendRow(Msg m)
+        {
+            DateTime t = m.Timestamp;
+            if (_lastTime == DateTime.MinValue || t == DateTime.MinValue ||
+                Math.Abs((t - _lastTime).TotalMinutes) >= 5)
+                Rows.Add(SepRow(t));
+            if (t != DateTime.MinValue) _lastTime = t;
+            Rows.Add(RowFor(m));
             _shown.Add(m.Id);
+        }
+
+        // 从零算一遍「应该长什么样」（含居中的时间分隔）
+        List<BubbleRow> BuildRows(List<Msg> msgs)
+        {
+            var outp = new List<BubbleRow>();
+            DateTime last = DateTime.MinValue;
+            foreach (Msg m in msgs)
+            {
+                DateTime t = m.Timestamp;
+                if (last == DateTime.MinValue || t == DateTime.MinValue ||
+                    Math.Abs((t - last).TotalMinutes) >= 5)
+                    outp.Add(SepRow(t));
+                if (t != DateTime.MinValue) last = t;
+                outp.Add(RowFor(m));
+            }
+            return outp;
+        }
+
+        static bool SameRow(BubbleRow a, BubbleRow b)
+        {
+            if (a == null || b == null) return a == b;
+            return a.IsSeparator == b.IsSeparator && a.Body == b.Body && a.TimeText == b.TimeText &&
+                   a.Align == b.Align && a.ShowSender == b.ShowSender && a.SenderName == b.SenderName &&
+                   a.PictureUrl == b.PictureUrl && a.Quote == b.Quote && a.HasBody == b.HasBody &&
+                   ReferenceEquals(a.BubbleBrush, b.BubbleBrush);
+        }
+
+        // 公共前后缀 + 只替换中间：没有全量 Clear，所以不会整页闪一下
+        void PatchRows(List<BubbleRow> desired)
+        {
+            int n = Math.Min(Rows.Count, desired.Count);
+            int head = 0;
+            while (head < n && SameRow(Rows[head], desired[head])) head++;
+            if (head == Rows.Count && Rows.Count == desired.Count) return;
+
+            int rEnd = Rows.Count - 1, dEnd = desired.Count - 1;
+            while (rEnd >= head && dEnd >= head && SameRow(Rows[rEnd], desired[dEnd])) { rEnd--; dEnd--; }
+
+            for (int i = rEnd; i >= head; i--) Rows.RemoveAt(i);
+            for (int i = head; i <= dEnd; i++) Rows.Insert(i, desired[i]);
         }
 
         static string SepText(DateTime t)

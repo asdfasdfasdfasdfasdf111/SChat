@@ -55,6 +55,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="40" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Border Width="40" Height="40" Background="{x:Bind AvatarBrush}" VerticalAlignment="Center">
                             <TextBlock Text="{x:Bind Initial}" FontSize="17" Foreground="White"
@@ -66,6 +67,13 @@
                             <TextBlock Text="{x:Bind Subtitle}" FontSize="14" Foreground="{StaticResource DimBrush}"
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
+                        <Button Grid.Column="2" Content="加好友" Click="OnAddFriend" Tag="{x:Bind Id}"
+                                FontSize="15" Height="36" MinWidth="0" Padding="12,0,12,0"
+                                Background="{StaticResource AccentBrush}" Foreground="White" BorderThickness="0"
+                                Visibility="{x:Bind ShowAdd, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind RelationText}" FontSize="14"
+                                   Foreground="{StaticResource DimBrush}" VerticalAlignment="Center"
+                                   Visibility="{x:Bind ShowLabel, Converter={StaticResource BoolToVisibility}}" />
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
