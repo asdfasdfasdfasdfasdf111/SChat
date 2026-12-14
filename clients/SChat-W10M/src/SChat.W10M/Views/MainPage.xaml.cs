@@ -28,12 +28,6 @@ namespace SChat.W10M.Views
         public bool HasUnread { get { return UnreadText != ""; } }
     }
 
-    public sealed class HotVm
-    {
-        public string Title = "";
-        public string Subtitle = "";
-    }
-
     public sealed class PeopleVm
     {
         public uint Id;
@@ -45,20 +39,22 @@ namespace SChat.W10M.Views
 
     public sealed class FeedVm
     {
+        public int Id;
         public string Author = "";
         public string Text = "";
         public string Meta = "";
+        public string LikeText = "";
+        public string ReplyText = "";
     }
 
     public sealed partial class MainPage : Page
     {
         public ObservableCollection<ChatRowVm> Chats { get; } = new ObservableCollection<ChatRowVm>();
-        public ObservableCollection<HotVm> Hot { get; } = new ObservableCollection<HotVm>();
         public ObservableCollection<PeopleVm> People { get; } = new ObservableCollection<PeopleVm>();
         public ObservableCollection<FeedVm> Feed { get; } = new ObservableCollection<FeedVm>();
 
         DispatcherTimer _refresh;
-        bool _hotLoaded, _peopleLoaded, _feedLoaded;
+        bool _peopleLoaded, _feedLoaded;
 
         public MainPage() { InitializeComponent(); }
 
@@ -223,26 +219,10 @@ namespace SChat.W10M.Views
             if (_pivot == null) return;
             switch (_pivot.SelectedIndex)
             {
-                case 1: if (!_hotLoaded) LoadHotAsync(); break;
-                case 2: if (!_peopleLoaded) LoadPeople(); break;
-                case 3: if (!_feedLoaded) LoadFeedAsync(); break;
-                case 4: RefreshMe(); break;
+                case 1: if (!_peopleLoaded) LoadPeople(); break;
+                case 2: if (!_feedLoaded) LoadFeedAsync(); break;
+                case 3: RefreshMe(); break;
             }
-        }
-
-        async void LoadHotAsync()
-        {
-            _hotLoaded = true;
-            _hotStatus.Text = "载入中…";
-            List<ScHotItem> list = await ScApi.HotAsync();
-            Hot.Clear();
-            foreach (ScHotItem h in list)
-            {
-                string sub = string.IsNullOrEmpty(h.Subtitle) ? "匿名" : h.Subtitle;
-                if (h.Heat > 0) sub += "   ·   ★ " + h.Heat;
-                Hot.Add(new HotVm { Title = string.IsNullOrEmpty(h.Title) ? ("话题 " + h.Id) : h.Title, Subtitle = sub });
-            }
-            _hotStatus.Text = Hot.Count == 0 ? "还没有热门帖子" : "";
         }
 
         async void LoadPeople()
@@ -276,6 +256,8 @@ namespace SChat.W10M.Views
 
         void OnRequests(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(RequestsPage)); }
 
+        void OnAddFriend(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage), "add"); }
+
         void OnFriendClick(object sender, ItemClickEventArgs e)
         {
             var row = e.ClickedItem as PeopleVm;
@@ -302,12 +284,51 @@ namespace SChat.W10M.Views
             {
                 Feed.Add(new FeedVm
                 {
+                    Id = p.Id,
                     Author = string.IsNullOrEmpty(p.Author) ? "匿名" : p.Author,
                     Text = p.Text,
-                    Meta = ShortTime(DateTime.MinValue) + (p.Likes + " ♥   " + p.Comments + " 评论")
+                    Meta = ShortTime(ParseTime(p.CreatedAt)),
+                    LikeText = (p.Liked ? "♥ 已赞 " : "♡ 赞 ") + p.Likes,
+                    ReplyText = "💬 回复 " + p.Comments
                 });
             }
             _feedStatus.Text = Feed.Count == 0 ? "还没有动态" : "";
+        }
+
+        static DateTime ParseTime(string s)
+        {
+            DateTime dt;
+            if (!string.IsNullOrEmpty(s) && DateTime.TryParseExact(s, "yyyy-MM-dd HH:mm:ss",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out dt)) return dt;
+            return DateTime.MinValue;
+        }
+
+        static int TagInt(object tag)
+        {
+            if (tag is int) return (int)tag;
+            int v;
+            return int.TryParse(Convert.ToString(tag), out v) ? v : 0;
+        }
+
+        async void OnLikePost(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn == null) return;
+            int id = TagInt(btn.Tag);
+            if (id <= 0) return;
+            btn.IsEnabled = false;
+            bool ok = await ScApi.LikeAsync(id);
+            if (!ok) _feedStatus.Text = "点赞失败";
+            LoadFeedAsync();
+        }
+
+        void OnOpenPost(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn == null) return;
+            int id = TagInt(btn.Tag);
+            if (id > 0) Frame.Navigate(typeof(CommentsPage), id);
         }
 
         async void OnPost(object sender, RoutedEventArgs e)
@@ -358,6 +379,6 @@ namespace SChat.W10M.Views
         void OnNewChat(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
         void OnSearch(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(NewChatPage)); }
         void OnSettings(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(SettingsPage)); }
-        void OnMe(object sender, RoutedEventArgs e) { try { _pivot.SelectedIndex = 4; } catch (Exception) { } }
+        void OnMe(object sender, RoutedEventArgs e) { try { _pivot.SelectedIndex = 3; } catch (Exception) { } }
     }
 }

@@ -44,6 +44,12 @@ namespace SChat.W10M.Views
 
         public NewChatPage() { InitializeComponent(); }
 
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            if (e.Parameter as string == "add") _title.Text = "加好友";
+        }
+
         void OnBack(object sender, RoutedEventArgs e) { if (Frame.CanGoBack) Frame.GoBack(); }
 
         void OnQueryKeyDown(object sender, KeyRoutedEventArgs e)

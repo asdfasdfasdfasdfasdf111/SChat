@@ -54,6 +54,7 @@ namespace SChat.W10M.Views
         Chat _chat;
         DispatcherTimer _refresh;
         readonly List<uint> _shown = new List<uint>();   // 已渲染的服务器消息 id（按顺序）
+        string _lastErr = "";
         DateTime _lastTime = DateTime.MinValue;
 
         static readonly Brush MineBubble = new SolidColorBrush(Color.FromArgb(255, 0x1B, 0xA1, 0xE2));
@@ -107,7 +108,8 @@ namespace SChat.W10M.Views
                     break;
                 case DcEventId.Error:
                 case DcEventId.Warning:
-                    _status.Text = ev.Text ?? "";
+                    _lastErr = ev.Text ?? "";
+                    _status.Text = _lastErr;
                     break;
             }
         }
@@ -454,8 +456,9 @@ namespace SChat.W10M.Views
             bool image = IsImage(f.Name);
             _status.Text = "发送中…";
             string name = f.Name;
-            uint id = await Task.Run(() => App.Context.SendMedia(_chatId, image ? "image" : "file", up.Path, name, up.Size));
-            _status.Text = id == 0 ? "发送失败" : "";
+            _lastErr = "";
+            uint id = await Task.Run(() => App.Context.SendMedia(_chatId, image ? "photo" : "file", up.Path, name, up.Size));
+            _status.Text = id == 0 ? ("发送失败" + (_lastErr != "" ? "：" + _lastErr : "")) : "";
             if (id != 0) Sync();
         }
 

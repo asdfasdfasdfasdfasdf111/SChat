@@ -93,6 +93,14 @@ namespace SChat.Core
         public int Heat;
     }
 
+    public sealed class ScPostComment
+    {
+        public int Id;
+        public string Text = "";
+        public string Username = "";
+        public string CreatedAt = "";
+    }
+
     public sealed class ScPostItem
     {
         public int Id;
@@ -593,6 +601,55 @@ namespace SChat.Core
         public static Task<bool> PostSendAsync(string text)
         {
             return PostActionAsync("post", new Dictionary<string, object> { { "text", text ?? "" } });
+        }
+
+        /// <summary>点赞（服务端字段是 post_id；顺手也带个 id 兼容老写法）。</summary>
+        public static async Task<bool> LikeAsync(int postId)
+        {
+            if (postId <= 0) return false;
+            string body = await PostRaw("like", new Dictionary<string, object>
+            {
+                { "post_id", postId }, { "id", postId }
+            }).ConfigureAwait(false);
+            return _NoError(body);
+        }
+
+        /// <summary>某条动态的评论。</summary>
+        public static async Task<List<ScPostComment>> CommentsAsync(int postId)
+        {
+            var list = new List<ScPostComment>();
+            if (postId <= 0) return list;
+            string body = await GetRaw("comments", "post_id=" + postId).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(body)) return list;
+            try
+            {
+                var d = Json.ParseObject(body);
+                foreach (object o in Json.Arr(d, "comments"))
+                {
+                    var od = o as Dictionary<string, object>;
+                    if (od == null) continue;
+                    list.Add(new ScPostComment
+                    {
+                        Id = Json.Int(od, "id"),
+                        Text = Json.Str(od, "text"),
+                        Username = Json.Str(od, "username"),
+                        CreatedAt = Json.Str(od, "created_at")
+                    });
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>发评论 / 回复。</summary>
+        public static async Task<bool> CommentAsync(int postId, string text)
+        {
+            if (postId <= 0 || string.IsNullOrEmpty(text)) return false;
+            string body = await PostRaw("comment", new Dictionary<string, object>
+            {
+                { "post_id", postId }, { "id", postId }, { "text", text }
+            }).ConfigureAwait(false);
+            return _NoError(body);
         }
 
         /// <summary>图片/文件的绝对地址（/dl/blob/N → 带 sharecode 的 URL）。</summary>

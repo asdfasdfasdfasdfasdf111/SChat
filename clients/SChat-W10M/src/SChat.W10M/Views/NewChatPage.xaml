@@ -27,7 +27,7 @@
                 <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="20"
                            Foreground="{StaticResource TextBrush}" />
             </Button>
-            <TextBlock Grid.Column="1" Text="新消息" FontSize="30" FontFamily="Segoe UI Light"
+            <TextBlock Grid.Column="1" x:Name="_title" Text="新消息" FontSize="30" FontFamily="Segoe UI Light"
                        Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
         </Grid>
 
