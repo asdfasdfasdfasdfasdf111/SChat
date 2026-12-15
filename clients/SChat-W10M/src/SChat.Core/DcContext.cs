@@ -317,23 +317,25 @@ namespace SChat.Core
             });
         }
 
-        public Task<bool> FetchOnceAsync(CancellationToken ct)
+        public async Task<bool> FetchOnceAsync(CancellationToken ct)
         {
-            return PollOnceAsync(ct);
+            // 后台任务/唤醒也是一条新进程：先 boot 再 poll，别拿 _since = 0 去拉全量。
+            if (!_bootLoaded && !await LoadBootAsync().ConfigureAwait(false)) return false;
+            return await PollOnceAsync(ct).ConfigureAwait(false);
         }
 
         async Task LoopAsync(CancellationToken ct)
         {
-            // 先把 boot 跑完再开始轮询：boot 会带 me（判断「哪条是自己发的」全靠它）。
-            // 不这么做，poll(since=0) 回来的历史消息会在 _me == null 时被全判成对方发的。
-            if (!_bootLoaded)
-            {
-                try { await LoadBootAsync().ConfigureAwait(false); }
-                catch (Exception ex) { Note("boot: " + ex.Message); }
-            }
             while (!ct.IsCancellationRequested)
             {
-                try { await PollOnceAsync(ct).ConfigureAwait(false); }
+                try
+                {
+                    // 先 boot（带 me + 历史消息），boot 没成功之前绝不轮询：
+                    // 之前只在一个 if 里 boot 一次，失败了就带着 _since=0 去 poll，
+                    // 回来的整段历史都被当成新消息 → 重启后把所有已读消息重新通知一遍。
+                    if (!_bootLoaded) await LoadBootAsync().ConfigureAwait(false);
+                    else await PollOnceAsync(ct).ConfigureAwait(false);
+                }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex) { Note("loop: " + ex.Message); }
                 try { await Task.Delay(3000, ct).ConfigureAwait(false); }
@@ -344,6 +346,7 @@ namespace SChat.Core
         async Task<bool> PollOnceAsync(CancellationToken ct)
         {
             if (string.IsNullOrEmpty(ScApi.Token)) return false;
+            bool initialFill = _since == 0;      // 第一轮 = 补历史，不是「新消息」，不能弹通知
             ScPollResult p = await ScApi.PollAsync(_since).ConfigureAwait(false);
             if (p == null) { SetConnectivity(Connectivity.NotConnected); return false; }
             if (!string.IsNullOrEmpty(p.Error)) { Note("poll: " + p.Error); return false; }
@@ -379,11 +382,14 @@ namespace SChat.Core
                 }
                 Emit(DcEventId.MsgsChanged, 0, 0, null);
                 Emit(DcEventId.ChatlistChanged, 0, 0, null);
-                foreach (Msg m in fresh)
+                if (!initialFill)
                 {
-                    if (m.IsOutgoing) continue;
-                    if (m.IsInfo) continue;
-                    Emit(DcEventId.IncomingMsg, (long)m.ChatId, (long)m.Id, null);
+                    foreach (Msg m in fresh)
+                    {
+                        if (m.IsOutgoing) continue;
+                        if (m.IsInfo) continue;
+                        Emit(DcEventId.IncomingMsg, (long)m.ChatId, (long)m.Id, null);
+                    }
                 }
             }
             return true;
