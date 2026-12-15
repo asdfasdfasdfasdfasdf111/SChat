@@ -231,20 +231,34 @@
                 </PivotItem.Header>
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,12,0,24">
+                    <StackPanel Margin="0,2,0,24">
 
-                        <!-- 头像 + 名字（居中） -->
-                        <Border x:Name="_meAvatar" Width="96" Height="96" CornerRadius="48"
-                                Background="{StaticResource AccentBrush}" HorizontalAlignment="Center">
-                            <TextBlock x:Name="_meInitial" FontSize="40" FontFamily="Segoe UI Light"
-                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock x:Name="_meName" FontSize="26" Foreground="{StaticResource TextBrush}"
-                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
-                        <TextBlock x:Name="_meSub" FontSize="14" Foreground="{StaticResource DimBrush}"
-                                   HorizontalAlignment="Center" Margin="0,2,0,16" />
+                        <!-- 名片：WP 的方形大头像 + 大号 Light 名字 -->
+                        <Grid Margin="12,4,12,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="_meAvatar" Width="112" Height="112"
+                                    Background="{StaticResource AccentBrush}">
+                                <TextBlock x:Name="_meInitial" FontSize="46" FontFamily="Segoe UI Light"
+                                           Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="_meName" FontSize="38" FontFamily="Segoe UI Light"
+                                           Foreground="{StaticResource TextBrush}"
+                                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                <TextBlock x:Name="_meSub" FontSize="15" Foreground="{StaticResource DimBrush}"
+                                           Margin="0,2,0,0" />
+                                <TextBlock x:Name="_meVer" FontSize="13" Foreground="{StaticResource DimBrush}"
+                                           Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Grid>
 
-                        <!-- WP 式的设置行：图标 + 文字 + › -->
+                        <!-- 分组：设置 -->
+                        <TextBlock Text="设置" FontSize="13" Foreground="{StaticResource DimBrush}"
+                                   Margin="20,22,20,4" />
+
                         <Button Click="OnSettings" Style="{StaticResource MeRowStyle}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -252,11 +266,26 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE713;" FontSize="18" Foreground="{StaticResource TextBrush}" />
-                                <TextBlock Grid.Column="1" Text="设置" FontSize="18" Foreground="{StaticResource TextBrush}"
-                                           Margin="16,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="22" Foreground="{StaticResource DimBrush}"
-                                           VerticalAlignment="Center" />
+                                <FontIcon Glyph="&#xE713;" FontSize="20" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Grid.Column="1" Text="设置" FontSize="20" Foreground="{StaticResource TextBrush}"
+                                           Margin="18,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="24"
+                                           Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <Button Click="OnCheckUpdate" Style="{StaticResource MeRowStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE895;" FontSize="20" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Grid.Column="1" Text="检查更新" FontSize="20" Foreground="{StaticResource TextBrush}"
+                                           Margin="18,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="24"
+                                           Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
                             </Grid>
                         </Button>
 
@@ -267,13 +296,17 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE946;" FontSize="18" Foreground="{StaticResource TextBrush}" />
-                                <TextBlock Grid.Column="1" Text="关于" FontSize="18" Foreground="{StaticResource TextBrush}"
-                                           Margin="16,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="22" Foreground="{StaticResource DimBrush}"
-                                           VerticalAlignment="Center" />
+                                <FontIcon Glyph="&#xE946;" FontSize="20" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Grid.Column="1" Text="关于" FontSize="20" Foreground="{StaticResource TextBrush}"
+                                           Margin="18,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="&#x203A;" FontSize="24"
+                                           Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
                             </Grid>
                         </Button>
+
+                        <!-- 分组：账号 -->
+                        <TextBlock Text="账号" FontSize="13" Foreground="{StaticResource DimBrush}"
+                                   Margin="20,22,20,4" />
 
                         <Button Click="OnLogout" Style="{StaticResource MeRowStyle}">
                             <Grid>
@@ -281,14 +314,15 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE7E8;" FontSize="18" Foreground="{StaticResource DangerBrush}" />
-                                <TextBlock Grid.Column="1" Text="退出登录" FontSize="18" Foreground="{StaticResource DangerBrush}"
-                                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                                <FontIcon Glyph="&#xE7E8;" FontSize="20" Foreground="{StaticResource DangerBrush}" />
+                                <TextBlock Grid.Column="1" Text="退出登录" FontSize="20"
+                                           Foreground="{StaticResource DangerBrush}"
+                                           Margin="18,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                         </Button>
 
                         <TextBlock x:Name="_meStatus" FontSize="13" Foreground="{StaticResource DimBrush}"
-                                   Margin="16,12,16,0" TextWrapping="Wrap" />
+                                   Margin="20,14,20,0" TextWrapping="Wrap" />
                     </StackPanel>
                 </ScrollViewer>
             </PivotItem>

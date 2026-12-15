@@ -75,7 +75,7 @@ namespace SChat.W10M.Views
             _refresh.Tick += (s, a) => ReloadChats();
             _refresh.Start();
             // 更新检查延后 1.5 秒：先把首页画出来，再去问版本
-            _bootTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            _bootTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
             _bootTimer.Tick += (s, a) => { _bootTimer.Stop(); Updater.CheckAndPromptAsync(); };
             _bootTimer.Start();
         }
@@ -347,16 +347,23 @@ namespace SChat.W10M.Views
         {
             string name = App.Context.SelfAddr;
             _meName.Text = string.IsNullOrEmpty(name) ? "SChat" : name;
-            _meSub.Text = "已登录";
+            _meSub.Text = "SChat 账号";
+            _meVer.Text = "UWP " + Updater.AppVersionText();
             _meInitial.Text = string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpperInvariant();
             _meAvatar.Background = Avatars.BrushFor(name);
         }
 
-        void OnAbout(object sender, RoutedEventArgs e)
+        async void OnCheckUpdate(object sender, RoutedEventArgs e)
         {
-            WpDialog.Choice("SChat", "UWP " + Updater.AppVersionText() + "\n\n" +
-                "账号：" + App.Context.SelfAddr + "\n数据走 SChat 网关。", null, null);
+            _meStatus.Text = "检查更新…";
+            var info = await Updater.CheckAsync();
+            if (info == null) { _meStatus.Text = "检查更新失败"; return; }
+            if (!Updater.IsNewer(info)) { _meStatus.Text = "已经是最新版本 " + Updater.AppVersionText(); return; }
+            _meStatus.Text = "";
+            await Updater.PromptAsync(info);
         }
+
+        void OnAbout(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(AboutPage)); }
 
         async void OnLogout(object sender, RoutedEventArgs e)
         {

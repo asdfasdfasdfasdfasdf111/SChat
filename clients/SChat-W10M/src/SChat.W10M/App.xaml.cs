@@ -117,7 +117,16 @@ namespace SChat.W10M
                 if (Context.IsConfigured)
                 {
                     try { Context.StartIo(); } catch (Exception ex) { LogCrash("StartIo", ex); }
-                    try { var arranging = BackgroundWork.ApplyAsync(); } catch (Exception ex) { LogCrash("BackgroundWork", ex); }
+                    // 后台任务的申请/注册（BackgroundExecutionManager.RequestAccessAsync 那些）
+                    // 都是平台 API，开机那一帧做会卡住首屏 —— 推到首屏画出来 2.5 秒以后再做。
+                    var arrangeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+                    arrangeTimer.Tick += delegate
+                    {
+                        arrangeTimer.Stop();
+                        try { var arranging = BackgroundWork.ApplyAsync(); }
+                        catch (Exception ex) { LogCrash("BackgroundWork", ex); }
+                    };
+                    arrangeTimer.Start();
                 }
                 SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
             }

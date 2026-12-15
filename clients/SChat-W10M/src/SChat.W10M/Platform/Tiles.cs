@@ -17,6 +17,7 @@
 // counting only chats that are neither muted, archived nor requests (the same filter
 // as dc_get_fresh_msgs). One chat with ten unread messages counts as one.
 using System;
+using System.Threading.Tasks;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
@@ -24,19 +25,30 @@ namespace SChat.W10M.Platform
 {
     public static class Tiles
     {
+        static int _last = -1;
+
         public static void UpdateBadge()
         {
-            try
-            {
-                int n = Session.HasContext ? Session.Context.GetFreshChatCount() : 0;
-                var updater = BadgeUpdateManager.CreateBadgeUpdaterForApplication();
-                if (n <= 0) { updater.Clear(); return; }
-                XmlDocument xml = BadgeUpdateManager.GetTemplateContent(BadgeTemplateType.BadgeNumber);
-                var el = (XmlElement)xml.SelectSingleNode("/badge");
-                el.SetAttribute("value", n.ToString());
-                updater.Update(new BadgeNotification(xml));
-            }
+            // 数字没变就别碰磁贴 API（每次 CreateBadgeUpdaterForApplication 都要过一次 WinRT，
+            // 在开机那一帧连续调会看得见卡）；真变了也丢到后台线程去做。
+            int n = 0;
+            try { n = Session.HasContext ? Session.Context.GetFreshChatCount() : 0; }
             catch (Exception) { }
+            if (n == _last) return;
+            _last = n;
+            Task.Run(delegate
+            {
+                try
+                {
+                    var updater = BadgeUpdateManager.CreateBadgeUpdaterForApplication();
+                    if (n <= 0) { updater.Clear(); return; }
+                    XmlDocument xml = BadgeUpdateManager.GetTemplateContent(BadgeTemplateType.BadgeNumber);
+                    var el = (XmlElement)xml.SelectSingleNode("/badge");
+                    el.SetAttribute("value", n.ToString());
+                    updater.Update(new BadgeNotification(xml));
+                }
+                catch (Exception) { }
+            });
         }
 
         public static void Clear()
