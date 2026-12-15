@@ -94,3 +94,15 @@ SChat整合包.zip        全平台合集
 - 视频通话**不存在**；视频走 `kind=file` 通道传输
 - WP8.0 的 XAP 在 Win10 Mobile 上装不上（只兼容 8.1 Silverlight）
 - GitHub Actions 无法构建 XAP（没有 WP8.1 SDK，且安装器已下架）
+
+---
+
+## 许可
+
+**GPL-2.0**（全文见 [LICENSE](LICENSE)）。
+
+唯一的限制：**你用了这份代码，你的作品也必须开源**。不要求署名、不要求保留作者信息，
+商用、修改、再分发都可以。
+
+例外：`clients/SChat-W10M/` 是 [Symnok/DeltaChatW10M](https://github.com/Symnok/DeltaChatW10M)
+的派生（同样 GPL-2.0），那份代码的版权与署名按原仓库要求保留（见该目录 `NOTICE.md`）。
