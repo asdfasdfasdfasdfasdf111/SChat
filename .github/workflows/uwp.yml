@@ -1,0 +1,56 @@
+name: uwp
+
+# 在 GitHub 的 windows-2022 托管机器上编 SChat W10M（UWP / ARM32）的 appx。
+# 那台镜像里 VS 2022 的「通用 Windows 平台开发」workload + Windows 11 SDK 22621 都装好了
+# （runner-images 的 Windows2022-Readme 里有 Microsoft.VisualStudio.Workload.Universal、
+#   Microsoft.VisualStudio.Component.Windows11SDK.22621），本机 Win11 不在也能出包。
+#
+# 触发：push 到 main 且动了 clients/SChat-W10M/**；或 Actions 页面点 Run workflow。
+# 产物：run 页面底部 Artifact「SChat-W10M-appx」→ SChat-W10M.appx + release.json（+ SChatDev.cer）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'clients/SChat-W10M/src/**'
+      - 'clients/SChat-W10M/build-github.ps1'
+      - '.github/workflows/uwp.yml'
+  workflow_dispatch:
+
+# 只读就够了：不发 Release，不传 secret（除非自己配 UWP_PFX_B64）。
+permissions:
+  contents: read
+
+concurrency:
+  group: uwp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  uwp:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 编译 + 签名 appx
+        shell: pwsh
+        env:
+          UWP_PFX_B64: ${{ secrets.UWP_PFX_B64 }}
+          UWP_PFX_PASSWORD: ${{ secrets.UWP_PFX_PASSWORD }}
+        run: pwsh -File clients/SChat-W10M/build-github.ps1
+
+      - name: 摘要
+        shell: pwsh
+        run: |
+          $f = 'clients/SChat-W10M/out/release.json'
+          if (Test-Path $f) {
+            $j = Get-Content $f -Raw
+            Write-Host $j
+            "### UWP appx`n``````json`n$j`n``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SChat-W10M-appx
+          path: clients/SChat-W10M/out/
+          if-no-files-found: error
+          retention-days: 30

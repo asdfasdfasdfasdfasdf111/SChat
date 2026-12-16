@@ -74,3 +74,23 @@ bash clients/SChat-W10M/build.sh
 - 未读数同步（`chats` 的 unread 已用；已读用 `read`）
 - 表情/引用/编辑/转发/群加人：SChat 网关没有对应 action，接口保留为空实现
 - 还没编译（Win11 当时离线）
+
+## 构建（GitHub Actions，推荐）
+
+`.github/workflows/uwp.yml` —— 在 GitHub 的 `windows-2022` 机器上编（本机 Win11 在不在都行）：
+那台镜像里 VS 2022 的「通用 Windows 平台开发」workload + Windows 11 SDK 22621 都装好了。
+
+- **触发**：push 到 `main` 且动了 `clients/SChat-W10M/**`（或 `build-github.ps1`/`uwp.yml`）；
+  也可以在 Actions 页选 `uwp` → Run workflow。
+- **步骤**：`actions/checkout` → `pwsh -File clients/SChat-W10M/build-github.ps1`
+  （`msbuild /restore /t:Build` ARM Debug → 找 appx → `signtool` 签名 → 写 `out\release.json`）
+  → `actions/upload-artifact@v4`。
+- **产物**：run 页面底部 **Artifact**「SChat-W10M-appx」→ `SChat-W10M.appx`、`release.json`
+  （code / name / size / sha256）、没配证书时还有 `SChatDev.cer`。
+  命令行拿：`gh run download -R asdfasdfasdfasdfasdf111/SChat <run-id>`。
+- **签名**：默认在 CI 里现生成自签证书 `CN=SChatDev`，手机装包前要先装 `SChatDev.cer`
+  （ImMobile 里勾「跳过证书检查」）。想用手机已信任的那张、能直接覆盖升级：
+  把 `.pfx` 的 base64 放进仓库 Secrets `UWP_PFX_B64`、密码放 `UWP_PFX_PASSWORD`
+  （`base64 -i SChatDev2.pfx | pbcopy`）。
+- **发布**：拿到 appx 后在 Mac 上 `admin_release`（`touch.php?...&action=admin_release&kind=appx&code=...`），
+  再把 `cloud/gateway/public/SChat-UWP.json` 的 `code`/`name` 改掉。
