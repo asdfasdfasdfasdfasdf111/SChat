@@ -1,6 +1,7 @@
 // SChat W10M — 关于：版本、账号、服务器、许可。
 using System;
 using SChat.Core;
+using SChat.W10M.Platform;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
