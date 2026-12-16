@@ -248,9 +248,13 @@ jobs:
   windows-wm:
     # Windows 10 Mobile（WP10）客户端：UWP → .appx（ARM/ARM64/x86/x64）
     # 和 windows-wp（WinUI 3 桌面版）是两个不同的东西，别混。
+    #
+    # ⚠ 必须钉 windows-2022：windows-latest 现在是 VS「18」的镜像，UAP v10.0.26100 的
+    # 参考程序集 + UWP 的 Appx 构建目标都不在 → MSB3644 / 找不到 Appx 目标（2026-12-16 实测）。
+    # windows-2022 的镜像里有 VS2022 的 Microsoft.VisualStudio.Workload.Universal 和 SDK 26100。
     needs: changes
     if: always()
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: microsoft/setup-msbuild@v2
@@ -261,8 +265,9 @@ jobs:
       - name: 检查 UWP 构建目标是否可用
         shell: pwsh
         run: |
-          $p = "C:\Program Files (x86)\MSBuild\Microsoft\VisualStudio\v17.0\Appx\Microsoft.Build.AppxPackage.dll"
-          if (Test-Path $p) { Write-Host "Appx 目标存在: $p" }
+          $p = Get-ChildItem "${env:ProgramFiles(x86)}\MSBuild\Microsoft\VisualStudio" -Recurse -Filter Microsoft.Build.AppxPackage.dll -ErrorAction SilentlyContinue |
+               Select-Object -First 1
+          if ($p) { Write-Host ("Appx 目标存在: " + $p.FullName) }
           else { Write-Host "::warning::没找到 Appx 构建目标，下面这一步大概率失败" }
 
       - name: Build UWP (.appx bundle)
