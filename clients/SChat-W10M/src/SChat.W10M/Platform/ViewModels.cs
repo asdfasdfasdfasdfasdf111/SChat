@@ -11,32 +11,10 @@ namespace SChat.W10M.Platform
 {
     public static class Avatars
     {
-        // 彩虹配色：色相按首字母的哈希撒到 360° 上（同一字母同色，不同字母不同色）。
-        static readonly SolidColorBrush[] Ring = BuildRing();
+        // 头像底色：Windows Phone 的天蓝 #1BA1E2（和 AccentColor 同一个）。
+        // 之前是 24 色 HSL 彩虹环、按首字母哈希取色，用户不要那个 —— 所有头像一律 WP 天蓝。
+        static readonly SolidColorBrush Tile = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x1B, 0xA1, 0xE2));
         static readonly Dictionary<string, WeakReference<BitmapImage>> cache = new Dictionary<string, WeakReference<BitmapImage>>();
-
-        static SolidColorBrush[] BuildRing()
-        {
-            var a = new SolidColorBrush[24];
-            for (int i = 0; i < a.Length; i++) a[i] = new SolidColorBrush(FromHsl(i * (360.0 / a.Length), 0.78, 0.46));
-            return a;
-        }
-
-        static Windows.UI.Color FromHsl(double h, double s, double l)
-        {
-            double c = (1 - Math.Abs(2 * l - 1)) * s;
-            double x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
-            double m = l - c / 2;
-            double r = 0, g = 0, b = 0;
-            if (h < 60) { r = c; g = x; }
-            else if (h < 120) { r = x; g = c; }
-            else if (h < 180) { g = c; b = x; }
-            else if (h < 240) { g = x; b = c; }
-            else if (h < 300) { r = x; b = c; }
-            else { r = c; b = x; }
-            return Windows.UI.Color.FromArgb(255,
-                (byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
-        }
 
         public static string InitialOf(string name)
         {
@@ -48,10 +26,7 @@ namespace SChat.W10M.Platform
 
         public static Brush BrushFor(string name)
         {
-            string key = InitialOf(name);
-            int h = 0;
-            foreach (char c in key) h = h * 31 + c;
-            return Ring[(h & 0x7FFFFFFF) % Ring.Length];
+            return Tile;      // 所有用户同一张 WP 天蓝
         }
 
         public static ImageSource Load(DcContext ctx, string blob)
