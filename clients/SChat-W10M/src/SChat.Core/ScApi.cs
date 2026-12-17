@@ -68,6 +68,15 @@ namespace SChat.Core
         public ScUser User;
     }
 
+    public sealed class ScRegResult
+    {
+        public bool Ok;
+        public string Error = "";
+        public string Message = "";
+        public string Token = "";
+        public ScUser User;
+    }
+
     public sealed class ScSendResult
     {
         public bool Ok;
@@ -273,6 +282,62 @@ namespace SChat.Core
             {
                 res.Error = ex.Message;
             }
+            return res;
+        }
+
+        /// <summary>发注册验证码：POST /backend/auth.php?action=sendcode {email} → {message, dev_code}</summary>
+        public static async Task<ScRegResult> SendCodeAsync(string email)
+        {
+            var res = new ScRegResult();
+            try
+            {
+                string url = BaseUrl + "/backend/auth.php?action=sendcode&sharecode=" + ShareCode;
+                var content = new StringContent(
+                    Json.Stringify(new Dictionary<string, object> { { "email", email ?? "" } }),
+                    Encoding.UTF8, "application/json");
+                using (var r = await Http.PostAsync(url, content).ConfigureAwait(false))
+                {
+                    string body = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP sendcode " + Shorten(body));
+                    var d = Json.ParseObject(body);
+                    string err = Json.Str(d, "error");
+                    if (err != "") { res.Error = err; return res; }
+                    res.Ok = true;
+                    res.Message = Json.Str(d, "message");
+                    res.Token = Json.Str(d, "dev_code");   // 开发服务器才回验证码；正式环境是空串
+                }
+            }
+            catch (Exception ex) { res.Error = ex.Message; }
+            return res;
+        }
+
+        /// <summary>注册并登录：POST /backend/auth.php?action=register {username,email,password,code}</summary>
+        public static async Task<ScRegResult> RegisterAsync(string username, string email, string password, string code)
+        {
+            var res = new ScRegResult();
+            try
+            {
+                string url = BaseUrl + "/backend/auth.php?action=register&sharecode=" + ShareCode;
+                var content = new StringContent(Json.Stringify(new Dictionary<string, object>
+                {
+                    { "username", username ?? "" }, { "email", email ?? "" },
+                    { "password", password ?? "" }, { "code", code ?? "" }
+                }), Encoding.UTF8, "application/json");
+                using (var r = await Http.PostAsync(url, content).ConfigureAwait(false))
+                {
+                    string body = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Note("RESP register " + Shorten(body));
+                    var d = Json.ParseObject(body);
+                    string err = Json.Str(d, "error");
+                    if (err != "") { res.Error = err; return res; }
+                    res.Token = Json.Str(d, "token");
+                    var u = d.ContainsKey("user") ? d["user"] as Dictionary<string, object> : d;
+                    res.User = UserFrom(u);
+                    res.Ok = res.Token != "" && res.User != null;
+                    if (!res.Ok) res.Error = "注册响应不完整";
+                }
+            }
+            catch (Exception ex) { res.Error = ex.Message; }
             return res;
         }
 

@@ -77,10 +77,7 @@ namespace SChat.W10M.Views
             }
         }
 
-        async void OnRegister(object sender, RoutedEventArgs e)
-        {
-            await ShowInfo("注册", "注册账号请先用安卓端 / 网页端完成（或让管理员开通），完成后再回来登录。");
-        }
+        void OnRegister(object sender, RoutedEventArgs e) { Frame.Navigate(typeof(RegisterPage)); }
 
         async void OnForgot(object sender, RoutedEventArgs e)
         {

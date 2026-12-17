@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SChat.Core")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+583a8dd8787622ffcd41e6e248e3beaa6f2a4361")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+024b09c218e2a78f60e8e7a296e28e8097aca9ab")]
 [assembly: System.Reflection.AssemblyProductAttribute("SChat.Core")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SChat.Core")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
