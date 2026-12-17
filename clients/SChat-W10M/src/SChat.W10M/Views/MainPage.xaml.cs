@@ -350,7 +350,7 @@ namespace SChat.W10M.Views
             _meSub.Text = "SChat 账号";
             _meVer.Text = "UWP " + Updater.AppVersionText();
             _meInitial.Text = string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpperInvariant();
-            _meAvatar.Background = Avatars.BrushFor(name);
+            _meAvatar.Background = Avatars.MeBrush;   // 我页固定 WP 天蓝（别人用 12 色盘）
         }
 
         async void OnCheckUpdate(object sender, RoutedEventArgs e)

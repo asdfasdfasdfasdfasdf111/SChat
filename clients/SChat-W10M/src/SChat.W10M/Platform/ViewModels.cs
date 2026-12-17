@@ -11,9 +11,18 @@ namespace SChat.W10M.Platform
 {
     public static class Avatars
     {
-        // 头像底色：Windows Phone 的天蓝 #1BA1E2（和 AccentColor 同一个）。
-        // 之前是 24 色 HSL 彩虹环、按首字母哈希取色，用户不要那个 —— 所有头像一律 WP 天蓝。
-        static readonly SolidColorBrush Tile = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x1B, 0xA1, 0xE2));
+        // 别人的头像：旧 SChat 那 12 色盘，按名字哈希取一种（五彩，一人一色）。
+        // 用户 2026-12-17：天蓝只给「我」页那个头像，别人不能全是天蓝。
+        static readonly string[] Palette =
+        {
+            "#FF00ABA9", "#FF60A917", "#FFAA00FF", "#FFFA6800", "#FF008A00", "#FFD80073",
+            "#FF0050EF", "#FF6A00FF", "#FFE51400", "#FFF0A30A", "#FFF472D0", "#FF647687"
+        };
+
+        /// <summary>「我」页的头像底色：WP 天蓝 #1BA1E2（和 AccentColor 同一个）。只有这一个用天蓝。</summary>
+        public static readonly SolidColorBrush MeBrush =
+            new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x1B, 0xA1, 0xE2));
+
         static readonly Dictionary<string, WeakReference<BitmapImage>> cache = new Dictionary<string, WeakReference<BitmapImage>>();
 
         public static string InitialOf(string name)
@@ -26,7 +35,12 @@ namespace SChat.W10M.Platform
 
         public static Brush BrushFor(string name)
         {
-            return Tile;      // 所有用户同一张 WP 天蓝
+            int h = 0;
+            foreach (char c in name ?? "") h = h * 31 + c;
+            string hex = Palette[(h & 0x7FFFFFFF) % Palette.Length];
+            byte a = Convert.ToByte(hex.Substring(1, 2), 16), r = Convert.ToByte(hex.Substring(3, 2), 16),
+                 g = Convert.ToByte(hex.Substring(5, 2), 16), b = Convert.ToByte(hex.Substring(7, 2), 16);
+            return new SolidColorBrush(Windows.UI.Color.FromArgb(a, r, g, b));
         }
 
         public static ImageSource Load(DcContext ctx, string blob)
