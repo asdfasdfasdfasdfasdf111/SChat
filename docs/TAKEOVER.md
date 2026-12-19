@@ -284,11 +284,6 @@ Mac 上 `~/Downloads/SChat-WP`、`SChat-Win7`、`SChat-Remote` **变成空目录
 **现在必须遵守**：任何客户端轮询都要自适应（忙时快、闲时退到 20~30 秒）；
 不要写常驻秒级轮询；被封时读到 `Domain Suspended` / `hits limit` 要退避 10 分钟以上。
 
-### 已归档的东西
-
-`archive/remote-service/` 里是那套"目标机轮询 PHP 主机"的远控/隧道（含当时的文档）。
-**明确停用**，别捡回来，也别再写类似的东西。要做真机验证就用 GitHub Actions 的 windows-latest。
-
 ---
 
 ## 9. 现在到哪一步了
@@ -330,7 +325,6 @@ clients/SChat-WP/Gen/    转译产物（Android 布局 → XAML，不进编译�
 tools/                   gen-ui.py gen-wp.py transpile-ui.py sync-all.sh pack-src.py release.py
                          publish-wp.py check-csproj.py gen-launcher-icons.py lan.py
 ui/screens.json          UI 真源；gen-ui.py 生成 UiSpec.kt + UiSpec.cs
-archive/remote-service/  已停用的远控/隧道（别再用）
 keystore/debug.keystore  签名（android/androiddebugkey）
 .github/workflows/       build.yml（三端 CI）
 ```

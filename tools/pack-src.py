@@ -32,8 +32,7 @@ WP_ROOT = DOWNLOADS / "SChat-WP"
 WP_OUT = DOWNLOADS / "SChat-WP-src.zip"
 
 # Windows 7 那条线是另一个工程（WPF + net48），WinUI 3 跑不了 Win7，见它的 README-WIN7.md
-# 注意：远控/隧道那套（agent.ps1 + tools/remote.py）已停用并归档到 archive/remote-service/，
-# 不再打进交付包 —— 它会常驻轮询主机、烧 hits（账号被封过一次），谁都不该再捡回来。
+# 注意：旧的互联网远控/隧道那套（轮询主机信箱）已停用并从仓库删除，不再打进交付包。
 REMOTE_ROOT = DOWNLOADS / "SChat-Remote"
 REMOTE_OUT = DOWNLOADS / "SChat-Remote-src.zip"
 

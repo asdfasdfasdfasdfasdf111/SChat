@@ -73,4 +73,3 @@ python3 tools/lan.py "<机器名或IP>" put/get/ls/rm
   用 `tools/lan.py` 拉一份做 diff 更保险。
 - Windows 端还没搬 `chunk_*` 分块传输；布局转译器只覆盖布局，行为仍要手写
   （`ui/transpile-report.md` 里 346 处点名）。
-- 远端互联网隧道已归档（烧穿主机 hits 被封过），见 `archive/remote-service/`。
