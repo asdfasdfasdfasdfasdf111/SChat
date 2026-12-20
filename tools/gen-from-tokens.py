@@ -178,8 +178,8 @@ def kt_screen(tok, s):
                             f'modifier = Modifier.clickable {{ on{kt_ident(aid)}() }})')
             body.append(f"        }}")
         elif t == "pivot":
-            items = ", ".join(py_json(x) for x in (c.get("items") or []))
-            body.append(f'        Text({py_json(" / ".join(c.get("items") or []))}, '
+            pitems = c.get("items") or (tok.get("navigation", {}).get(c.get("ref"), {}) or {}).get("items", [])
+            body.append(f'        Text({py_json(" / ".join(pitems))}, '
                         f'color = colors.fg, fontFamily = MetroLight, fontSize = 34.sp, '
                         f'modifier = Modifier.padding(bottom = 12.dp))')
         elif t == "list":
@@ -313,7 +313,8 @@ def cs_screen(tok, s):
                                 f'() => {{ if ({ev} != null) {ev}(); }}, 44));')
                 body.append(f'            body.Children.Add(linkRow);')
         elif t == "pivot":
-            joined = " / ".join(c.get("items") or [])
+            pitems = c.get("items") or (tok.get("navigation", {}).get(c.get("ref"), {}) or {}).get("items", [])
+            joined = " / ".join(pitems)
             body.append(f'            body.Children.Add(Ui.Label({py_json(joined)}, 45, Theme.Text, 0));')
         elif t == "list":
             body.append(f'            body.Children.Add(Ui.Label({py_json("（列表：" + str(c.get("name", "")) + "）")}, 17, Theme.Dim));')

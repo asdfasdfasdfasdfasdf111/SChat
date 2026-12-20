@@ -31,7 +31,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKENS = os.path.join(ROOT, "shared/ui/tokens.json")
-WP_PAGES = os.path.join(ROOT, "clients/SChat-WP81-lite/src/Pages.cs")
+WP_PAGES = os.path.join(ROOT, "clients/SChat-WP81-lite/src/SChat.cs")
 ANDROID_FEATURE = os.path.join(ROOT, "app/src/main/java/com/mango/chat/feature")
 
 VERBOSE = "-v" in sys.argv
@@ -69,12 +69,17 @@ def main():
         src = open(WP_PAGES, encoding="utf-8", errors="replace").read()
         # 抓 public static readonly Brush Xxx = new SolidColorBrush(Color.FromArgb(255, r, g, b));
         wp = {}
+        # 兼容两种写法：Color.FromArgb(255, r, g, b) 和 Color.FromArgb(byte.MaxValue, (byte)r, (byte)g, (byte)b)
+        def _chan(x):
+            return 255 if x == 'byte.MaxValue' else int(x)
         for m in re.finditer(
-                r"Brush\s+(\w+)\s*=\s*new SolidColorBrush\(Color\.FromArgb\(255,\s*(\d+),\s*(\d+),\s*(\d+)\)\)", src):
-            wp[m.group(1).lower()] = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
+                r"Brush\s+(\w+)\s*=\s*(?:\(Brush\))?new SolidColorBrush\(Color\.FromArgb\(\s*"
+                r"(byte\.MaxValue|\d+)\s*,\s*(?:\(byte\)\s*)?(byte\.MaxValue|\d+)\s*,\s*"
+                r"(?:\(byte\)\s*)?(byte\.MaxValue|\d+)\s*,\s*(?:\(byte\)\s*)?(byte\.MaxValue|\d+)\s*\)\)", src):
+            wp[m.group(1).lower()] = (_chan(m.group(3)), _chan(m.group(4)), _chan(m.group(5)))
         # WP 也允许直接写 Colors.White / Colors.Black 这类命名色
         named = {"white": (255, 255, 255), "black": (0, 0, 0)}
-        for m in re.finditer(r"Brush\s+(\w+)\s*=\s*new SolidColorBrush\(Colors\.(\w+)\)", src):
+        for m in re.finditer(r"Brush\s+(\w+)\s*=\s*(?:\(Brush\))?new SolidColorBrush\(Colors\.(\w+)\)", src):
             key = m.group(2).lower()
             if key in named:
                 wp[m.group(1).lower()] = named[key]
@@ -114,7 +119,7 @@ def main():
     wp_pages = set()
     if os.path.exists(WP_PAGES):
         src = open(WP_PAGES, encoding="utf-8", errors="replace").read()
-        wp_pages = set(re.findall(r"public class (\w+)Page : PhoneApplicationPage", src))
+        wp_pages = set(re.findall(r"public class (?!Gen)(\w+)Page : PhoneApplicationPage", src))
     n_wp = len(wp_pages)
     report(n_wp > 0, f"WP Page 类 {n_wp} 个", ", ".join(sorted(wp_pages)))
 

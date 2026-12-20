@@ -3397,6 +3397,24 @@ public static class Theme
 
 	public static readonly Brush Success = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)50, (byte)215, (byte)75));
 
+	public static readonly Brush SurfaceSecondary = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)20, (byte)20, (byte)22));
+
+	public static readonly Brush BubbleOutgoing = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
+
+	public static readonly Brush BubbleIncoming = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)38, (byte)38, (byte)40));
+
+	public static readonly Brush TextOnAccent = (Brush)new SolidColorBrush(Colors.White);
+
+	public static readonly Brush Border = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)44, (byte)44, (byte)46));
+
+	public static readonly Brush Divider = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)44, (byte)44, (byte)46));
+
+	public static readonly Brush InputBg = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)28, (byte)28, (byte)30));
+
+	public static readonly Brush Disabled = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)90, (byte)90, (byte)94));
+
+	public static readonly Brush Unread = (Brush)new SolidColorBrush(Color.FromArgb(byte.MaxValue, (byte)27, (byte)161, (byte)226));
+
 	public static readonly Brush Transparent = (Brush)new SolidColorBrush(Colors.Transparent);
 
 	public const double TitleXl = 64.0;
