@@ -40,8 +40,8 @@ Content-Type: application/json
 |---|---|
 | `ping` | `{ok, build, php}`。客户端用它在候选文件名里判断哪个在跑 |
 | `version` | `{versionCode, versionName, url, size, notes}` 自动更新用 |
-| `setup` | 一次性建表，需要 `&key=schat-setup-2026-10-21` |
-| `chunktest` | 分块存储自检，需要同一个 key |
+| `setup` | 一次性建表；口令来自服务端配置 `SETUP_KEY`（未配则用 `PUBLISH_KEY`），只认请求头 `X-Setup-Key` 或 POST 的 `key` 字段，不再放 URL |
+| `chunktest` | 分块存储自检，需要同一个口令（同上） |
 
 ## 3. 会话与消息（最常用）
 

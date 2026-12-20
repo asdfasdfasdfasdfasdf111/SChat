@@ -92,6 +92,9 @@ namespace SChat.Core
         public readonly List<ScUser> Friends = new List<ScUser>();
         public readonly Dictionary<int, string> Remarks = new Dictionary<int, string>();
         public readonly List<int> Blocks = new List<int>();
+        public string ChatsError = "";
+        public string MessagesError = "";
+        public string ExtraError = "";
     }
 
     public sealed class ScHotItem
@@ -410,6 +413,10 @@ namespace SChat.Core
                 var d = Json.ParseObject(body);
                 if (Json.Str(d, "error") != "") { Note("boot error: " + Json.Str(d, "error")); return null; }
                 var b = new ScBootResult();
+                b.ChatsError = Json.Str(d, "chats_error");
+                b.MessagesError = Json.Str(d, "messages_error");
+                b.ExtraError = Json.Str(d, "extra_error");
+                if (b.MessagesError != "") Note("boot messages_error: " + b.MessagesError);
                 b.Me = UserFrom(d.ContainsKey("me") ? d["me"] as Dictionary<string, object> : null);
                 foreach (object o in Json.Arr(d, "chats"))
                 {

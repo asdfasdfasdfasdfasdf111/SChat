@@ -407,6 +407,18 @@ namespace SChat.Core
         {
             ScBootResult b = await ScApi.BootAsync(_since).ConfigureAwait(false);
             if (b == null) return false;
+            // 消息子查询失败时不要把「空列表」当成「没有新消息」：保留现有消息与游标，下轮再试
+            if (!string.IsNullOrEmpty(b.MessagesError))
+            {
+                Note("boot messages_error: " + b.MessagesError);
+                lock (_lock)
+                {
+                    foreach (ScChatInfo ci in b.Chats) UpsertChatLocked(ci);
+                    _bootLoaded = true;
+                }
+                Emit(DcEventId.ChatlistChanged, 0, 0, null);
+                return false;
+            }
             lock (_lock)
             {
                 if (b.Me != null)

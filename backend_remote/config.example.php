@@ -206,6 +206,9 @@ function ensure_post_author(PDO $pdo, int $uid): int
 // ---- 一键发布（action=publish）--------------------------------------------
 // CI 用这个 key 触发站点从 GitHub Release 拉包；GH_TOKEN 用于读私有仓库的 Release 资产。
 // 换 key / 撤销 token 直接改这两行即可（改完 touch.php 不用动）。
+// 初始化接口（?action=setup / chunktest）的口令：只认请求头 X-Setup-Key 或 POST 的 key 字段。
+// 未定义时退回 PUBLISH_KEY；两者都没配则该接口关闭（不再有写死在源码里的 key）。
+define('SETUP_KEY', 'PUT_SETUP_KEY_HERE');
 define('PUBLISH_KEY', 'PUT_PUBLISH_KEY_HERE');
 define('PUBLISH_REPO', 'asdfasdfasdfasdfasdf111/SChat');
 define('GH_TOKEN', 'PUT_GH_TOKEN_HERE');
