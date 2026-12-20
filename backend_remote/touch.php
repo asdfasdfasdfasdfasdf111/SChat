@@ -2332,12 +2332,6 @@ if ($action === 'send') {
     $quoteId = (int) ($d['quote_id'] ?? 0);
     if ($kind === 'text' && $text === '') json_out(['error' => '消息为空'], 400);
     if (in_array($kind, ['photo', 'file'], true) && $path === '') json_out(['error' => '缺少文件'], 400);
-    // 引用必须指向同一个会话里、未删除的消息
-    if ($quoteId > 0) {
-        $qs = $pdo->prepare('SELECT id FROM chat_messages WHERE id = ? AND conv_id = ? AND deleted = 0 LIMIT 1');
-        $qs->execute([$quoteId, $conv]);
-        if (!$qs->fetchColumn()) json_out(['error' => '引用的消息不存在'], 400);
-    }
     $now = date('Y-m-d H:i:s');
     $clientKey = $clientId === '' ? null : $clientId;
 
@@ -2362,6 +2356,13 @@ if ($action === 'send') {
             $hit = $dup->fetch(PDO::FETCH_ASSOC);
             if ($hit) json_out(['message' => $msgRow($hit)]);
         } catch (Throwable $e) { }
+    }
+
+    // 引用必须指向同一个会话里、未删除的消息（放在幂等检查之后：重试同一 client_id 仍返回原消息）
+    if ($quoteId > 0) {
+        $qs = $pdo->prepare('SELECT id FROM chat_messages WHERE id = ? AND conv_id = ? AND deleted = 0 LIMIT 1');
+        $qs->execute([$quoteId, $conv]);
+        if (!$qs->fetchColumn()) json_out(['error' => '引用的消息不存在'], 400);
     }
 
     try {
