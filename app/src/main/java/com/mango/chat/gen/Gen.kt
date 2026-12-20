@@ -36,6 +36,15 @@ object GenTokens {
     val TextDim = androidx.compose.ui.graphics.Color(0xFF86868B)
     val Danger = androidx.compose.ui.graphics.Color(0xFFFF453A)
     val Success = androidx.compose.ui.graphics.Color(0xFF32D74B)
+    val SurfaceSecondary = androidx.compose.ui.graphics.Color(0xFF141416)
+    val BubbleOutgoing = androidx.compose.ui.graphics.Color(0xFF1BA1E2)
+    val BubbleIncoming = androidx.compose.ui.graphics.Color(0xFF262628)
+    val TextOnAccent = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+    val Border = androidx.compose.ui.graphics.Color(0xFF2C2C2E)
+    val Divider = androidx.compose.ui.graphics.Color(0xFF2C2C2E)
+    val InputBg = androidx.compose.ui.graphics.Color(0xFF1C1C1E)
+    val Disabled = androidx.compose.ui.graphics.Color(0xFF5A5A5E)
+    val Unread = androidx.compose.ui.graphics.Color(0xFF1BA1E2)
 }
 
 /**
